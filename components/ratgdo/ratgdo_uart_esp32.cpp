@@ -25,9 +25,6 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_uart");
 
 static constexpr size_t UART_RX_BUFFER_SIZE = 512;
 
-// Security+ 2.0 preamble timing (microseconds, at 1MHz RMT resolution = ticks)
-static constexpr uint16_t PREAMBLE_DURATION_US = 1300;
-static constexpr uint16_t PREAMBLE_MARK_US = 130;
 static constexpr uint8_t SIGNAL_SETTLE_US = 5;
 
 // RMT channel configuration
@@ -39,26 +36,7 @@ static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 4;
 static constexpr uart_port_t UART_PORT = UART_NUM_1;
 static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 
-RatgdoUART::RatgdoUART() {}
-
-RatgdoUART::~RatgdoUART() {
-  if (this->is_initialized_) {
-    uart_driver_delete(UART_PORT);
-#ifdef PROTOCOL_SECPLUSV2
-    if (this->rmt_copy_encoder_) {
-      rmt_del_encoder(this->rmt_copy_encoder_);
-      this->rmt_copy_encoder_ = nullptr;
-    }
-    if (this->rmt_chan_handle_) {
-      rmt_disable(this->rmt_chan_handle_);
-      rmt_del_channel(this->rmt_chan_handle_);
-      this->rmt_chan_handle_ = nullptr;
-    }
-#endif
-  }
-}
-
-void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin, bool invert) {
+void RatgdoUART::begin(int rx_pin, int tx_pin) {
   this->tx_pin_ = tx_pin;
   this->rx_pin_ = rx_pin;
 
@@ -73,9 +51,9 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin
 #endif
 
   uart_config_t uart_config = {};
-  uart_config.baud_rate = baud;
+  uart_config.baud_rate = RATGDO_UART_BAUD_RATE;
   uart_config.data_bits = UART_DATA_8_BITS;
-  uart_config.parity = (config == RATGDO_UART_8E1) ? UART_PARITY_EVEN : UART_PARITY_DISABLE;
+  uart_config.parity = RATGDO_UART_PARITY_BITS ? UART_PARITY_EVEN : UART_PARITY_DISABLE;
   uart_config.stop_bits = UART_STOP_BITS_1;
   uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
   uart_config.source_clk = UART_SCLK_DEFAULT;
@@ -83,13 +61,13 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin
   ESP_ERROR_CHECK(uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
   ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
 
-  if (config == RATGDO_UART_8E1) {
-    // Security+ 1.0 uses 1- and 2-byte messages at 1200 baud (9.17ms/byte).
-    // The default 10-frame RX timeout delays 1-byte commands (like 0x37) by
-    // ~92ms, causing injected 0x38 queries to miss their window and collide
-    // with the wall panel. Wake on every byte instead.
-    ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_PORT, 1));
-  }
+#ifdef PROTOCOL_SECPLUSV1
+  // Security+ 1.0 uses 1- and 2-byte messages at 1200 baud (9.17ms/byte).
+  // The default 10-frame RX timeout delays 1-byte commands (like 0x37) by
+  // ~92ms, causing injected 0x38 queries to miss their window and collide
+  // with the wall panel. Wake on every byte instead.
+  ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_PORT, 1));
+#endif
 
   // Wake the main loop from the UART rx ISR so bytes are consumed on the
   // next tick instead of waiting for the scheduler.
@@ -116,15 +94,12 @@ void RatgdoUART::begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin
   ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
 #endif
 
-  if (invert) {
-    ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
-  }
-
+  // RX is inverted in the UART, TX in the GPIO matrix
+  ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-  // TX is inverted in the GPIO matrix, not in the UART: a crash or a watchdog resets the UART but not
-  // the matrix, and without the inversion the idle UART would hold the opener's line low until begin()
-  // runs again, about 0.8 s, which a Security+ 1.0 opener can take as a press of the wall button
-  this->invert_tx_ = invert;
+  // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
+  // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
+  // can take as a press of the wall button
   this->connect_tx_();
 
   this->is_initialized_ = true;
@@ -212,9 +187,7 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num, uart_selec
   }
 }
 
-void RatgdoUART::connect_tx_() {
-  esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, this->invert_tx_, false);
-}
+void RatgdoUART::connect_tx_() { esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, true, false); }
 
 void RatgdoUART::on_shutdown() {
   if (this->is_initialized_) {

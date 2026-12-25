@@ -249,8 +249,9 @@ on a board whose code differs.
   (SKILL.md, ground rule 4).
 - A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
   in the load and the save. Then calibrations survive the update.
-- A PR that removes timers or callback slots: every timer id still unique, set and cancel use the same id,
-  and no more subscribers than slots with every optional entity in the build.
+- A PR that removes timers or subscribers: every timer id still unique, set and cancel use the same id, and
+  no "already has a subscriber" or "no room for a subscriber" error at boot with every optional entity in the
+  build.
 - When a parent's fix is merged forward, diff the functions the finished rows ran through. Only rows
   whose code changed need a rerun, and the report names the head each row ran on.
 

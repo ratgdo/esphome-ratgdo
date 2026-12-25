@@ -48,6 +48,9 @@ external_components:
 """
 
 
+LINE_PIN = 2  # what ratgdo receives; high while another device sends
+
+
 def secplus_yaml(protocol: str, more: str = "") -> str:
     """A Security+ board, with more after the options of ratgdo:. It ends inside binary_sensor:, where a
     test can add more."""
@@ -56,7 +59,7 @@ ratgdo:
   id: hub
   protocol: {protocol}
   output_gdo_pin: 1
-  input_gdo_pin: 2
+  input_gdo_pin: {LINE_PIN}
   input_obst_pin: 3
   on_sync_failed:
     - binary_sensor.template.publish:
@@ -178,8 +181,11 @@ def build_firmware(yaml: str, driver: Path, out: Path) -> Path:
 
 
 @contextlib.contextmanager
-def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
-    """Start the firmware as after a power-up, with what an earlier start saved to the folder saved.
+def boot(
+    library: Path, saved: Path, *, high: Sequence[int] = ()
+) -> Iterator[ctypes.CDLL]:
+    """Start the firmware as after a power-up, with what an earlier start saved to the folder saved
+    and the pins in high at that level.
     The generated code keeps its state in globals, so the library is unloaded at the end: nothing may
     call the firmware after that."""
     with pytest.MonkeyPatch.context() as env:
@@ -202,6 +208,9 @@ def boot(library: Path, saved: Path) -> Iterator[ctypes.CDLL]:
             firmware.fw_sent.restype = ctypes.c_size_t
             firmware.fw_pin.restype = ctypes.c_bool
             firmware.fw_setup.restype = ctypes.c_bool
+            firmware.fw_line_released.restype = ctypes.c_bool
+            for pin in high:
+                firmware.fw_set_pin(pin, 1)
             if not firmware.fw_setup():
                 raise RuntimeError("the library of an earlier boot is still loaded")
             yield firmware

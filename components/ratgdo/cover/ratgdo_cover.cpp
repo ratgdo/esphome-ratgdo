@@ -22,12 +22,10 @@ void RATGDOCover::setup() {
     this->position = state.value().position;
 #endif
   }
-  this->parent_->subscribe_door_state(
-      [this](DoorState state, float position) { this->on_door_state(state, position); });
 }
 
-void RATGDOCover::on_door_state(DoorState state, float position) {
-  // ESP_LOGD("ON_DOOR_STATE", "%s %f", LOG_STR_ARG(DoorState_to_string(state)), position);
+void RATGDOCover::on_door_state(DoorState state) {
+  const float position = this->parent_->door_position;
   bool save_to_flash = true;
   switch (state) {
     case DoorState::OPEN:

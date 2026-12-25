@@ -1,4 +1,5 @@
 from esphome import automation
+from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import cover
 from esphome.components.const import CONF_ON_STATE_CHANGE
@@ -6,10 +7,10 @@ import esphome.config_validation as cv
 from esphome.const import CONF_ID
 
 from .. import (
+    DOOR_STATE_PUBLISHER,
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
     register_ratgdo_child,
-    subscribe_door_state,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -39,5 +40,7 @@ async def to_code(config):
             var, "add_on_state_callback", [], conf
         )
 
-    await register_ratgdo_child(var, config)
-    subscribe_door_state()
+    hub = await register_ratgdo_child(var, config)
+    DOOR_STATE_PUBLISHER.add(
+        hub, parent_ref(var).on_door_state(DOOR_STATE_PUBLISHER.param("state"))
+    )

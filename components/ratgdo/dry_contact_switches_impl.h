@@ -66,7 +66,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       door.set_resolved_door_state(after);
       if (await_limit) {                        // the open limit's switch has not released yet, and may never do
         door.cancel_position_sync_callbacks();  // the position is still 100%: nothing to count
-        door.protocol_.limits_.open = {};       // a late release is no new close
+        door.protocol_.at_limit_ = DoorState::UNKNOWN;  // a late release is no new close
       }
     } else {
       // The press stops the moving door: freeze the estimate where it stops, so a move
@@ -121,8 +121,9 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
   }
   ESP_LOGD(TAG, "One press reverses the door's last move; %s again once it moves",
            LOG_STR_ARG(DoorAction_to_string(command)));
-  door.send_action_(press);
-  if (after == DoorState::OPENING && *door.door_position == 1.0f && door.duration_(false) != 0) {
+  // Not DoorControl's door_action(): its closing delay would hold the press back past the rerun below
+  door.protocol_.door_action(press);
+  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
     door.set_pending_(DoorPending::CLOSE_AFTER_STOP);

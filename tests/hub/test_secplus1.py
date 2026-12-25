@@ -134,6 +134,14 @@ def test_the_sync_fails_without_an_answer(opener: Opener) -> None:
     assert opener.shown("Sync failed") == 1
 
 
+def test_only_the_first_failed_sync_runs_the_actions(opener: Opener) -> None:
+    opener.answers = {}
+    opener.wait(SYNC_FAILS_MS + 1000)
+    opener.firmware.clear_sync_failed()
+    opener.command("Sync").wait(SYNC_FAILS_MS + 1000)
+    assert opener.shown("Sync failed") == 0
+
+
 def test_a_wall_panels_polls_show_the_state(with_panel: Opener) -> None:
     assert with_panel.states == (CLOSED, 0, 0, 0)
 
@@ -217,3 +225,9 @@ def test_ratgdo_asks_for_the_door_next_to_a_0x37_panel(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     # Every 10 s while the door is still
     assert opener.sent == bytes([POLL_DOOR] * 3)
+
+
+def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
+    assert not emulating.firmware.fw_line_released()
+    emulating.firmware.fw_shut_down()
+    assert emulating.firmware.fw_line_released()

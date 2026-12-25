@@ -13,16 +13,6 @@ namespace esphome::ratgdo {
 // arrives or leaves. Empty without a vehicle sensor configured
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 
-#ifndef RATGDO_VEHICLE_DETECTED_OBSERVED
-#error "RATGDO_VEHICLE_DETECTED_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_ARRIVING_OBSERVED
-#error "RATGDO_VEHICLE_ARRIVING_OBSERVED must be defined by codegen"
-#endif
-#ifndef RATGDO_VEHICLE_LEAVING_OBSERVED
-#error "RATGDO_VEHICLE_LEAVING_OBSERVED must be defined by codegen"
-#endif
-
 class RATGDOComponent;
 
 class HubVehicle {
@@ -37,15 +27,15 @@ class HubVehicle {
   void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
   void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
 
+  // From the door_state publisher
+  void door_changed(DoorState state);
+
  protected:
-  // From the hub's setup(): watches the door
-  void vehicle_setup_();
   // Each reading of the distance sensor
   void vehicle_distance_(int16_t distance);
 
  private:
   RATGDOComponent *hub_();
-  void door_changed_(DoorState state);
   // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
   // Call once per change of vehicle_detected_state
@@ -64,7 +54,6 @@ class HubVehicle {
 
 class HubVehicle {
  protected:
-  void vehicle_setup_() {}
   void vehicle_distance_(int16_t) {}
 };
 

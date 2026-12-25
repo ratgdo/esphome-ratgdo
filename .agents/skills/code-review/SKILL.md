@@ -60,8 +60,7 @@ ESPHome's rule applies: only findings the diff introduces block; pre-existing on
 ## ratgdo checks
 
 **Observables** ([AGENTS.md](../../../AGENTS.md#compile-time-observable-sizing)). Check every new
-subscriber by hand: a plain `cg.HubFunction` where an `ObservingPublisher` belongs, or a missing
-`subscribe_door_state()` call, compiles, but the
+subscriber by hand: a plain `cg.HubFunction` where an `ObservingPublisher` belongs compiles, but the
 hub drops the callback at boot and only logs an error.
 
 **Memory.** On ESP8266 `.rodata` is RAM: const tables go in PROGMEM. Ask for v25iboard `.rodata` and

@@ -102,7 +102,7 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_observer_overflow() { event("log E observer overflow"); }
+void log_no_room() { event("log E no room"); }
 void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
@@ -182,6 +182,30 @@ static const char *timer_name(uint32_t id) {
       return "anonymous";
   }
 }
+
+// A SingleObservable whose subscriber may be any callable, here one that logs events for its host
+template<typename T> class EventValue {
+ public:
+  EventValue(const T &value) : value_(value) {}
+  EventValue &operator=(const T &value) {
+    if (value != this->value_) {
+      this->value_ = value;
+      this->notify();
+    }
+    return *this;
+  }
+  const T &operator*() const { return this->value_; }
+  void subscribe(std::function<void(T)> fn) { this->fn_ = std::move(fn); }
+  void notify() const {
+    if (this->fn_) {
+      this->fn_(this->value_);
+    }
+  }
+
+ private:
+  T value_;
+  std::function<void(T)> fn_;
+};
 
 class FakeHost;
 
@@ -449,6 +473,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
     this->door_state.subscribe([this](DoorState s) {
+      this->door_state_calls++;
       // A new position calls this too, with the state unchanged
       if (s == this->last_state_event) {
         return;
@@ -522,9 +547,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef RATGDO_USE_CLOSING_DELAY
   SingleObservable<uint32_t> closing_delay{0};
 #endif
-  Observable<DoorState, 1> door_state{DoorState::UNKNOWN};
+  EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
-  Observable<ObstructionState, 1> obstruction_state{ObstructionState::UNKNOWN};
+  EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
@@ -540,12 +565,13 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<LockState> lock_state{LockState::UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  Observable<TtcState, 1> ttc_state{TtcState::TTC_UNKNOWN};
-  Observable<uint16_t, 1> ttc_limit{TTC_SECONDS_UNKNOWN};
-  Observable<uint16_t, 1> ttc_countdown{TTC_SECONDS_UNKNOWN};
+  EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
+  EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
+  EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(door_state)> door_position{DOOR_POSITION_UNKNOWN, door_state};
+  int door_state_calls{0};
+  float door_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
@@ -981,32 +1007,10 @@ const char *dc_enum_name(const char *type, int value) {
   return nullptr;
 }
 int dc_state(FakeHost *h) { return static_cast<int>(*h->door_state); }
-float dc_position(FakeHost *h) { return *h->door_position; }
-// RATGDOComponent's door_state and door_position: two subscribers of the state read the position, which
-// goes through positions[0..n). calls and seen: per subscriber, how often it ran and what it read last
-void dc_position_subscribers(const float *positions, int n, int *calls, float *seen) {
-  using namespace esphome::ratgdo;
-  Observable<DoorState, 2> state{DoorState::UNKNOWN};
-  CompanionValue<float, decltype(state)> position{DOOR_POSITION_UNKNOWN, state};
-  struct Reader {
-    const decltype(position) &shown;
-    int calls;
-    float seen;
-  } readers[]{{position, 0, 0}, {position, 0, 0}};
-  for (Reader &reader : readers) {
-    state.subscribe([r = &reader](DoorState) {
-      r->calls++;
-      r->seen = *r->shown;
-    });
-  }
-  for (int i = 0; i < n; i++) {
-    position = positions[i];
-  }
-  for (int i = 0; i < 2; i++) {
-    calls[i] = readers[i].calls;
-    seen[i] = readers[i].seen;
-  }
-}
+float dc_position(FakeHost *h) { return h->door_position; }
+// How often door_state's subscriber has run
+int dc_door_state_calls(FakeHost *h) { return h->door_state_calls; }
+void dc_set_position(FakeHost *h, float position) { h->set_door_position(position); }
 // A SingleObservable that two functions subscribe to, set to value: each event says which one got it
 void dc_subscribe_twice(int value) {
   esphome::ratgdo::SingleObservable<int> observable{0};
@@ -1244,8 +1248,8 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
   return Command(static_cast<CommandType>(type), static_cast<uint8_t>(nibble), static_cast<uint8_t>(byte1),
                  static_cast<uint8_t>(byte2));
 }
-// RATGDOComponent's light and lock calls: the state shown first (a toggle flips it), then
-// Secplus2Door's light_action() or lock_action(), one packet each
+// As RATGDOComponent's set_light() and set_lock(): the state shown first, then Secplus2Door's
+// light_action() or lock_action(), one packet each. Only the tests send a toggle, which flips the state
 void dc_light(FakeHost *h, int action) {
   using namespace esphome::ratgdo;
   const auto a = static_cast<LightAction>(action);

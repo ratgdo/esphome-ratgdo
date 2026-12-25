@@ -20,6 +20,8 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
+#include <utility>
+
 namespace esphome::ratgdo {
 
 LogLevel log_level = LOG_LEVEL_NORMAL;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -53,8 +55,6 @@ void RATGDOComponent::setup() {
   ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
   ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
 
-  this->vehicle_setup_();
-
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
     this->entity_setup_publisher_();
@@ -70,6 +70,14 @@ void RATGDOComponent::loop() {
   this->protocol_.loop();
 
   this->encoder_loop_();
+}
+
+void RATGDOComponent::sync_failed() {
+#ifdef RATGDO_USE_ON_SYNC_FAILED
+  if (this->on_sync_failed_ != nullptr) {
+    std::exchange(this->on_sync_failed_, nullptr)();
+  }
+#endif
 }
 
 void RATGDOComponent::dump_config() {
@@ -256,14 +264,10 @@ void RATGDOComponent::obstruction_loop() {
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
 
+#ifndef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_light(bool on) {
   this->light_state = on ? LightState::ON : LightState::OFF;
   this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
-}
-
-void RATGDOComponent::light_toggle() {
-  this->light_state = light_state_toggle(*this->light_state);
-  this->protocol_.light_action(LightAction::TOGGLE);
 }
 
 LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
@@ -273,11 +277,7 @@ void RATGDOComponent::set_lock(bool locked) {
   this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
   this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
 }
-
-void RATGDOComponent::lock_toggle() {
-  this->lock_state = lock_state_toggle(*this->lock_state);
-  this->protocol_.lock_action(LockAction::TOGGLE);
-}
+#endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
 void RATGDOComponent::query_status() { this->protocol_.query_status(); }
@@ -285,8 +285,6 @@ void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
 
 void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(); }
-
-void RATGDOComponent::query_paired_devices(PairedDevice kind) { this->protocol_.query_paired_devices(kind); }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
 

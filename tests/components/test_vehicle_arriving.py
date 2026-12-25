@@ -1,7 +1,10 @@
 """Tests for how the LED switch and the beeper feed on vehicle_arriving in generated code."""
 
+from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import Mock
 
+from esphome.components import rtttl
 import pytest
 
 from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
@@ -125,20 +128,24 @@ cover:
 
 
 @pytest.mark.parametrize(
-    ("binary_sensor_type", "slots"),
+    ("binary_sensor_type", "vehicle_calls"),
     [
-        pytest.param("motion", "1", id="cover_only"),
-        pytest.param("vehicle_detected", "2", id="vehicle_detected"),
+        pytest.param("motion", 0, id="cover_only"),
+        pytest.param("vehicle_detected", 1, id="vehicle_detected"),
     ],
 )
-def test_door_state_slots(tmp_path: Path, binary_sensor_type: str, slots: str) -> None:
-    """The cover takes a door_state slot, and so does HubVehicle when a vehicle sensor is
-    configured."""
-    generate_cpp(
+def test_one_function_takes_the_door_state(
+    tmp_path: Path, binary_sensor_type: str, vehicle_calls: int
+) -> None:
+    """It passes it to the cover, and to the hub's vehicle sensors when one is configured."""
+    main = generate_cpp(
         tmp_path,
         HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
-    assert defines()["RATGDO_MAX_DOOR_STATE_SUBSCRIBERS"] == slots
+    assert main.count("->set_door_state_publisher(") == 1
+    assert main.count("::door->on_door_state(") == 1
+    assert main.count("->door_changed(") == vehicle_calls
+    assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
 
 
 def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
@@ -147,7 +154,29 @@ def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
     assert '.rtttl = ESPHOME_F("alert:d=8,o=5,b=120:a")' in main
 
 
-def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
+def test_the_beeper_rejects_an_id_that_is_no_rtttl(
+    refused: Callable[[str], str],
+) -> None:
     entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
-    with pytest.raises(AssertionError, match="failed validation"):
-        generate_cpp(tmp_path, HUB + entities.format(binary_sensor_type="motion"))
+    refused(HUB + entities.format(binary_sensor_type="motion"))
+
+
+def test_the_beeper_requests_the_rtttl_callback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ESPHome 2027.1.0 and later have a function for it; the define is left to rtttl."""
+    request = Mock()
+    monkeypatch.setattr(
+        rtttl, "request_finished_playback_listener", request, raising=False
+    )
+    _generate(tmp_path, "motion")
+    request.assert_called_once_with()
+    assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" not in defines()
+
+
+def test_the_beeper_sets_the_rtttl_define_before_2027_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(rtttl, "request_finished_playback_listener", raising=False)
+    _generate(tmp_path, "motion")
+    assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" in defines()

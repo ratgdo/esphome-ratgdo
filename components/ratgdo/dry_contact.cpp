@@ -37,28 +37,18 @@ void DryContact::sync() {
 void DryContact::set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
   this->ratgdo_ = ratgdo;
   this->open_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) {
-    this->set_open_limit(reached);
-    this->ratgdo_->door_position = 1.0;
-  });
+  sensor->add_on_state_callback([this](bool reached) { this->set_open_limit(reached); });
 }
 
 void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
   this->ratgdo_ = ratgdo;
   this->close_sensor_ = sensor;
-  sensor->add_on_state_callback([this](bool reached) {
-    this->set_close_limit(reached);
-    this->ratgdo_->door_position = 0.0;
-  });
+  sensor->add_on_state_callback([this](bool reached) { this->set_close_limit(reached); });
 }
-
-void DryContact::light_action(LightAction action) { ESP_LOG1(TAG, "Ignoring light action"); }
-
-void DryContact::lock_action(LockAction action) { ESP_LOG1(TAG, "Ignoring lock action"); }
 
 }  // namespace esphome::ratgdo::dry_contact
 
-// DryContact's limit switch and door action handling (dry_contact_door.h); it uses TAG above
+// DryContact's door action, wall button and beam break handling (dry_contact_door.h); it uses TAG above
 #define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
 

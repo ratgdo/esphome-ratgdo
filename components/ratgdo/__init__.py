@@ -48,20 +48,14 @@ RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 @dataclass
 class RATGDOData:
-    """Per-run state: door_state's subscriber count, observed values and used entity types."""
+    """Per-run state: observed values and used entity types."""
 
-    door_state: int = 0
     distance_enabled: bool = False
     observed: set[str] = field(default_factory=set)
     used_types: dict[str, set[str]] = field(default_factory=dict)
 
 
 _get_data = core_data_accessor(DOMAIN, RATGDOData)
-
-
-# One per hand-written C++ subscribe_door_state() call
-def subscribe_door_state() -> None:
-    _get_data().door_state += 1
 
 
 def enable_distance() -> None:
@@ -77,9 +71,10 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub values that only reserve a subscriber slot when an entity subscribes; each
+# Hub values that only have room for a subscriber when an entity subscribes; each
 # gets a RATGDO_<NAME>_OBSERVED define, set by observe()
 OPTIONAL_OBSERVABLES = (
+    "door_state",
     "openings",
     "paired_total",
     "paired_remotes",
@@ -105,7 +100,6 @@ OPTIONAL_OBSERVABLES = (
     "vehicle_detected",
     "vehicle_arriving",
     "vehicle_leaving",
-    "sync_failed",
 )
 
 
@@ -136,7 +130,11 @@ class ObservingPublisher(cg.HubFunction):
         observe(self._observable)
 
 
-# Shared by every entity that shows ttc_state, so it needs one subscriber slot. Security+ 2.0 only.
+# The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
+DoorState = ratgdo_ns.enum("DoorState", is_class=True)
+DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
+
+# Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = ObservingPublisher("ttc_state", TtcState)
 # The same for ttc_limit and ttc_countdown
@@ -198,9 +196,8 @@ def unique_type_validator(
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines():
-    """Emit door_state's subscriber count and which observables have one, once all children registered."""
+    """Emit which observables have a subscriber, once all children registered."""
     data = _get_data()
-    cg.add_define("RATGDO_MAX_DOOR_STATE_SUBSCRIBERS", data.door_state)
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
 
@@ -327,7 +324,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
         if protocol != selected
         for source in sources
     ]
-    if not CORE.is_esp32:
+    if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
     # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
@@ -353,6 +350,10 @@ CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
+# Here and not in the sensor platform, which imports this module
+RATGDOEncoderSensor = ratgdo_ns.class_(
+    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
+)
 CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
 # Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
@@ -407,21 +408,17 @@ def validate_protocol(config):
         )
 
     if is_dry:
-        has_limits = has_open and has_close
-        if not has_limits and not has_encoder:
+        if has_encoder:
+            if has_open or has_close:
+                raise cv.Invalid(
+                    "drycontact protocol cannot use limit switch sensors "
+                    "and encoder_sensor simultaneously"
+                )
+        elif not (has_open and has_close):
             raise cv.Invalid(
                 "drycontact protocol requires either both "
                 "dry_contact_open_sensor and dry_contact_close_sensor, "
                 "or encoder_sensor"
-            )
-        if has_limits and has_encoder:
-            raise cv.Invalid(
-                "drycontact protocol cannot use both limit switch sensors "
-                "and encoder_sensor simultaneously"
-            )
-        if (has_open and not has_close) or (has_close and not has_open):
-            raise cv.Invalid(
-                "dry_contact_open_sensor and dry_contact_close_sensor must both be defined"
             )
     elif has_open or has_close:
         raise cv.Invalid(
@@ -429,25 +426,23 @@ def validate_protocol(config):
             "when using protocol drycontact"
         )
 
+    has_pin_a = CONF_ENCODER_PIN_A in config
+    has_pin_b = CONF_ENCODER_PIN_B in config
     if has_encoder:
-        has_pin_a = CONF_ENCODER_PIN_A in config
-        has_pin_b = CONF_ENCODER_PIN_B in config
-        if not has_pin_a or not has_pin_b:
+        if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
                 "encoder_pin_b to be defined in the ratgdo: config"
             )
-
-    if not has_encoder and (
-        CONF_ENCODER_PIN_A in config or CONF_ENCODER_PIN_B in config
-    ):
+    elif has_pin_a or has_pin_b:
         raise cv.Invalid(
             "encoder_pin_a and encoder_pin_b are only valid when using encoder_sensor"
         )
     return config
 
 
-# Baud rate and parity of each serial protocol
+# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
+# uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
@@ -586,7 +581,7 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_ENCODER_PIN_A): pins.internal_gpio_input_pin_schema,
             cv.Optional(CONF_ENCODER_PIN_B): pins.internal_gpio_input_pin_schema,
-            cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(sensor.Sensor),
+            cv.Optional(CONF_ENCODER_SENSOR): cv.use_id(RATGDOEncoderSensor),
             cv.Optional(CONF_UART_ID): cv.use_id(uart.UARTComponent),
         }
     ).extend(cv.COMPONENT_SCHEMA),
@@ -607,14 +602,21 @@ def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
         )
 
 
-def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses Security+ 2.0.
-
-    For final validation of a child entity that only Security+ 2.0 supports.
-    """
+def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> None:
+    """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses one of ``protocols``."""
     hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
-    if hub[CONF_PROTOCOL] != PROTOCOL_SECPLUSV2:
-        raise cv.Invalid(f"The {entity} requires protocol {PROTOCOL_SECPLUSV2}.")
+    if hub[CONF_PROTOCOL] not in protocols:
+        raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
+
+
+def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
+    """For final validation of a child entity that only Security+ 2.0 supports."""
+    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
+
+
+def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+    """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
+    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
 
 
 def validate_has_distance(entity: str) -> None:
@@ -683,13 +685,13 @@ async def to_code(config):
     await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
-        observe("sync_failed")
+        cg.add_define("RATGDO_USE_ON_SYNC_FAILED")
         await automation.build_callback_automation(
             var,
-            "subscribe_sync_failed",
+            "set_on_sync_failed",
             [],
             conf,
-            forwarder=automation.TriggerOnTrueForwarder,
+            params=[],  # a plain function, also for actions that need objects
         )
 
     if CORE.is_esp32 and not CORE.using_arduino:
@@ -711,6 +713,11 @@ async def to_code(config):
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
 
+    if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
+        baud_rate, parity = settings
+        cg.add_define("RATGDO_UART_BAUD_RATE", baud_rate)
+        cg.add_define("RATGDO_UART_PARITY_BITS", int(parity != "NONE"))
+
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
     elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
@@ -730,10 +737,14 @@ async def to_code(config):
     # the same has_vehicle_sensors() before they add to vehicle_arriving
     if has_vehicle_sensors():
         cg.add_define("RATGDO_USE_VEHICLE_SENSORS")
-        # HubVehicle subscribes to door_state for them
-        subscribe_door_state()
+        DOOR_STATE_PUBLISHER.add(
+            var,
+            automation.parent_ref(var).door_changed(
+                DOOR_STATE_PUBLISHER.param("state")
+            ),
+        )
 
-    # Emit observable subscriber count defines after all children register
+    # Emit the observables' defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
     await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
