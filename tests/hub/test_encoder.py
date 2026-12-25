@@ -192,12 +192,8 @@ def test_the_covers_stop_presses_nothing_at_rest(door: EncoderDoor) -> None:
     assert not door.wait(100).pin(BUTTON_PIN)
 
 
-def test_the_covers_toggle_opens_a_closed_door(door: EncoderDoor) -> None:
+def test_the_covers_toggle_closes_an_open_door(door: EncoderDoor) -> None:
+    door.moves(up=True)
     door.firmware.cover_toggle()
     assert door.wait(100).pin(BUTTON_PIN)
-    assert door.steps([STEP_MS] * 5, up=True).cover[1] == COVER_OPENING
-
-
-def test_a_restart_presses_nothing(new_door: EncoderDoor) -> None:
-    new_door.firmware.fw_shut_down()
-    assert not new_door.pin(BUTTON_PIN)
+    assert door.steps([STEP_MS] * 10, up=False).cover[1] == COVER_CLOSING

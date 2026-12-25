@@ -616,7 +616,7 @@ def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
 @pytest.mark.parametrize(
     ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
 )
-def test_junk_on_the_line_is_skipped(
+def test_junk_on_the_line_is_logged_at_the_verbose_level(
     opener: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
 ) -> None:
     opener.command("Log level", level).send_bytes(b"\xff").send(STATUS, OPEN)
