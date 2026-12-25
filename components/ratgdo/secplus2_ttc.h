@@ -129,9 +129,9 @@ template<typename Host> class Secplus2Ttc {
   bool ttc_idle_or_warn_(const LogString *what) const;
   // Logs and returns false unless TTC is enabled
   static bool ttc_enabled_or_warn(TtcState state);
-  // Why a limit may not go out now (detail: the door or TTC state named), nullptr when it may.
-  // Checked again just before it goes out: a door command can overtake it in the queue
-  const LogString *ttc_limit_refusal_(const char **detail);
+  // Logs why and returns false when a limit may not go out now. Checked again just before it goes
+  // out: a door command can overtake it in the queue
+  bool ttc_limit_allowed_or_warn_();
   void queue_ttc_toggle_();
 
   Host *host_() { return static_cast<Host *>(this); }
