@@ -56,7 +56,7 @@ void CommandQueue::remove(CommandType type) {
 DoorAction CommandQueue::add(const Command &added) {
   if (added.type() == CommandType::DOOR_ACTION) {
     const DoorAction removed = this->cancel_door();
-    this->door_ = static_cast<DoorAction>(added.nibble());
+    this->door_ = added.door_action();
     return removed;
   }
   const WhenQueued rule = when_queued(added);

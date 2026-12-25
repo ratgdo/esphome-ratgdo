@@ -17,15 +17,22 @@ class RATGDOComponent;
 
 class HubVehicle {
  public:
-  SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_OBSERVED> vehicle_detected_state{
+  SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_STATE_OBSERVED> vehicle_detected_state{
       VehicleDetectedState::NO};
-  SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_OBSERVED> vehicle_arriving_state{
+  SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED> vehicle_arriving_state{
       VehicleArrivingState::NO};
-  SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_OBSERVED> vehicle_leaving_state{VehicleLeavingState::NO};
+  SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_STATE_OBSERVED> vehicle_leaving_state{
+      VehicleLeavingState::NO};
 
-  void set_vehicle_detected_publisher(void (*fn)(VehicleDetectedState)) { this->vehicle_detected_state.subscribe(fn); }
-  void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
-  void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
+  void set_vehicle_detected_state_publisher(void (*fn)(VehicleDetectedState)) {
+    this->vehicle_detected_state.subscribe(fn);
+  }
+  void set_vehicle_arriving_state_publisher(void (*fn)(VehicleArrivingState)) {
+    this->vehicle_arriving_state.subscribe(fn);
+  }
+  void set_vehicle_leaving_state_publisher(void (*fn)(VehicleLeavingState)) {
+    this->vehicle_leaving_state.subscribe(fn);
+  }
 
   // From the number
   void set_target_distance_measurement(int16_t distance) { this->target_distance_ = distance; }
@@ -41,8 +48,8 @@ class HubVehicle {
   RATGDOComponent *hub_();
   // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
-  // Call once per change of vehicle_detected_state
-  void presence_change_(bool detected);
+  // Sets vehicle_detected_state; call only when it changes
+  void presence_change_(VehicleDetectedState state);
 
   // The last readings: whether each was within the target distance
   std::bitset<256> in_range_;
