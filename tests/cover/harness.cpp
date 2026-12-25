@@ -33,6 +33,7 @@ void cover_door_state(int state, float position) {
 }
 float cover_position() { return g_cover->position; }
 float cover_hub_restored() { return g_hub.restored; }
+int cover_operation() { return static_cast<int>(g_cover->current_operation); }
 int cover_publishes() { return g_cover->publishes; }
 
 }  // extern "C"
