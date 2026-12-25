@@ -209,7 +209,7 @@ void RATGDOComponent::received(const TtcCountdown countdown) {
 }
 
 void RATGDOComponent::received(const BatteryState battery_state) {
-  ESP_LOGD(TAG, "Battery state=%s", LOG_STR_ARG(BatteryState_to_string(battery_state)));
+  ESP_LOGD(TAG, "Battery state=%s", LOG_STR_ARG(battery_state_log_str(battery_state)));
   this->battery_state = battery_state;
 }
 
