@@ -49,7 +49,7 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door &door, DoorPending next
     return false;
   }
   ESP_LOGW(TAG, "STOP not answered, opening the door");
-  door.send_action_(DoorAction::OPEN);
+  door.protocol_.door_action(DoorAction::OPEN);
   return true;
 }
 
