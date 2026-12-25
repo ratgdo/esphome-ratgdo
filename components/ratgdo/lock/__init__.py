@@ -10,8 +10,8 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    single_entity_validator,
     validate_hub_is_secplus,
-    validate_unique,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -25,23 +25,14 @@ LOCK_PUBLISHER = ObservingPublisher(
 publish_lock_state = ratgdo_ns.publish_lock_state
 
 
-def validate_single_lock(config: ConfigType) -> ConfigType:
-    """Validate that only one RATGDO lock is configured."""
-    validate_unique("lock", "ratgdo_lock", "Only one RATGDO lock is allowed")
-    return config
-
-
-CONFIG_SCHEMA = cv.All(
-    lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA),
-    validate_single_lock,
-)
+CONFIG_SCHEMA = lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA)
 
 
 def final_validate(config: ConfigType) -> None:
     validate_hub_is_secplus(config, "lock")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("lock"), final_validate)
 
 
 async def to_code(config):

@@ -35,12 +35,14 @@ SERIAL_STAMP = re.compile(r"^([ABH] SERIAL )\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
 NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
 RUN_START = re.compile(r"\bRUN START$")
 LINE_NUMBER = re.compile(r"(\[[A-Z]\]\[[\w.\-]+):\d+\]")
+# The fake opener's preamble length: it varies by a few µs
+PULSE = re.compile(r" pulse=\d+$")
 MILLIS = re.compile(r"(\[[A-Z]\]\[[\w.\-]+\]:\s*)\[\d+\]\s*")
 
 
 def normalize(line: str, masks: list[re.Pattern]) -> str:
     line = SERIAL_STAMP.sub(r"\1", STAMP.sub("", ANSI.sub("", line)))
-    line = MILLIS.sub(r"\1", LINE_NUMBER.sub(r"\1]", line))
+    line = PULSE.sub("", MILLIS.sub(r"\1", LINE_NUMBER.sub(r"\1]", line)))
     for mask in masks:
         line = mask.sub("#", line)
     return line.rstrip()

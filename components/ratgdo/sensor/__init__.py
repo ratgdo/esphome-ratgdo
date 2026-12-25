@@ -22,7 +22,6 @@ from .. import (
     ObservingPublisher,
     RATGDOEncoderSensor,
     add_entity_dump,
-    enable_distance,
     ratgdo_ns,
     register_ratgdo_child,
     unique_type_validator,
@@ -107,18 +106,7 @@ _SCHEMAS[CONF_DISTANCE] = (
 )
 
 
-def _mark_distance(config: ConfigType) -> ConfigType:
-    """Note that a distance sensor is configured, for the entities that need it."""
-    if config[CONF_TYPE] == CONF_DISTANCE:
-        enable_distance()
-    return config
-
-
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True),
-    unique_type_validator("sensor", "sensor"),
-    _mark_distance,
-)
+CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 
 
 def final_validate(config: ConfigType) -> None:
@@ -129,7 +117,7 @@ def final_validate(config: ConfigType) -> None:
         validate_hub_has_encoder(config, f"{CONF_ENCODER} sensor")
 
 
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("sensor"), final_validate)
 
 
 async def to_code(config):

@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
 import logging
 from pathlib import Path
 
@@ -9,6 +8,7 @@ from esphome.components import binary_sensor, sensor, uart
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_ALLOW_OTHER_USES,
+    CONF_DISTANCE,
     CONF_ESPHOME,
     CONF_FRAMEWORK,
     CONF_ID,
@@ -31,12 +31,10 @@ from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
 import esphome.final_validate as fv
 from esphome.types import ConfigType
-import voluptuous as vol
 
 # ratgdo.h includes binary_sensor.h
 AUTO_LOAD = ["binary_sensor"]
 DEPENDENCIES = ["preferences"]
-MULTI_CONF = False
 
 DOMAIN = "ratgdo"
 
@@ -46,24 +44,8 @@ ratgdo_ns = cg.esphome_ns.namespace("ratgdo")
 RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 
-@dataclass
-class RATGDOData:
-    """Per-run state: observed values and used entity types."""
-
-    distance_enabled: bool = False
-    observed: set[str] = field(default_factory=set)
-    used_types: dict[str, set[str]] = field(default_factory=dict)
-
-
-_get_data = core_data_accessor(DOMAIN, RATGDOData)
-
-
-def enable_distance() -> None:
-    _get_data().distance_enabled = True
-
-
-def is_distance_enabled() -> bool:
-    return _get_data().distance_enabled
+# The names of the hub values with a subscriber, for one run of ESPHome
+_observed = core_data_accessor(DOMAIN, set[str])
 
 
 # Security+ 2.0: the opener's auto close time, a sensor and a select type
@@ -72,7 +54,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
 # Hub values that only have room for a subscriber when an entity subscribes; each
-# gets a RATGDO_<NAME>_OBSERVED define, set by observe()
+# gets a RATGDO_<NAME>_OBSERVED define, set through its ObservingPublisher
 OPTIONAL_OBSERVABLES = (
     "door_state",
     "openings",
@@ -103,12 +85,6 @@ OPTIONAL_OBSERVABLES = (
 )
 
 
-def observe(name: str) -> None:
-    """Mark an optional hub value as subscribed."""
-    assert name in OPTIONAL_OBSERVABLES, name
-    _get_data().observed.add(name)
-
-
 class ObservingPublisher(cg.HubFunction):
     """A generated hub function that marks its hub value as observed when an item is added."""
 
@@ -122,12 +98,12 @@ class ObservingPublisher(cg.HubFunction):
     ) -> None:
         super().__init__(name, cg.void, [(value_type, parameter)])
         self._observable = observable or name
-        # Here too, so that a wrong name fails on import and not only when configured
+        # A wrong name fails on import
         assert self._observable in OPTIONAL_OBSERVABLES, self._observable
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
-        observe(self._observable)
+        _observed().add(self._observable)
 
 
 # The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
@@ -154,52 +130,34 @@ VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving
 
 def has_vehicle_sensors() -> bool:
     """Whether a ratgdo vehicle binary sensor is configured, so vehicle_arriving exists."""
-    return any(
-        conf.get(CONF_PLATFORM) == DOMAIN
-        and conf.get(CONF_TYPE) in VEHICLE_SENSOR_TYPES
-        for conf in CORE.config.get("binary_sensor", [])
+    return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
+
+
+def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator that allows each `type:` only once on a platform."""
+    return fv.unique_platform_key(
+        domain=platform,
+        platform=DOMAIN,
+        keys=(CONF_TYPE,),
+        message=f"Only one {platform.replace('_', ' ')} of type '{{type}}' is allowed",
     )
 
 
-def validate_unique(kind: str, value: str, message: str) -> None:
-    """Raise cv.Invalid if (kind, value) was already seen in this validation run.
-
-    State lives in CORE.data (cleared by CORE.reset() between runs) rather than
-    a module-level global, which would leak across validation runs in
-    long-lived processes like the dashboard's `esphome vscode --ace` loop.
-    """
-    used = _get_data().used_types.setdefault(kind, set())
-    if value in used:
-        raise cv.Invalid(message)
-    used.add(value)
-
-
-def unique_type_validator(
-    platform: str, label: str
-) -> Callable[[ConfigType], ConfigType]:
-    """Return a validator that allows each `type:` only once on a platform.
-
-    `label` names the entity in the error, for example "binary sensor".
-    """
-
-    def validator(config: ConfigType) -> ConfigType:
-        entity_type = config[CONF_TYPE]
-        validate_unique(
-            platform,
-            entity_type,
-            f"Only one {label} of type '{entity_type}' is allowed",
-        )
-        return config
-
-    return validator
+def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator that allows only one ratgdo entity on a platform without types."""
+    return fv.unique_platform_key(
+        domain=platform,
+        platform=DOMAIN,
+        message=f"Only one RATGDO {platform} is allowed",
+    )
 
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines():
     """Emit which observables have a subscriber, once all children registered."""
-    data = _get_data()
+    observed = _observed()
     for name in OPTIONAL_OBSERVABLES:
-        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in data.observed))
+        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in observed))
 
 
 CONF_OUTPUT_GDO = "output_gdo_pin"
@@ -306,8 +264,8 @@ CONF_ON_SYNC_FAILED = "on_sync_failed"
 PROTOCOL_SECPLUSV1 = "secplusv1"
 PROTOCOL_SECPLUSV2 = "secplusv2"
 PROTOCOL_DRYCONTACT = "drycontact"
-SUPPORTED_PROTOCOLS = [PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2, PROTOCOL_DRYCONTACT]
 
+# Every protocol the option offers, with the sources only it needs
 _PROTOCOL_SOURCE_FILES = {
     PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
     PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
@@ -317,7 +275,7 @@ _PROTOCOL_SOURCE_FILES = {
 
 def FILTER_SOURCE_FILES() -> list[str]:
     """Exclude protocol and platform sources not used by this build."""
-    selected = CORE.config.get(DOMAIN, {}).get(CONF_PROTOCOL, PROTOCOL_SECPLUSV2)
+    selected = CORE.config[DOMAIN][CONF_PROTOCOL]
     excluded = [
         source
         for protocol, sources in _PROTOCOL_SOURCE_FILES.items()
@@ -345,7 +303,6 @@ def configured_types(domain: str) -> set[str]:
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
-CONF_DRY_CONTACT_SENSOR_GROUP = "dry_contact_sensor_group"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER = "encoder"  # the ratgdo sensor type
@@ -394,20 +351,19 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
 
 
 def validate_protocol(config):
-    is_dry = config.get(CONF_PROTOCOL, None) == PROTOCOL_DRYCONTACT
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
     has_encoder = CONF_ENCODER_SENSOR in config
 
     if (
         config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
-        and config.get(CONF_PROTOCOL) != PROTOCOL_SECPLUSV1
+        and config[CONF_PROTOCOL] != PROTOCOL_SECPLUSV1
     ):
         raise cv.Invalid(
             f"{CONF_EMULATE_WALL_PANEL} is only valid with protocol secplusv1"
         )
 
-    if is_dry:
+    if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
         if has_encoder:
             if has_open or has_close:
                 raise cv.Invalid(
@@ -565,14 +521,12 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ON_SYNC_FAILED): automation.validate_automation(
                 single=True
             ),
-            cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.All(
-                vol.In(SUPPORTED_PROTOCOLS)
+            cv.Optional(CONF_PROTOCOL, default=PROTOCOL_SECPLUSV2): cv.one_of(
+                *_PROTOCOL_SOURCE_FILES
             ),
             cv.Optional(
                 CONF_EMULATE_WALL_PANEL, default=EMULATE_AUTO
             ): validate_emulate_wall_panel,
-            # cv.Inclusive(CONF_DRY_CONTACT_OPEN_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
-            # cv.Inclusive(CONF_DRY_CONTACT_CLOSE_SENSOR,CONF_DRY_CONTACT_SENSOR_GROUP): cv.use_id(binary_sensor.BinarySensor),
             cv.Optional(CONF_DRY_CONTACT_OPEN_SENSOR): cv.use_id(
                 binary_sensor.BinarySensor
             ),
@@ -624,7 +578,9 @@ def validate_has_distance(entity: str) -> None:
 
     For final validation of a child entity that works from the distance.
     """
-    if not is_distance_enabled():
+    if not fv.platform_entries(
+        domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
+    ):
         raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
 
 
@@ -718,17 +674,13 @@ async def to_code(config):
         cg.add_define("RATGDO_UART_BAUD_RATE", baud_rate)
         cg.add_define("RATGDO_UART_PARITY_BITS", int(parity != "NONE"))
 
-    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
-        cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
-    elif config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
-        cg.add_build_flag("-DPROTOCOL_SECPLUSV2")
+    cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
+    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
         # The auto close time select's times, for ttc_limit_option_seconds()
         cg.add_define(
             "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)
         )
         cg.add_define("RATGDO_TTC_LIMIT_OPTION_COUNT", len(TTC_LIMIT_MINUTES))
-    elif config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        cg.add_build_flag("-DPROTOCOL_DRYCONTACT")
 
     if define := EMULATE_DEFINES.get(config[CONF_EMULATE_WALL_PANEL]):
         cg.add_define(define)
