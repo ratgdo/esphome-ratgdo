@@ -197,7 +197,9 @@ template<typename T> class EventValue {
   std::function<void(T)> fn_;
 };
 
-class FakeHost;
+// It has the hub's name, as Secplus1Door keeps a pointer to that
+class RATGDOComponent;
+using FakeHost = RATGDOComponent;
 
 #ifndef PROTOCOL_DRYCONTACT
 // What the packet reader uses of RatgdoUART: the bytes received and not read yet
@@ -218,34 +220,22 @@ template<size_t N> void packet_event(const uint8_t (&packet)[N]) {
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
-// Secplus1 with the members its door sequencing, command handling, wall panel emulation and
-// transmit queue use, and its packet reader; bytes sent are recorded
+// Secplus1 with its real door sequencing, command handling, wall panel emulation, transmit queue
+// and packet reader; bytes sent are recorded
 struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
                       public secplus1::Secplus1Receive<FakeProtocol>,
                       public secplus1::Secplus1Transmit<FakeProtocol> {
   friend class secplus1::Secplus1Door<FakeProtocol>;
   friend class secplus1::Secplus1Receive<FakeProtocol>;
   friend class secplus1::Secplus1Transmit<FakeProtocol>;
-  using secplus1::Secplus1Receive<FakeProtocol>::read_command_;
-  using secplus1::Secplus1Transmit<FakeProtocol>::transmit_if_due_;
-  using secplus1::Secplus1Door<FakeProtocol>::door_status_received_;
-  using secplus1::Secplus1Door<FakeProtocol>::handle_command_;
+  using Door = secplus1::Secplus1Door<FakeProtocol>;
+  using Receive = secplus1::Secplus1Receive<FakeProtocol>;
+  using Transmit = secplus1::Secplus1Transmit<FakeProtocol>;
+  using Receive::read_command_;
+  using Transmit::transmit_if_due_;
+  using Door::door_status_received_;
+  using Door::handle_command_;
 
-  FakeHost *host{nullptr};
-  FakeHost *ratgdo_{nullptr};
-  DoorState door_state_{DoorState::UNKNOWN};
-  DoorState maybe_door_state_{DoorState::UNKNOWN};
-  LightState light_state_{LightState::UNKNOWN};
-  LightState maybe_light_state_{LightState::UNKNOWN};
-  LockState lock_state_{LockState::UNKNOWN};
-  LockState maybe_lock_state_{LockState::UNKNOWN};
-  secplus1::WallPanelEmulationState wall_panel_emulation_state_{secplus1::EMULATION_AT_BOOT};
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_status_query_{0};
-  struct {
-    uint8_t door_moving : 1;
-    uint8_t is_0x37_panel : 1;
-  } flags_{};
   FakeUart uart_;
   void print_rx_packet_(const secplus1::RxPacket &) const {}
   optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket &packet) const {
@@ -253,12 +243,15 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
     return secplus1::RxCommand{secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1]};
   }
 
-  // Set by the tests
-  using secplus1::Secplus1Receive<FakeProtocol>::last_rx_;
-  using secplus1::Secplus1Transmit<FakeProtocol>::last_tx_;
+  // Read or set by the tests
+  using Door::flags_;
+  using Door::light_state_;
+  using Door::lock_state_;
+  using Door::ratgdo_;
+  using Receive::last_rx_;
+  using Transmit::last_tx_;
 #ifdef ECHO_HANDLING
-  using secplus1::Secplus1Receive<FakeProtocol>::echo_byte_;
-  using secplus1::Secplus1Receive<FakeProtocol>::echo_after_;
+  using Receive::expect_echo_;
 #endif
 
   // A byte written to the bus
@@ -270,7 +263,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   // Each byte queued is an event, then it goes to the real queue
   void enqueue_transmit_(secplus1::CommandType cmd) {
     event("tx %s", secplus1::CommandType_to_string(cmd));
-    secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd);
+    Transmit::enqueue_transmit_(cmd);
   }
   void enqueue_transmit_(secplus1::CommandType cmd, uint32_t time) {
     if (time == g_now) {
@@ -278,7 +271,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
     } else {
       event("tx %s in %u", secplus1::CommandType_to_string(cmd), time - g_now);
     }
-    secplus1::Secplus1Transmit<FakeProtocol>::enqueue_transmit_(cmd, time);
+    Transmit::enqueue_transmit_(cmd, time);
   }
 };
 #elif defined(PROTOCOL_DRYCONTACT)
@@ -291,14 +284,14 @@ struct FakePin {
 // DryContact with the members its door handling uses
 struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   friend class dry_contact::DryContactDoor<FakeProtocol>;
+  using Door = dry_contact::DryContactDoor<FakeProtocol>;
 #ifndef RATGDO_USE_ENCODER
-  using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
+  using Door::stop_reverses_while_closing_;
 #endif
 
   // An "action" event as well, when the action reached the opener (pulsed the button)
   void door_action(DoorAction action);
 
-  FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
   FakePin open_pin{"open"};
   FakePin close_pin{"close"};
@@ -319,9 +312,10 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   friend class secplus2::Secplus2Door<FakeProtocol>;
   friend class secplus2::Secplus2Receive<FakeProtocol>;
   friend class secplus2::Secplus2Ttc<FakeProtocol>;
-  using secplus2::Secplus2Receive<FakeProtocol>::read_command_;
   using Door = secplus2::Secplus2Door<FakeProtocol>;
+  using Receive = secplus2::Secplus2Receive<FakeProtocol>;
   using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
+  using Receive::read_command_;
   using Door::BATTERY_REPORT_LAG_MS;
   using Door::BATTERY_SETTLED_MS;
   using Door::BEAM_STATUS_LAG_MS;
@@ -369,7 +363,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
 
-  FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
   bool line_busy{false};
   std::vector<secplus2::Command> rx_waiting;  // packets unread in the UART, oldest first
@@ -413,7 +406,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
+class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -439,8 +432,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   // DryContact::sync()
   void sync() { this->protocol_.sync_door(*this); }
 #endif
-  FakeHost() {
-    this->protocol_.host = this;
+  RATGDOComponent() {
     this->protocol_.ratgdo_ = this;
 #ifdef PROTOCOL_DRYCONTACT
     this->protocol_.limit_sensor_set<DoorState::OPEN>(*this, &this->protocol_.open_switch);
@@ -551,9 +543,6 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
-#ifdef PROTOCOL_SECPLUSV1
-  uint16_t obstruction_opener_ms_{0};
-#endif
 #ifdef PROTOCOL_DRYCONTACT
   uint16_t wall_button_ms_{0};
   // The receive pin on the control line, read by read_wall_button()
@@ -572,10 +561,6 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     uint8_t move_to_position : 1;
 #ifdef PROTOCOL_SECPLUSV2
     uint8_t status_read_armed : 1;
-#endif
-#ifdef PROTOCOL_SECPLUSV1
-    uint8_t obstruction_pin : 1;
-    uint8_t obstruction_opener : 1;
 #endif
 #ifdef PROTOCOL_DRYCONTACT
     uint8_t wall_button_pending : 1;
@@ -767,7 +752,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
 #ifdef PROTOCOL_DRYCONTACT
 void FakeProtocol::door_action(DoorAction action) {
   const size_t before = g_events.size();
-  dry_contact::DryContactDoor<FakeProtocol>::door_action(action);
+  Door::door_action(action);
   if (g_events.find(" pin tx 1\n", before) != std::string::npos) {
     event("action %s", DoorAction_to_string(action));
   }
@@ -776,10 +761,10 @@ void FakeProtocol::door_action(DoorAction action) {
 void FakeProtocol::door_action(DoorAction action) {
   // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
   // when no obstruction sensor is detected, except for a move to a position (door_press_due())
-  const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected &&
-                       !this->host->flags_.move_to_position;
+  const bool toggles = action == DoorAction::CLOSE && !this->ratgdo_->flags_.obstruction_sensor_detected &&
+                       !this->ratgdo_->flags_.move_to_position;
   event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
-  secplus2::Secplus2Door<FakeProtocol>::door_action(action);
+  Door::door_action(action);
 }
 #endif
 
@@ -1089,13 +1074,8 @@ void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 
 #ifdef PROTOCOL_SECPLUSV1
 #ifdef ECHO_HANDLING
-// What Secplus1::transmit_byte_() leaves behind: byte was sent, with the bytes now unread ahead of its echo
-void dc_sp1_expect_echo(FakeHost *h, int byte) {
-  const int waiting = h->protocol_.uart_.available();
-  h->protocol_.echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
-  const bool query = byte == 0x38 || byte == 0x39 || byte == 0x3A;
-  h->protocol_.echo_byte_ = query ? 0 : static_cast<uint8_t>(byte);
-}
+// byte is sent, with the bytes now unread ahead of its echo
+void dc_sp1_expect_echo(FakeHost *h, int byte) { h->protocol_.expect_echo_(static_cast<uint8_t>(byte)); }
 #endif
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost *h, int resp) { h->protocol_.door_status_received_(static_cast<uint8_t>(resp)); }
@@ -1118,9 +1098,7 @@ int dc_sp1_to_command_type(int value, int def) {
 }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost *h) { h->protocol_.start_wall_panel_search(); }
-int dc_sp1_emulating(FakeHost *h) {
-  return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
-}
+int dc_sp1_emulating(FakeHost *h) { return h->protocol_.emulating(); }
 // The light and lock states asked for, or reported last: 2 while unknown
 int dc_sp1_light_state(FakeHost *h) { return static_cast<int>(h->protocol_.light_state_); }
 int dc_sp1_lock_state(FakeHost *h) { return static_cast<int>(h->protocol_.lock_state_); }

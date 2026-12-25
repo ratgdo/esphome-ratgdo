@@ -17,10 +17,6 @@
 #include "secplus1_transmit.h"
 #include "secplus_uart.h"
 
-namespace esphome::ratgdo {
-class RATGDOComponent;
-}
-
 namespace esphome::ratgdo::secplus1 {
 
 class Secplus1 final : public Secplus1Door<Secplus1>,
@@ -50,26 +46,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   optional<RxCommand> decode_packet_(const RxPacket &packet) const;
 
   void transmit_byte_(uint32_t value);
-
-  // The 1-byte members first: two fit in the padding after Secplus1Transmit's last member
-  LightState light_state_{LightState::UNKNOWN};
-  LockState lock_state_{LockState::UNKNOWN};
-  DoorState door_state_{DoorState::UNKNOWN};
-  LightState maybe_light_state_{LightState::UNKNOWN};
-  LockState maybe_lock_state_{LockState::UNKNOWN};
-  DoorState maybe_door_state_{DoorState::UNKNOWN};
-  WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
-  struct {
-    uint8_t door_moving : 1;
-    uint8_t is_0x37_panel : 1;
-    uint8_t reserved : 6;  // Reserved for future use
-  } flags_{0};
-
-  RATGDOComponent *ratgdo_;
-
-  // 4-byte members
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_status_query_{0};
 };
 
 }  // namespace esphome::ratgdo::secplus1

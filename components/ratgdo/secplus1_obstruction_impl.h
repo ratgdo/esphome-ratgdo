@@ -3,8 +3,7 @@
 // Secplus1Door's obstruction sources: the beam pin and the opener's answer to the wall panel's 0x39
 // poll, shown together. These definitions are compiled once, with DoorControl's, by door_control.cpp, which
 // defines RATGDO_SECPLUS1_OBSTRUCTION_IMPL (the guard keeps them out of ESPHome's main.cpp).
-// Door is the RATGDOComponent the readings belong to (the tests' FakeHost), reached as Secplus1Door
-// is its friend. It keeps obstruction_opener_ms_ and the obstruction_pin and obstruction_opener flags_.
+// The hub, which shows the result, lets Secplus1Door in as a friend.
 
 #ifdef RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 
@@ -15,23 +14,21 @@ namespace esphome::ratgdo::secplus1 {
 template<typename Host>
 template<typename Door>
 ObstructionState Secplus1Door<Host>::pin_obstruction_state(Door &door, bool obstructed) {
-  door.flags_.obstruction_pin = obstructed;
-  return obstruction_shown(door);
+  door.protocol_.flags_.obstruction_pin = obstructed;
+  return door.protocol_.obstruction_shown_();
 }
 
-template<typename Host>
-template<typename Door>
-void Secplus1Door<Host>::opener_obstruction(Door &door, ObstructionState obstruction_state) {
-  door.flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
-  door.obstruction_opener_ms_ = static_cast<uint16_t>(millis());
-  door.received(obstruction_state);  // shown only until the pin is detected
-  publish_obstruction_sources(door);
+template<typename Host> void Secplus1Door<Host>::opener_obstruction(ObstructionState obstruction_state) {
+  this->flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
+  this->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+  this->parent_()->received(obstruction_state);  // shown only until the pin is detected
+  this->publish_obstruction_sources_();
 }
 
-template<typename Host> template<typename Door> void Secplus1Door<Host>::drop_opener_obstruction(Door &door) {
-  if (door.flags_.obstruction_opener) {
-    door.flags_.obstruction_opener = false;
-    publish_obstruction_sources(door);
+template<typename Host> void Secplus1Door<Host>::drop_opener_obstruction() {
+  if (this->flags_.obstruction_opener) {
+    this->flags_.obstruction_opener = false;
+    this->publish_obstruction_sources_();
   }
 }
 
@@ -41,25 +38,25 @@ template<typename Host> template<typename Door> void Secplus1Door<Host>::drop_op
 // sent restarts it, and bytes come only from presses, so it outlasts that only while presses keep
 // coming; the queue drains a few slots after they stop. A bare STOP keeps its first expiry, as in
 // DoorControl::set_pending_()
-template<typename Host> template<typename Door> void Secplus1Door<Host>::poll_slot_taken(Door &door) {
-  const DoorPending pending = door.door_pending_;
+template<typename Host> void Secplus1Door<Host>::poll_slot_taken() {
+  const DoorPending pending = this->parent_()->door_pending_;
   if (pending != DoorPending::NONE && pending != DoorPending::STOP) {
-    door.arm_pending_expiry_();
+    this->parent_()->arm_pending_expiry_();
   }
-  if (door.flags_.obstruction_opener) {
-    door.obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+  if (this->flags_.obstruction_opener) {
+    this->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
   }
 }
 
-template<typename Host> template<typename Door> ObstructionState Secplus1Door<Host>::obstruction_shown(Door &door) {
+template<typename Host> ObstructionState Secplus1Door<Host>::obstruction_shown_() const {
   // Read on its own: in one expression GCC loads the two flags as a word instead of a byte on ESP8266
-  const bool pin = door.flags_.obstruction_pin;
-  return pin || door.flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+  const bool pin = this->flags_.obstruction_pin;
+  return pin || this->flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
 }
 
-template<typename Host> template<typename Door> void Secplus1Door<Host>::publish_obstruction_sources(Door &door) {
-  if (door.flags_.obstruction_sensor_detected) {
-    door.obstruction_state = obstruction_shown(door);
+template<typename Host> void Secplus1Door<Host>::publish_obstruction_sources_() {
+  if (this->parent_()->flags_.obstruction_sensor_detected) {
+    this->parent_()->obstruction_state = this->obstruction_shown_();
   }
 }
 

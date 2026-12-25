@@ -79,10 +79,10 @@ template void dry_contact::DryContactSource::limit_sensor_set<DoorState::CLOSED>
 
 namespace esphome::ratgdo {
 // secplus1.cpp calls the first three; the others stay out of line, as when they were DoorControl's
-template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(RATGDOComponent &, ObstructionState);
-template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction(RATGDOComponent &);
-template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken(RATGDOComponent &);
-template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown(RATGDOComponent &);
-template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources(RATGDOComponent &);
+template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(ObstructionState);
+template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction();
+template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken();
+template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown_() const;
+template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources_();
 }  // namespace esphome::ratgdo
 #endif
