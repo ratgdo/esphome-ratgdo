@@ -150,7 +150,7 @@ The encoder is an add-on that measures the door's travel instead of estimating i
 ## ratgdo32 disco extras
 
 - **Vehicle detected, arriving and leaving**, from the distance sensor. Set **Vehicle distance target** to the distance to the parked car. Arriving and leaving are reported around a door movement and stay on for a minute.
-- **Parking laser and LED**, which come on by themselves when a vehicle arrives and can also be switched. The beeper sounds once on arrival too.
+- **Parking laser and LED**, which come on by themselves when a vehicle arrives and can also be switched. The beeper sounds once on arrival too; turn off **Beep on arrival** to silence it. The closing delay still beeps.
 - **Closing Delay**: wait up to 60 seconds, with the beeper sounding, before ratgdo closes the door.
 - **Voltage** of the supply, for example a backup battery.
 
