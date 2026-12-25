@@ -11,6 +11,7 @@ import pytest
 from .door import (
     BEAM_SENSOR_OR_NONE,
     CLOSE_PLAN_SETTLE_MS,
+    HELD_CLOSE_SENT,
     OBSTRUCTION_READ_MS,
     PRESS_MS,
     PRESS_RELEASE_MS,
@@ -19,8 +20,6 @@ from .door import (
     known_bug,
     opener_presses,
 )
-
-HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
 
 
 def pulses(d: Door, mark: int = 0) -> list[str]:

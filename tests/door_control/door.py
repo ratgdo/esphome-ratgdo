@@ -1434,3 +1434,6 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
 BEAM_SENSOR_OR_NONE = pytest.mark.parametrize(
     "fit", [lambda d: d, Door.obstruction_sensor], ids=["no beam sensor", "beam sensor"]
 )
+
+# The known bug of the tests that use it
+HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"

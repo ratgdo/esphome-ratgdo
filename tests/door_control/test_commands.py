@@ -10,9 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
-
-HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
+from .door import BEAM_SENSOR_OR_NONE, HELD_CLOSE_SENT, Door, known_bug
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -184,6 +182,15 @@ def test_held_back_close_is_dropped_while_the_door_closes(
     """A press would stop the door partway."""
     m = close_held_back(fit(dc_delay))
     dc_delay.steps(20, -1, 500).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_close_is_dropped_in_the_soft_stop(dc_delay: Door) -> None:
+    """The delay ends in the last, 2.6 s gap between two steps, just above the closed end."""
+    dc_delay.calibrated(opened=20, at=20).closing_delay(9)
+    m = dc_delay.mark()
+    dc_delay.close().wait(1000).soft_stop_steps(20, -1).wait(5000)
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 
 
