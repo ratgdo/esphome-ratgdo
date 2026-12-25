@@ -13,7 +13,6 @@
 
 #include "ratgdo.h"
 #include "common.h"
-#include "paired_devices.h"
 #include "ratgdo_state.h"
 #include "scheduler_ids.h"
 
@@ -90,22 +89,6 @@ void RATGDOComponent::dump_config() {
 
 void RATGDOComponent::on_shutdown() { this->protocol_.on_shutdown(); }
 
-#ifdef PROTOCOL_SECPLUSV2
-void RATGDOComponent::received(const LearnState learn_state) {
-  ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
-
-  if (*this->learn_state == learn_state) {
-    return;
-  }
-
-  if (learn_state == LearnState::INACTIVE) {
-    this->query_paired_devices();
-  }
-
-  this->learn_state = learn_state;
-}
-#endif
-
 void RATGDOComponent::received(const LightState light_state) {
   if (*this->light_state == light_state) {
     return;  // Security+ 1.0 reports it on every wall panel poll
@@ -142,62 +125,6 @@ void RATGDOComponent::received(const MotionState motion_state) {
   }
 }
 
-void RATGDOComponent::received(const LightAction light_action) {
-  ESP_LOGD(TAG, "Light cmd=%s state=%s", LOG_STR_ARG(LightAction_to_string(light_action)),
-           LOG_STR_ARG(LightState_to_string(*this->light_state)));
-  if (light_action == LightAction::OFF) {
-    this->light_state = LightState::OFF;
-  } else if (light_action == LightAction::ON) {
-    this->light_state = LightState::ON;
-  } else if (light_action == LightAction::TOGGLE) {
-    this->light_state = light_state_toggle(*this->light_state);
-    // Only the button of a wall control sends this; when it sees motion it sends a MOTION packet
-    if constexpr (RATGDO_LIGHT_BUTTON_STATE_OBSERVED) {
-      this->light_button_state = ButtonState::PRESSED;
-      this->set_timeout(TIMEOUT_LIGHT_BUTTON_RELEASE, LIGHT_BUTTON_RELEASE_MS,
-                        [this] { this->light_button_state = ButtonState::RELEASED; });
-    }
-  }
-}
-
-void RATGDOComponent::received(const Openings openings) {
-  if (openings.flag == 0 || *this->openings != 0) {
-    this->openings = openings.count;
-    ESP_LOGD(TAG, "Openings: %d", *this->openings);
-  } else {
-    ESP_LOGD(TAG, "Ignoring openings, not from our request");
-  }
-}
-
-void RATGDOComponent::received(const PairedDeviceCount pdc) {
-  ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
-
-  store_paired_count(*this, pdc);
-}
-
-// The TTC state sensor follows the opener's TTC_STATE broadcasts
-void RATGDOComponent::received(const TtcState state) {
-  ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(ttc_state_log_str(state)));
-  this->ttc_state = state;
-}
-
-void RATGDOComponent::received(const TtcLimit limit) {
-  ESP_LOGD(TAG, "TTC limit=%us", limit.seconds);
-  this->ttc_limit = limit.seconds;
-}
-
-void RATGDOComponent::received(const TtcCountdown countdown) {
-  if (countdown.seconds != TTC_SECONDS_UNKNOWN) {
-    ESP_LOGD(TAG, "TTC countdown=%us", countdown.seconds);
-  }
-  this->ttc_countdown = countdown.seconds;
-}
-
-void RATGDOComponent::received(const BatteryState battery_state) {
-  ESP_LOGD(TAG, "Battery state=%s", LOG_STR_ARG(BatteryStateLabels::get_log_str(battery_state)));
-  this->battery_state = battery_state;
-}
-
 #ifdef RATGDO_USE_DISTANCE_SENSOR
 void RATGDOComponent::set_distance_measurement(int16_t distance) {
   this->last_distance_measurement = distance;
@@ -232,6 +159,24 @@ void RATGDOComponent::set_lock(bool locked) {
 #endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
+void RATGDOComponent::received(const LightAction light_action) {
+  ESP_LOGD(TAG, "Light cmd=%s state=%s", LOG_STR_ARG(LightAction_to_string(light_action)),
+           LOG_STR_ARG(LightState_to_string(*this->light_state)));
+  if (light_action == LightAction::OFF) {
+    this->light_state = LightState::OFF;
+  } else if (light_action == LightAction::ON) {
+    this->light_state = LightState::ON;
+  } else if (light_action == LightAction::TOGGLE) {
+    this->light_state = light_state_toggle(*this->light_state);
+    // Only the button of a wall control sends this; when it sees motion it sends a MOTION packet
+    if constexpr (RATGDO_LIGHT_BUTTON_STATE_OBSERVED) {
+      this->light_button_state = ButtonState::PRESSED;
+      this->set_timeout(TIMEOUT_LIGHT_BUTTON_RELEASE, LIGHT_BUTTON_RELEASE_MS,
+                        [this] { this->light_button_state = ButtonState::RELEASED; });
+    }
+  }
+}
+
 void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }

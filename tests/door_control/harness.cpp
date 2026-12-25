@@ -540,6 +540,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
   SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
+  SingleObservable<LearnState> learn_state{LearnState::UNKNOWN};
   SingleObservable<uint16_t> openings{0};
   SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
@@ -717,13 +718,18 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     event("received obstruction %s", ObstructionState_to_string(s));
     DoorControl<FakeHost>::received(s);
   }
-  void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
   void received(ButtonState s) {
     event("received button %s", ButtonState_to_string(s));
     this->button_state = s;
   }
   void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
+  bool received(LearnState s) {
+    event("received learn %s", LearnState_to_string(s));
+    const bool changed = *this->learn_state != s;
+    this->learn_state = s;
+    return changed;
+  }
   void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
   void received(MotorState s) {
     event("received motor %s", MotorState_to_string(s));
@@ -755,7 +761,11 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.query_status();  // as Secplus2 does: a GET_STATUS packet
 #endif
   }
-  void query_openings() {}
+#ifdef PROTOCOL_SECPLUSV2
+  // Only noted, so a test's queue holds what the test puts there
+  void query_openings() { event("query_openings"); }
+  void query_paired_devices() { event("query_paired_devices"); }
+#endif
 
  private:
   std::vector<Timer> timers_;

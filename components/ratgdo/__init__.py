@@ -274,7 +274,7 @@ PROTOCOL_DRYCONTACT = "drycontact"
 # Every protocol the option offers, with the sources only it needs
 _PROTOCOL_SOURCE_FILES = {
     PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
-    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
+    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "hub_secplus2.cpp", "ttc_limit_options.cpp"),
     PROTOCOL_DRYCONTACT: ("dry_contact.cpp",),
 }
 

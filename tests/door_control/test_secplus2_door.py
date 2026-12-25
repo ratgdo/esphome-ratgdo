@@ -155,6 +155,35 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("before", "after", "queries"),
+    [
+        pytest.param(("CLOSING", False), ("CLOSED", False), ["openings"], id="closed"),
+        pytest.param(("OPENING", False), ("OPEN", False), [], id="opened"),
+        pytest.param(
+            ("CLOSED", True), ("CLOSED", False), ["paired_devices"], id="learn_ends"
+        ),
+        pytest.param(("CLOSED", False), ("CLOSED", True), [], id="learn_starts"),
+        pytest.param(("CLOSED", False), ("CLOSED", False), [], id="repeated"),
+    ],
+)
+def test_a_status_asks_for_the_counts_that_may_have_changed(
+    sp2: Door, before: tuple[str, bool], after: tuple[str, bool], queries: list[str]
+) -> None:
+    sp2.sp2_status(before[0], learn=before[1])
+    m = sp2.mark()
+    sp2.sp2_status(after[0], learn=after[1])
+    kinds = [e.kind for e in sp2.since(m) if e.kind.startswith("query_")]
+    assert kinds == [f"query_{query}" for query in queries], sp2.trace(m)
+
+
+def test_the_first_status_asks_for_the_paired_devices(sp2: Door) -> None:
+    """The hub does not know the learn state yet, so a first INACTIVE counts as a change."""
+    sp2.sp2_status("OPEN", learn=False)
+    kinds = [e.kind for e in sp2.since(0) if e.kind.startswith("query_")]
+    assert kinds == ["query_paired_devices"], sp2.trace()
+
+
 def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
     """Commands on a busy line all go out, 150 ms apart, with consecutive codes."""
     sp2.line_busy()
