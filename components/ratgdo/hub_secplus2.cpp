@@ -10,7 +10,7 @@ namespace esphome::ratgdo {
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
 bool HubSecplus2::received(const LearnState learn_state) {
-  log_state(LOG_STR("Learn"), LearnState_to_string(learn_state));
+  LOG_STATE("Learn", LearnState_to_string(learn_state));
   if (*this->learn_state == learn_state) {
     return false;
   }
@@ -35,7 +35,7 @@ void HubSecplus2::received(const PairedDeviceCount pdc) {
 
 // The TTC state sensor follows the opener's TTC_STATE broadcasts
 void HubSecplus2::received(const TtcState state) {
-  log_state(LOG_STR("TTC"), ttc_state_log_str(state));
+  LOG_STATE("TTC", ttc_state_log_str(state));
   this->ttc_state = state;
 }
 
@@ -52,7 +52,7 @@ void HubSecplus2::received(const TtcCountdown countdown) {
 }
 
 void HubSecplus2::received(const BatteryState battery_state) {
-  log_state(LOG_STR("Battery"), BatteryStateLabels::get_log_str(battery_state));
+  LOG_STATE("Battery", BatteryStateLabels::get_log_str(battery_state));
   this->battery_state = battery_state;
 }
 
