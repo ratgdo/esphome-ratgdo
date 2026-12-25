@@ -26,7 +26,6 @@ SECPLUSV2_ONLY = [
     ("text_sensor", "ttc_close_at"),
     ("text_sensor", "ttc_state"),
 ]
-# The last three do nothing on Security+ 1.0, but YAMLs made from its base ones have them
 SECPLUS_ONLY = [
     ("binary_sensor", "motion"),
     ("light", None),
@@ -41,6 +40,8 @@ EVERY_PROTOCOL = [
     ("button", "sync"),
     ("button", "toggle_door"),
     ("number", "opening_duration"),
+    ("number", "closing_duration"),
+    ("number", "closing_delay"),
     ("select", "log_level"),
     ("switch", "led"),
 ]
@@ -54,7 +55,7 @@ def validate(
 
     def run(platform: str, type_: str | None, protocol: str) -> None:
         set_hub({"id": "hub", "protocol": protocol})
-        import_module(f"components.ratgdo.{platform}").final_validate(
+        import_module(f"components.ratgdo.{platform}").FINAL_VALIDATE_SCHEMA(
             {"type": type_, "ratgdo_id": "hub"}
         )
 
@@ -64,7 +65,7 @@ def validate(
 @pytest.mark.parametrize(
     ("platform", "type_"), SECPLUSV2_ONLY + SECPLUS_ONLY + EVERY_PROTOCOL
 )
-def test_secplusv2_has_every_entity(
+def test_secplusv2_accepts(
     validate: Callable[..., None], platform: str, type_: str | None
 ) -> None:
     validate(platform, type_, "secplusv2")
@@ -75,7 +76,7 @@ def test_secplusv2_has_every_entity(
 def test_the_others_refuse_what_only_secplusv2_has(
     validate: Callable[..., None], platform: str, type_: str, protocol: str
 ) -> None:
-    with pytest.raises(cv.Invalid, match=rf"{type_} \w+.* requires protocol secplusv2"):
+    with pytest.raises(cv.Invalid, match=rf"{type_} .*requires protocol secplusv2"):
         validate(platform, type_, protocol)
 
 

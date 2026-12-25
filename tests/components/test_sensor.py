@@ -45,13 +45,6 @@ def test_encoder_rejected_without_an_encoder_on_the_hub(
         final_validate({"type": "encoder", "ratgdo_id": "hub"})
 
 
-def test_other_sensors_need_no_encoder(
-    set_hub: Callable[[ConfigType], None],
-) -> None:
-    set_hub({"id": "hub", "protocol": "secplusv2"})
-    final_validate({"type": "openings", "ratgdo_id": "hub"})
-
-
 def test_limit_switches_without_an_encoder_sensor(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML + LIMIT_SWITCHES)
 

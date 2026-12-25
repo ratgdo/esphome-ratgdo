@@ -81,8 +81,8 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config: ConfigType) -> None:
     if config[CONF_TYPE] == "target_distance_measurement":
         validate_has_distance("target_distance_measurement number")
-    # Security+ 1.0 has no use for them either, but its base YAMLs have, or had, both
     elif config[CONF_TYPE] in ("client_id", "rolling_code_counter"):
+        # Security+ 1.0 uses neither, but its base YAMLs have the first and had the second until #707
         validate_hub_is_secplus(config, f"{config[CONF_TYPE]} number")
 
 

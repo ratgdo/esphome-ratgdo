@@ -356,8 +356,8 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these. The hub, DoorControl and the numbers call them on every protocol, and
-  // the Security+ 1.0 YAMLs have a query_status button
+  // Only Security+ 2.0 sends these, but code every protocol compiles calls them: the hub, DoorControl
+  // and the numbers. The query_status button is accepted on Security+ 1.0 too
   void query_status() {}
   void query_openings() {}
   void query_paired_devices() {}
