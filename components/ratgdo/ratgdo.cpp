@@ -270,11 +270,6 @@ void RATGDOComponent::set_light(bool on) {
   this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
 }
 
-void RATGDOComponent::light_toggle() {
-  this->light_state = light_state_toggle(*this->light_state);
-  this->protocol_.light_action(LightAction::TOGGLE);
-}
-
 LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
 
 // Lock functions
@@ -283,10 +278,6 @@ void RATGDOComponent::set_lock(bool locked) {
   this->protocol_.lock_action(locked ? LockAction::LOCK : LockAction::UNLOCK);
 }
 
-void RATGDOComponent::lock_toggle() {
-  this->lock_state = lock_state_toggle(*this->lock_state);
-  this->protocol_.lock_action(LockAction::TOGGLE);
-}
 #endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
