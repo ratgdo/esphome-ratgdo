@@ -129,6 +129,7 @@ class Opener(Line):
         self.received: list[Packet] = []
         self.rolling_codes: list[int] = []
         self.client_ids: list[int] = []
+        firmware.encode_wireline.restype = ctypes.c_int8
         firmware.encode_wireline.argtypes = [
             ctypes.c_uint32,
             ctypes.c_uint64,
