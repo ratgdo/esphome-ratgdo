@@ -320,7 +320,7 @@ template<typename Host> void Secplus2Door<Host>::battery_received_(uint8_t value
   // After a power cut a charge is expected, so it shows at once
   if (state == BatteryState::NO_BATTERY || (state == BatteryState::CHARGING && !on_battery(*ratgdo->battery_state))) {
     if (state != last) {  // on a repeat the wait goes on: wall controls ask whenever someone walks by
-      ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
+      ESP_LOGD(TAG, "Battery: %s, shown if it lasts", LOG_STR_ARG(BatteryStateLabels::get_log_str(state)));
       ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
                           [ratgdo, state] { ratgdo->received(state); });
     }

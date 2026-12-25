@@ -69,7 +69,8 @@ ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
             (CHARGE_STARTED, 0x7),  // a battery was found, after a restart or once connected; shown as CHARGING
             (FULL, 0x8))
 
-// User-facing labels, indexed by the BatteryState value. The values not shown are empty
+// User-facing labels, indexed by the BatteryState value, for the text sensor and the logs. The values
+// battery_received_() replaces are empty.
 PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery connected", "Low battery", "On battery", "",
                      "Charging", "", "Full");
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
