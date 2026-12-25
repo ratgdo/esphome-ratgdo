@@ -106,6 +106,15 @@ def test_newer_door_command_replaces_queued_ones_and_reports_it(q: Queue) -> Non
     assert q.contents() == [press_packet(CLOSE)]
 
 
+def test_a_command_cancelled_as_it_goes_out_leaves_the_queue_empty(q: Queue) -> None:
+    """A Stop from an automation on the log line of the packet being sent cancels the Open; the queue
+    then has nothing to take out."""
+    q.door(OPEN)
+    assert q.call("cancel_door") == OPEN
+    q.call("pop")
+    assert q.contents() == []
+
+
 def test_door_toggle_replaces_a_queued_door_toggle(q: Queue) -> None:
     """DoorControl calls off a Toggle not yet sent before it queues another; the queue only
     keeps the last door command."""

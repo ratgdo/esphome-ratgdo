@@ -35,7 +35,7 @@ class CommandQueue {
   bool empty() const { return !this->has_door() && this->count_ == 0; }
   // The command to send: the door's first
   const Command &next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
-  void pop_next();  // takes next() out: something must be queued
+  void pop_next();
   // The commands other than the door's
   size_t size() const { return this->count_; }
   const Command &operator[](size_t i) const { return this->entries_[i]; }
