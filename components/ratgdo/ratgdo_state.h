@@ -76,10 +76,6 @@ PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery conne
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
               "one label for each BatteryState value up to the last");
 
-inline const LogString *battery_state_log_str(BatteryState state) {
-  return BatteryStateLabels::get_log_str(state, BatteryState::UNKNOWN);
-}
-
 /// Enum for learn states.
 ENUM(LearnState, uint8_t, (INACTIVE, 0), (ACTIVE, 1), (UNKNOWN, 2))
 

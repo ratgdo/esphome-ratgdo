@@ -749,7 +749,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->ttc_state = s;
   }
   void received(BatteryState s) {
-    event("received battery %s", LOG_STR_ARG(battery_state_log_str(s)));
+    event("received battery %s", LOG_STR_ARG(BatteryStateLabels::get_log_str(s)));
     this->battery_state = s;
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
