@@ -18,7 +18,6 @@ namespace esphome::ratgdo::dry_contact {
 
 template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool state) {
   ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
-  this->drop_waiting_stop_(state);
   limit_read(*this->parent_(), open, state);
 }
 

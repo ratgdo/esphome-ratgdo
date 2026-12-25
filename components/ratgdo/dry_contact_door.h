@@ -43,7 +43,7 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   waiting_press_called_off()  a press that waited was called off
 using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, DryContactSwitches>;
 
-// The limit switch and door action handling of DryContact, split out so unit tests can build it
+// The door action, wall button and beam break handling of DryContact, split out so unit tests can build it
 // against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
 // dry_contact_door_impl.h, compiled once in dry_contact.cpp, and those DoorControl needs in
@@ -175,16 +175,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // A limit input was read, also again by a sync
+  // Logs what a limit switch read and passes it on (limit_read())
   void set_limit_(bool open, bool state);
-  // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
-  // press before it would start it again. A command behind it stays: it runs from the limit
-  void drop_waiting_stop_(bool reached) {
-    if (reached && this->waiting_ == DoorAction::STOP) {
-      this->waiting_ = DoorAction::UNKNOWN;
-      this->parent_()->stop_called_off_();
-    }
-  }
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);
   // The line has been low PRESS_RELEASE_MS (and, closing with a press waiting, the obstruction
@@ -197,19 +189,19 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // First: it fills the padding behind the members of DryContactSwitches
+  // The small members first: without an encoder they follow those of DryContactSwitches
   uint8_t pulse_checks_{0};  // of the block average, see beam_break()
+  // How long the beam has been missing since the last clear check, going by the pulses missed
+  uint8_t blocked_ms_{0};
+  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
+  uint16_t hold_left_ms_{0};
   // Learned obstruction pulse rate, see beam_break()
   float pulse_average_{0};  // pulses per check period, 0 until learned
   float pulse_sum_{0};
   float low_sum_{0};         // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};  // one bit per recent closing check, set for a beam break
   uint16_t low_checks_{0};
-  // How much longer a beam break reported while closing holds (opener_reversed()); 0: none does
-  uint16_t hold_left_ms_{0};
-  // How long the beam has been missing since the last clear check, going by the pulses missed
-  uint8_t blocked_ms_{0};
-  // Bit fields, so blocked_ms_ above costs no RAM
+  // Bit fields: as two bytes they would cost 4 bytes of RAM
   // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
   // pending); UNKNOWN once the line is free
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
