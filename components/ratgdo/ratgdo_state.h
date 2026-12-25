@@ -113,6 +113,11 @@ enum class DoorPending : uint8_t {
   RETRY_CLOSE,
 };
 
+// Whether a command waits behind the STOP
+inline constexpr bool command_waits(DoorPending pending) {
+  return pending != DoorPending::NONE && pending != DoorPending::STOP;
+}
+
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t, (NO, 0), (YES, 1))
 
