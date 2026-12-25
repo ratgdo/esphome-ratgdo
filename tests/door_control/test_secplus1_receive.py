@@ -73,7 +73,7 @@ def test_junk_after_a_packet_is_not_a_packet(sp1: Door) -> None:
 
 @pytest.mark.parametrize("byte", [0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x37])
 def test_a_command_byte_is_never_a_response(sp1: Door, byte: int) -> None:
-    """0x32 would read as a door that stopped, and 0x31 is what a wall panel sends as it starts."""
+    """0x32 would read as an open door, and 0x31 is what a wall panel sends as it starts."""
     assert sp1.uart(0x38, byte).read() == f"{byte:02X}.00"
 
 
