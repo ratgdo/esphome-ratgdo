@@ -116,9 +116,7 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
 // The door came to rest: OPEN, CLOSED or STOPPED
 template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
   if (to == DoorState::STOPPED) {
-    if (!this->position_measured_()) {
-      this->host_()->door_position_update();
-    }
+    this->host_()->door_position_update();
     if (this->host_()->door_position == DOOR_POSITION_UNKNOWN) {
       this->set_door_position(0.5f);  // best guess
     }
@@ -635,6 +633,9 @@ template<typename Host> void DoorControl<Host>::schedule_door_position_sync() {
 }
 
 template<typename Host> bool DoorControl<Host>::door_position_update() {
+  if (this->position_measured_()) {
+    return false;
+  }
   const DoorState door_state = *this->host_()->door_state;
   if (!state_moving(door_state) || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN) {
     return false;
