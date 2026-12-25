@@ -23,7 +23,6 @@ CommandQueue::WhenQueued CommandQueue::when_queued(const Command &cmd) {
       return WhenQueued::DROP_REPEAT;
     case CommandType::LIGHT:
     case CommandType::LOCK:
-      return cmd.nibble() == TOGGLE_NIBBLE ? WhenQueued::KEEP_BOTH : WhenQueued::REPLACE;
     case CommandType::TTC_STATE:
       return WhenQueued::REPLACE;
     default:

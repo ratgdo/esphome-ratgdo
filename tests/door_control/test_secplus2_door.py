@@ -1092,21 +1092,16 @@ def test_sequence_goes_out_whole_or_not_at_all(
     assert sp2.logs("Queue full", m) == []
 
 
-@pytest.mark.parametrize(
-    ("name", "sent"),
-    [
-        ("light", "LIGHT nibble=1 byte1=0 byte2=0"),
-        ("lock", "LOCK nibble=1 byte1=0 byte2=0"),
-    ],
-)
-def test_toggle_of_a_known_state_is_sent_as_the_state_wanted(
-    sp2: Door, name: str, sent: str
+@pytest.mark.parametrize("name", ["light", "lock"])
+@pytest.mark.parametrize("wanted", [True, False])
+def test_light_and_lock_commands_name_the_state_wanted(
+    sp2: Door, name: str, wanted: bool
 ) -> None:
-    """Light off and unlocked: a toggle goes out as ON or LOCK, so a newer command replaces it."""
-    sp2.sp2_status("CLOSED")
-    m = sp2.mark()
-    getattr(sp2, name)("TOGGLE").free_line(1000)
-    assert sp2.transmits(m, codes=False) == [sent]
+    """Also before the first STATUS, when the state is still unknown."""
+    getattr(sp2, name)(wanted).free_line(1000)
+    assert sp2.transmits(codes=False) == [
+        f"{name.upper()} nibble={int(wanted)} byte1=0 byte2=0"
+    ]
 
 
 def test_full_queue_drops_a_light_and_still_sends_the_door_command(sp2: Door) -> None:

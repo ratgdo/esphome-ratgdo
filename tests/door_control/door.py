@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,6 +83,8 @@ SECPLUS_ONLY = {
     "dc_uart_rx",
     "dc_uart_unread",
     "dc_read_command",
+    "dc_light",
+    "dc_lock",
 }
 SECPLUS1_ONLY = {
     "dc_sp1_status",
@@ -92,7 +95,8 @@ SECPLUS1_ONLY = {
     "dc_sp1_start_wall_panel_search",
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
-    "dc_sp1_lock",
+    "dc_sp1_light_state",
+    "dc_sp1_lock_state",
     "dc_sp1_enqueue",
     "dc_sp1_run",
 }
@@ -105,7 +109,6 @@ SECPLUS2_ONLY = {
     "dc_sp2_rx_flood",
     "dc_const",
     "dc_sp2_transmit",
-    "dc_sp2_lock",
     "dc_sp2_query_status",
     "dc_sp2_command",
     "dc_sp2_arrive",
@@ -312,9 +315,11 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_door_moving": ([h], ctypes.c_int),
         "dc_sp1_rx": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_light": ([h, ctypes.c_int], None),
+        "dc_lock": ([h, ctypes.c_int], None),
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
-        "dc_sp1_lock": ([h, ctypes.c_int], None),
+        "dc_sp1_light_state": ([h], ctypes.c_int),
+        "dc_sp1_lock_state": ([h], ctypes.c_int),
         "dc_sp1_enqueue": ([h, ctypes.c_int], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
@@ -325,7 +330,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_sp2_line_busy": ([h, ctypes.c_int], None),
         "dc_sp2_transmit": ([h], None),
-        "dc_sp2_lock": ([h, ctypes.c_int], None),
         "dc_sp2_query_status": ([h], None),
         "dc_sp2_sync_start": ([h], None),
         "dc_sp2_sync_pass": ([h], ctypes.c_int),
@@ -462,7 +466,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         absent |= DRYCONTACT_ONLY
     else:
         absent |= SECPLUS_ONLY
-        absent.add("dc_light")  # Security+ 1.0 and 2.0 build it; dry contact does not
     if "-DECHO_HANDLING" not in flags:
         absent |= ECHO_ONLY
     if "-DPROTOCOL_SECPLUSV2" not in flags:
@@ -716,13 +719,23 @@ class Door:
         return self
 
     def toggle_lock(self) -> Door:
-        """Security+ 1.0: a lock toggle command, one press."""
-        return self.sp1_lock("TOGGLE")
+        """Security+ 1.0: the lock command that changes the state asked for last, or reported: one
+        press. The state must be known, as a command sends nothing before that."""
+        return self.lock(self._opposite(self.lib.dc_sp1_lock_state))
 
-    def sp1_lock(self, action: str) -> Door:
-        """Security+ 1.0: a lock command as the lock entity sends it: UNLOCK, LOCK or TOGGLE."""
-        actions = ("UNLOCK", "LOCK", "TOGGLE")
-        return self._call(self.lib.dc_sp1_lock, actions.index(action))
+    def toggle_light(self) -> Door:
+        """Security+ 1.0: the light command that changes its state, as toggle_lock()."""
+        return self.light(self._opposite(self.lib.dc_sp1_light_state))
+
+    def _opposite(self, state_of: Callable[[ctypes.c_void_p], int]) -> bool:
+        state = state_of(self.h)
+        assert state in (OFF, ON), "report the state first"
+        return state == OFF
+
+    def other_status(self, answer: int = 0x00) -> Door:
+        """Security+ 1.0: two polls with the same light and lock status, which confirm it; 0x00 is
+        the light off and the lock locked."""
+        return self.rx(QUERY_OTHER_STATUS, answer).rx(QUERY_OTHER_STATUS, answer)
 
     def enqueue(self, byte: int) -> Door:
         """Security+ 1.0: a byte put straight into the transmit queue."""
@@ -785,15 +798,13 @@ class Door:
         """Security+ 2.0: retry a pending packet, as the main loop does."""
         return self._call(self.lib.dc_sp2_transmit)
 
-    def light(self, action: bool | str = True) -> Door:
-        """A light command, as light_action() sends it: on (True), off (False) or a LightAction
-        name such as "TOGGLE"."""
-        return self._call(self.lib.dc_light, _action(action, LIGHT_ACTIONS))
+    def light(self, on: bool = True) -> Door:
+        """A light command, as set_light() sends it."""
+        return self._call(self.lib.dc_light, int(on))
 
-    def lock(self, action: bool | str = True) -> Door:
-        """Security+ 2.0: a lock command, as Secplus2::lock_action() sends it: lock (True),
-        unlock (False) or a LockAction name such as "TOGGLE"."""
-        return self._call(self.lib.dc_sp2_lock, _action(action, LOCK_ACTIONS))
+    def lock(self, locked: bool = True) -> Door:
+        """A lock command, as set_lock() sends it: lock (True) or unlock (False)."""
+        return self._call(self.lib.dc_lock, int(locked))
 
     def free_line(self, wait_ms: int) -> Door:
         """Security+ 2.0: the line clears; the main loop sends what waited, for wait_ms."""
@@ -1151,7 +1162,7 @@ TTC_COUNT_S_DEN = 120
 TX_MIN_GAP_MS = 150
 # DoorAction, the nibble of a DOOR_ACTION press
 CLOSE, OPEN, TOGGLE, STOP, NO_DOOR_ACTION = 0, 1, 2, 3, 4
-# LightAction and LockAction: OFF and UNLOCK 0, ON and LOCK 1, TOGGLE 2
+# The nibble of a light or lock command, and the light and lock states: ON is locked too
 OFF, ON = 0, 1
 SP2_CONSTANTS = {
     "GET_STATUS": GET_STATUS,
@@ -1405,14 +1416,6 @@ def queue_ttc(sp2: Door, seconds: range) -> None:
     """One TTC_SET_LIMIT per value, queued through Secplus2Door."""
     for value in seconds:
         sp2.sp2_command(*ttc_filler(value))
-
-
-LIGHT_ACTIONS = {"OFF": OFF, "ON": ON, "TOGGLE": TOGGLE}
-LOCK_ACTIONS = {"UNLOCK": OFF, "LOCK": ON, "TOGGLE": TOGGLE}
-
-
-def _action(action: bool | str, names: dict[str, int]) -> int:
-    return names[action] if isinstance(action, str) else int(action)
 
 
 def known_bug(reason: str) -> pytest.MarkDecorator:

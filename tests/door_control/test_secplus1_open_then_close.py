@@ -295,7 +295,7 @@ def test_cancelled_light_and_door_presses_keep_the_0x37_lock_press_gate(
     sp1.panel_0x37().rx(0x3A, 0x00).opener("STOPPED").open().run(1000)
     sp1.opener("CLOSING")  # queues the Open's second toggle
     m = sp1.mark()
-    sp1.light("ON").light("OFF").close().toggle_lock().run(300)
+    sp1.light(True).light(False).close().toggle_lock().run(300)
     assert sp1.sent(m) == [], sp1.trace(m)
     sp1.rx(0x37)
     assert sp1.sent(m) == ["34"], sp1.trace(m)

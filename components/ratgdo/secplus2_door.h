@@ -32,14 +32,9 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
  public:
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
-  void light_action(LightAction action) {
-    this->state_command_(CommandType::LIGHT, static_cast<uint8_t>(action),
-                         static_cast<uint8_t>(*this->parent_()->light_state));
-  }
-  void lock_action(LockAction action) {
-    this->state_command_(CommandType::LOCK, static_cast<uint8_t>(action),
-                         static_cast<uint8_t>(*this->parent_()->lock_state));
-  }
+  // The nibble names the state: 1 on or locked, 0 off or unlocked
+  void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
+  void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
   // The press still in the queue
   DoorAction cancel_queued_door_commands();
 
@@ -196,7 +191,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   // The only way a command goes out
   void queue_command_(const Command &cmd);
-  void state_command_(CommandType type, uint8_t action, uint8_t shown);
   // Sent as the wall control's learn button sends them; the status shows whether learn is on
   void learn_(uint8_t second_nibble);
 

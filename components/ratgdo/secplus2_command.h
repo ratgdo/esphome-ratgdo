@@ -73,12 +73,6 @@ struct Command {
 };
 static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
 
-// The nibble of a door, light or lock command that toggles instead of naming a state
-static constexpr uint8_t TOGGLE_NIBBLE = static_cast<uint8_t>(DoorAction::TOGGLE);
-static_assert(static_cast<uint8_t>(LightAction::TOGGLE) == TOGGLE_NIBBLE &&
-                  static_cast<uint8_t>(LockAction::TOGGLE) == TOGGLE_NIBBLE,
-              "door, light and lock commands share the toggle nibble");
-
 // A door command is a button press then its release: byte1 says which, byte2 is always 1
 static constexpr uint8_t DOOR_BUTTON_PRESSED = 1;
 static constexpr uint8_t DOOR_BUTTON_RELEASED = 0;

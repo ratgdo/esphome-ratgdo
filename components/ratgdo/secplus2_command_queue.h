@@ -10,7 +10,7 @@
 namespace esphome::ratgdo::secplus2 {
 
 // The Security+ 2.0 commands waiting to go out: one door command, which goes first, then the others
-// in order. A newer door command, or absolute light or lock command, replaces the queued one
+// in order. A newer door, light or lock command replaces the queued one
 class CommandQueue {
  public:
   // Commands other than the door's: fits a clear of all paired devices (10) or a boot sync (7)
@@ -46,8 +46,8 @@ class CommandQueue {
   // What add() does with a command when one like it is already queued. Not asked of the door's
   enum class WhenQueued : uint8_t {
     DROP_REPEAT,  // a query: asking twice in a row changes nothing
-    REPLACE,      // a light or lock command that names the state it wants, or ratgdo's TTC answer
-    KEEP_BOTH,    // the rest, a toggle among them: it adds to what is queued
+    REPLACE,      // a light or lock command, which names the state it wants, or ratgdo's TTC answer
+    KEEP_BOTH,    // the rest
   };
   static WhenQueued when_queued(const Command &cmd);
 

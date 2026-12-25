@@ -377,6 +377,13 @@ def test_motion_with_the_light_on_asks_for_nothing(opener: Opener) -> None:
     assert Packet(GET_STATUS) not in opener.received
 
 
+def test_motion_after_ratgdos_own_light_on_asks_for_nothing(opener: Opener) -> None:
+    """The light counts as on from the command, before the opener reports it."""
+    opener.command("Light", 1).wait(1500).received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) not in opener.received
+
+
 def test_the_motor_starting_with_the_door_still_asks_for_the_status(
     opener: Opener,
 ) -> None:
