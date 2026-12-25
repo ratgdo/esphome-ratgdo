@@ -30,24 +30,21 @@ static constexpr uint8_t SIGNAL_SETTLE_US = 5;
 // RMT channel configuration
 static constexpr uint32_t RMT_RESOLUTION_HZ = 1000000;  // 1MHz = 1us per tick
 static constexpr size_t RMT_MEM_BLOCK_SYMBOLS = 64;
-static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 4;
+static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 1;  // each preamble is waited for before the next
 
 // UART port and signal index — must stay in sync
 static constexpr uart_port_t UART_PORT = UART_NUM_1;
 static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 
-void RatgdoUART::begin(int rx_pin, int tx_pin) {
-  this->tx_pin_ = tx_pin;
-  this->rx_pin_ = rx_pin;
-
+void RatgdoUART::start_() {
 #ifdef PROTOCOL_SECPLUSV1
   // Keep the bus pull-down transistor off until inverted UART TX takes over.
   // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
   // the RMT channel created below holds it low until the UART takes it.
-  ESP_ERROR_CHECK(gpio_set_level(static_cast<gpio_num_t>(tx_pin), 0));
-  ESP_ERROR_CHECK(gpio_set_direction(static_cast<gpio_num_t>(tx_pin), GPIO_MODE_OUTPUT));
+  ESP_ERROR_CHECK(gpio_set_level(this->tx_pin_, 0));
+  ESP_ERROR_CHECK(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
   // Some pins start with another function than GPIO, which the matrix does not reach
-  esp_rom_gpio_pad_select_gpio(tx_pin);
+  esp_rom_gpio_pad_select_gpio(this->tx_pin_);
 #endif
 
   uart_config_t uart_config = {};
@@ -75,7 +72,7 @@ void RatgdoUART::begin(int rx_pin, int tx_pin) {
 
 #ifdef PROTOCOL_SECPLUSV2
   rmt_tx_channel_config_t tx_chan_config = {};
-  tx_chan_config.gpio_num = (gpio_num_t) tx_pin;
+  tx_chan_config.gpio_num = this->tx_pin_;
   tx_chan_config.clk_src = RMT_CLK_SRC_DEFAULT;
   tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
   tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
@@ -96,21 +93,17 @@ void RatgdoUART::begin(int rx_pin, int tx_pin) {
 
   // RX is inverted in the UART, TX in the GPIO matrix
   ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
-  ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+  ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, this->rx_pin_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
   // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
   // can take as a press of the wall button
   this->connect_tx_();
 
-  this->is_initialized_ = true;
-  ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", tx_pin, rx_pin);
+  ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", this->tx_pin_, this->rx_pin_);
 }
 
 #ifdef PROTOCOL_SECPLUSV2
 void RatgdoUART::transmit_secplus2_preamble() {
-  if (!this->is_initialized_)
-    return;
-
   // Switch GPIO matrix from UART TX to RMT output
   esp_rom_gpio_connect_out_signal(this->tx_pin_, RMT_SIG_OUT0_IDX + this->rmt_channel_id_, false, false);
 
@@ -139,18 +132,13 @@ void RatgdoUART::transmit_secplus2_preamble() {
 #endif
 
 void RatgdoUART::write(const uint8_t *data, size_t len) {
-  if (this->is_initialized_) {
-    uart_write_bytes(UART_PORT, (const char *) data, len);
-    uart_wait_tx_done(UART_PORT, portMAX_DELAY);
-  }
+  uart_write_bytes(UART_PORT, (const char *) data, len);
+  uart_wait_tx_done(UART_PORT, portMAX_DELAY);
 }
 
 void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
 int RatgdoUART::available() {
-  if (!this->is_initialized_)
-    return 0;
-
   size_t length = 0;
   uart_get_buffered_data_len(UART_PORT, &length);
 
@@ -169,8 +157,6 @@ int RatgdoUART::available() {
 }
 
 int RatgdoUART::read() {
-  if (!this->is_initialized_)
-    return -1;
   uint8_t data = 0;
   int len = uart_read_bytes(UART_PORT, &data, 1, 0);
   if (len > 0) {
@@ -190,15 +176,16 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num, uart_selec
 void RatgdoUART::connect_tx_() { esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, true, false); }
 
 void RatgdoUART::on_shutdown() {
-  if (this->is_initialized_) {
+  // Another component can restart the board before the hub's setup(), as factory_reset does
+  if (this->tx_pin_ != GPIO_NUM_NC) {
     // Hold TX low through the restart: a released pin can float high, which holds the opener's
     // line low and shuts off the wall control. Unmap the matrix output signal so that UART
     // peripheral resets do not pull the line low either. No gpio_hold_en(): the hold outlives
     // the restart, and firmware that does not release it could not send.
-    gpio_set_level((gpio_num_t) this->tx_pin_, 0);
-    gpio_set_direction((gpio_num_t) this->tx_pin_, GPIO_MODE_OUTPUT);
+    gpio_set_level(this->tx_pin_, 0);
+    gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT);
     esp_rom_gpio_connect_out_signal(this->tx_pin_, SIG_GPIO_OUT_IDX, false, false);
-    gpio_set_direction((gpio_num_t) this->rx_pin_, GPIO_MODE_INPUT);
+    gpio_set_direction(this->rx_pin_, GPIO_MODE_INPUT);
   }
 }
 

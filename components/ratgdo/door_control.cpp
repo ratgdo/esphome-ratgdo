@@ -4,6 +4,7 @@
 #include "common.h"
 #include "ratgdo.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"

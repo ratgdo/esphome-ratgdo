@@ -4,6 +4,7 @@
 // the baud rate is over, and wakes the main loop, as the ESP32's driver does.
 
 #include "esphome/core/defines.h"
+#include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 
 #include <algorithm>
@@ -26,7 +27,7 @@ class RatgdoUART {
     uint8_t data;
   };
 
-  void begin(int rx_pin, int tx_pin) {}
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {}
   void write(const uint8_t *data, size_t len) { sent.insert(sent.end(), data, data + len); }
   void write(uint8_t data) { sent.push_back(data); }
   int available() { return std::distance(received.begin(), next_on_the_line()); }

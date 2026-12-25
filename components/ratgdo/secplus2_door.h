@@ -2,8 +2,9 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
+#include "paired_devices.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus2_encoder.h"
@@ -83,6 +84,14 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
   // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
+  // A door that closed: the opener's count of openings may be a new one
+  template<typename Door>
+  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now) {
+    SecplusSharedHooks::door_state_changing(door, state, now);
+    if (state == DoorState::CLOSED) {
+      door.query_openings();
+    }
+  }
   // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h):
   // saved with the calibration once learned or changed (flipped), so the next boot knows
   // which end is closed; definitions in secplus2_press_impl.h
@@ -133,9 +142,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   void query_status() { this->queue_command_(CommandType::GET_STATUS); }
   void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
   void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+  // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
-  // All kinds, ALL to ACCESSORY
-  void query_paired_devices();
   void clear_paired_devices(PairedDevice kind);
   void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
   void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
@@ -205,6 +213,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   bool sync_pass_();
   // True if the count is known; otherwise queries it
   bool sync_paired_(uint8_t count, PairedDevice kind);
+  // Asks for one count, ALL being the total
+  void query_paired_(PairedDevice kind);
 
   // A sync query: its answer shows the opener takes our code, so one left unanswered moves the
   // code on (sync_pass_). Not every query: one an opener may not support would jump it falsely

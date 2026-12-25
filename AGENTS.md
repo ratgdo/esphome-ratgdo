@@ -91,6 +91,7 @@ Useful entry points:
 | `components/ratgdo/obstruction_input.{h,cpp}`   | `ObstructionInput`: the obstruction sensor's pin, the interrupt that counts its pulses, and when each check is due and whether the sensor has been awake for long enough; held by value in `RATGDOComponent`, which passes each check to `DoorControl`; the unit tests build it against a stand-in pin |
 | `components/ratgdo/hub_encoder.h`             | `HubEncoder`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty on a board without an encoder |
 | `components/ratgdo/hub_vehicle.{h,cpp}`         | `HubVehicle`: the vehicle sensors, a base of `RATGDOComponent`: whether a car is within the target distance of the distance sensor, and whether it arrives or leaves; empty, and its `.cpp` left out, without a vehicle sensor configured |
+| `components/ratgdo/hub_secplus2.{h,cpp}`       | `HubSecplus2`: the values only Security+ 2.0 reports (openings, paired devices, learn, auto close, battery, light button, close refused) and what stores them, a base of `RATGDOComponent`; empty, and its `.cpp` left out, on the other protocols |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by both door classes |
 | `components/ratgdo/secplus_encoder{,_impl}.h`   | `SecplusEncoderHooks`: the encoder direction both Security+ versions learn from the opener's reports, nothing on a board without an encoder; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
@@ -107,6 +108,7 @@ Useful entry points:
 | `components/ratgdo/secplus2_command{,_queue,_queue_impl}.h` | Security+ 2.0 `Command`, as it goes over the wire, and its types; `CommandQueue`: those waiting to go out, the door's first, and which one a newer one replaces |
 | `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it) and whether the door was seen leaving CLOSED; compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device; `store_paired_count()` stores a reported one |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/ttc_limit_options.{h,cpp}`   | the options of the auto close time select, from `TTC_LIMIT_MINUTES` in `__init__.py`; Security+ 2.0 only |
@@ -117,10 +119,12 @@ Useful entry points:
 | `components/ratgdo/dry_contact_switches{,_impl}.h` | `DryContactSwitches`: what dry contact knows of the door without an encoder, from the limit switches (their sensors, the read after boot and which end they last showed are kept here) and the presses sent (multi-press Open and Close, a press that would reverse the door); a base of `DryContactDoor`, its `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/dry_contact_encoder{,_impl}.h` | `DryContactEncoder`: the same functions for a board with an encoder, with the correction of a door that goes the wrong way |
 | `components/ratgdo/ratgdo_uart.h`               | includes the UART driver of the board's chip; the Security+ 2.0 preamble times both drivers use |
+| `components/ratgdo/secplus_uart.h`             | `SecplusUart`: the UART driver both Security+ classes hold, and on ESP8266 the `uart:` block it gets; a base of `Secplus1` and `Secplus2` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
-| `components/ratgdo/ratgdo_state.{h,cpp}`        | the enums and small structs of the hub's values (door, light, lock, auto close, battery) and the door actions |
+| `components/ratgdo/ratgdo_state.{h,cpp}`        | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
+| `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |
 | `components/ratgdo/macros.h`                    | `ENUM` and `ENUM_SPARSE`: an enum with its conversion from a number and its names for the log |
 | `components/ratgdo/common.h`                    | the `ratgdo` log level, set at runtime, and the log macros that check it            |
 | `components/ratgdo/{binary_sensor,button,cover,light,lock,number,output,select,sensor,switch,text_sensor}/` | per-platform Python, and C++ glue for all but `binary_sensor` and `button` |
@@ -294,7 +298,9 @@ an event. A new call goes into both versions, with a test for each in
 encoder code either: its members are in `HubEncoder`
 (`hub_encoder.h`), and its `setup()` and `loop()` call `DoorEncoder`.
 In the same way, code for the vehicle sensors goes in `HubVehicle`
-(`hub_vehicle.{h,cpp}`), not in the hub.
+(`hub_vehicle.{h,cpp}`), not in the hub. A value only Security+ 2.0
+reports, its publisher and its `received()` go in `HubSecplus2`
+(`hub_secplus2.{h,cpp}`).
 
 The protocols follow the same pattern: where one behaves differently with
 an encoder, that is in a class with a version for each board

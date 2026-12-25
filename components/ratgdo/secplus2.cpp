@@ -3,6 +3,7 @@
 
 #include "secplus2.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "common.h"
 #include "esphome/core/application.h"
@@ -24,11 +25,7 @@ void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
   this->ratgdo_ = ratgdo;
   this->rx_pin_ = rx_pin;
 
-#ifdef USE_ESP8266
-  this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
-#else
-  this->uart_.begin(rx_pin->get_pin(), tx_pin->get_pin());
-#endif
+  this->uart_.begin(rx_pin, tx_pin);
 
   this->last_status_ms_ = this->loop_time_();
   this->start_status_watchdog_();

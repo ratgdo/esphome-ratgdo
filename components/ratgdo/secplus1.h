@@ -8,7 +8,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/optional.h"
-#include "ratgdo_uart.h"
 
 #include "common.h"
 #include "observable.h"
@@ -16,6 +15,7 @@
 #include "secplus1_door.h"
 #include "secplus1_receive.h"
 #include "secplus1_transmit.h"
+#include "secplus_uart.h"
 
 namespace esphome::ratgdo {
 class RATGDOComponent;
@@ -25,6 +25,7 @@ namespace esphome::ratgdo::secplus1 {
 
 class Secplus1 final : public Secplus1Door<Secplus1>,
                        public Secplus1Receive<Secplus1>,
+                       public SecplusUart,
                        public Secplus1Transmit<Secplus1> {
   friend class Secplus1Door<Secplus1>;
   friend class Secplus1Receive<Secplus1>;
@@ -44,11 +45,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   void on_shutdown();
 
   void sync();
-
-  // methods not used by secplus1
-  void set_discrete_open_pin(InternalGPIOPin *pin) {}
-  void set_discrete_close_pin(InternalGPIOPin *pin) {}
-  void set_discrete_controls(bool discrete) {}
 
  protected:
   void print_rx_packet_(const RxPacket &packet) const;
@@ -75,9 +71,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   // 4-byte members
   uint32_t wall_panel_emulation_start_{0};
   uint32_t last_status_query_{0};
-
-  // Larger structures
-  RatgdoUART uart_;
 };
 
 }  // namespace esphome::ratgdo::secplus1

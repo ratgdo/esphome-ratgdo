@@ -48,6 +48,7 @@
 #include "observable.h"
 #include "obstruction_input.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
 #include "secplus1_door.h"
@@ -111,31 +112,6 @@ void publish_deferred(const void *observable, void (*publish)(const void *)) { p
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 
-namespace scheduler_ids {
-enum : uint32_t {
-  TIMEOUT_DOOR_QUERY_STATE = 100,
-  TIMEOUT_DOOR_ACTION,
-  TIMEOUT_MOVE_TO_POSITION,
-  TIMEOUT_DOOR_STATE_EXPIRY,
-  TIMEOUT_DOOR_MOVING_EXPIRY,
-  TIMEOUT_ENCODER_STOPPED,
-  TIMEOUT_DOOR_PENDING_EXPIRY,
-  TIMEOUT_DIR_CORRECTION,
-  TIMEOUT_COMMAND_RERUN,
-  INTERVAL_POSITION_SYNC,
-  TIMEOUT_WALL_PANEL_EMULATION,
-  TIMEOUT_DOOR_CONFIRM_STATE,
-  TIMEOUT_TTC_QUERY,
-  TIMEOUT_TTC_ANSWER,
-  TIMEOUT_TTC_COUNTING_CHECK,
-  TIMEOUT_BATTERY_SETTLED,
-  TIMEOUT_BATTERY_QUERY,
-  TIMEOUT_BEAM_BROKEN,
-  TIMEOUT_DOOR_LEAVING,
-  TIMEOUT_DRY_CONTACT_PRESS,
-  TIMER_ID_END,  // keep last: timer_pending() looks names up below it
-};
-}  // namespace scheduler_ids
 using namespace scheduler_ids;
 
 static const char *timer_name(uint32_t id) {
@@ -180,6 +156,18 @@ static const char *timer_name(uint32_t id) {
       return "door_leaving";
     case TIMEOUT_DRY_CONTACT_PRESS:
       return "dry_contact_press";
+    case TIMEOUT_CLEAR_MOTION:
+      return "clear_motion";
+    case TIMEOUT_LIGHT_BUTTON_RELEASE:
+      return "light_button_release";
+    case TIMEOUT_PRESENCE_DETECT_WINDOW:
+      return "presence_detect_window";
+    case TIMEOUT_CLEAR_PRESENCE:
+      return "clear_presence";
+    case TIMEOUT_SYNC:
+      return "sync";
+    case INTERVAL_STATUS_WATCHDOG:
+      return "status_watchdog";
     default:
       return "anonymous";
   }
@@ -419,7 +407,7 @@ struct FakePreference : ESPPreferenceObject {
 #endif
 
 struct Timer {
-  static constexpr uint32_t ANONYMOUS = 0;
+  static constexpr uint32_t ANONYMOUS = UINT32_MAX;
   uint32_t id;
   uint32_t due;
   uint32_t period;  // 0 for a timeout
@@ -542,6 +530,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   // What a Security+ 2.0 sync asks for
   SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
   SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
+  SingleObservable<LearnState> learn_state{LearnState::UNKNOWN};
   SingleObservable<uint16_t> openings{0};
   SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
   SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
@@ -625,7 +614,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   int timer_pending(const char *name) const {
     const std::string wanted(name);
     bool known = false;
-    for (uint32_t id = TIMEOUT_DOOR_QUERY_STATE; id < TIMER_ID_END; id++) {
+    for (uint32_t id = 0; id < TIMER_ID_END; id++) {
       known = known || wanted == timer_name(id);
     }
     if (!known) {
@@ -719,13 +708,18 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     event("received obstruction %s", ObstructionState_to_string(s));
     DoorControl<FakeHost>::received(s);
   }
-  void received(LearnState s) { event("received learn %s", LearnState_to_string(s)); }
   void received(ButtonState s) {
     event("received button %s", ButtonState_to_string(s));
     this->button_state = s;
   }
   void received(MotionState s) { event("received motion %s", MotionState_to_string(s)); }
 #ifdef PROTOCOL_SECPLUSV2
+  bool received(LearnState s) {
+    event("received learn %s", LearnState_to_string(s));
+    const bool changed = *this->learn_state != s;
+    this->learn_state = s;
+    return changed;
+  }
   void received(LightAction a) { event("received light action %s", LightAction_to_string(a)); }
   void received(MotorState s) {
     event("received motor %s", MotorState_to_string(s));
@@ -747,14 +741,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
   void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
-  void received(PairedDeviceCount pdc) {
-    const std::array counts{&this->paired_total, &this->paired_remotes, &this->paired_keypads,
-                            &this->paired_wall_controls, &this->paired_accessories};
-    const auto i = static_cast<size_t>(pdc.kind);
-    if (i < counts.size()) {
-      *counts[i] = pdc.count;
-    }
-  }
+  void received(PairedDeviceCount pdc) { store_paired_count(*this, pdc); }
 #endif
 
   // RATGDOComponent helpers DoorControl calls
@@ -764,7 +751,11 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.query_status();  // as Secplus2 does: a GET_STATUS packet
 #endif
   }
-  void query_openings() {}
+#ifdef PROTOCOL_SECPLUSV2
+  // Only noted, so a test's queue holds what the test puts there
+  void query_openings() { event("query_openings"); }
+  void query_paired_devices() { event("query_paired_devices"); }
+#endif
 
  private:
   std::vector<Timer> timers_;

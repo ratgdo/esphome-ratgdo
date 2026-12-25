@@ -72,10 +72,6 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
     this->move_ended_(door_state);
   }
 
-  if (door_state == DoorState::CLOSED) {
-    this->host_()->query_openings();
-  }
-
   this->host_()->door_state = door_state;
 
   // A STOP stays pending while the door moves: Security+ 1.0 answers a STOP while closing by

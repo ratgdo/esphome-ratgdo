@@ -22,6 +22,7 @@
 #include "door_control.h"
 #include "door_protocol.h"
 #include "hub_encoder.h"
+#include "hub_secplus2.h"
 #include "hub_vehicle.h"
 #include "macros.h"
 #include "observable.h"
@@ -29,7 +30,7 @@
 #include "ratgdo_state.h"
 
 // Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
-// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*()), empty on Security+.
+// lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*(), dry contact only).
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
 namespace esphome::ratgdo {
@@ -54,54 +55,16 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
 
-namespace esphome::uart {
-class UARTComponent;
-}
-
 namespace esphome::ratgdo {
 
 class RATGDOComponent;
 using RATGDOClient = Parented<RATGDOComponent>;
 
-// Scheduler IDs are uint32_t to avoid heap allocations
-namespace scheduler_ids {
-enum : uint32_t {
-  // Timeouts and intervals
-  INTERVAL_POSITION_SYNC,
-  TIMEOUT_DOOR_QUERY_STATE,
-  TIMEOUT_DOOR_ACTION,
-  TIMEOUT_MOVE_TO_POSITION,
-  TIMEOUT_CLEAR_MOTION,
-  TIMEOUT_LIGHT_BUTTON_RELEASE,
-  // Secplus1's door state callbacks (scheduler owner ratgdo_)
-  TIMEOUT_DOOR_STATE_EXPIRY,
-  TIMEOUT_PRESENCE_DETECT_WINDOW,
-  TIMEOUT_CLEAR_PRESENCE,
-  TIMEOUT_WALL_PANEL_EMULATION,
-  TIMEOUT_SYNC,
-  INTERVAL_STATUS_WATCHDOG,
-  TIMEOUT_ENCODER_STOPPED,
-  TIMEOUT_DOOR_PENDING_EXPIRY,  // DoorControl; Secplus1 has TIMEOUT_DOOR_STATE_EXPIRY
-  TIMEOUT_DIR_CORRECTION,       // the wrong-direction correction's STOP
-  TIMEOUT_DOOR_MOVING_EXPIRY,   // Secplus1's door_moving (#723)
-  TIMEOUT_DOOR_CONFIRM_STATE,   // Security+ 2.0: reads a state the opener did not report
-  TIMEOUT_TTC_QUERY,            // Secplus2's TTC queries: the state at sync, and a hold or limit request's
-  TIMEOUT_TTC_ANSWER,           // Secplus2's deferred answer to the opener's auto close check
-  TIMEOUT_TTC_COUNTING_CHECK,   // Secplus2's read-back of Counting taken from a countdown
-  TIMEOUT_BATTERY_SETTLED,      // Secplus2's wait before the battery shows Charging or No battery
-  TIMEOUT_BATTERY_QUERY,        // Secplus2's battery query when a STATUS says otherwise about the power
-  TIMEOUT_BEAM_BROKEN,          // Secplus2's check of a beam break that has not cleared
-  TIMEOUT_COMMAND_RERUN,        // DryContactDoor: a single-button Open or Close run again after a reversing press
-  TIMEOUT_DOOR_LEAVING,  // DryContactDoor: the wait for a limit switch after a press sent the door from its end, or
-                         // back to it
-  TIMEOUT_DRY_CONTACT_PRESS,  // DryContactDoor: a press's release, then the gap before the next
-};
-}  // namespace scheduler_ids
-
 class RATGDOComponent : public Component,
                         public DoorControl<RATGDOComponent>,
                         public HubEncoder<ENCODER_FITTED>,
-                        public HubVehicle {
+                        public HubVehicle,
+                        public HubSecplus2 {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -132,6 +95,21 @@ class RATGDOComponent : public Component,
 
   void obstruction_loop();
 
+  // The observables first: DoorControl uses them most, and those near the start of the component take less flash
+
+  // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
+  // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
+  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
+  // Those most boards show, then those they do not, which are one or two bytes and share words
+  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
+  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
+  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
+  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
+  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
+  uint16_t position_sync_remaining_{0};  // here to fill padding
+
   // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
   float full_move_start{-1};
   SingleObservable<float> opening_duration{0};
@@ -144,45 +122,16 @@ class RATGDOComponent : public Component,
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
-  // These, the entity states below and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity
-  // for them (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
-  SingleObservable<uint16_t, RATGDO_OPENINGS_OBSERVED> openings{0};  // number of times the door has been opened
-  SingleObservable<uint8_t, RATGDO_PAIRED_TOTAL_OBSERVED> paired_total{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t, RATGDO_PAIRED_REMOTES_OBSERVED> paired_remotes{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t, RATGDO_PAIRED_KEYPADS_OBSERVED> paired_keypads{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t, RATGDO_PAIRED_WALL_CONTROLS_OBSERVED> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t, RATGDO_PAIRED_ACCESSORIES_OBSERVED> paired_accessories{PAIRED_DEVICES_UNKNOWN};
-
-  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
   float door_move_delta{DOOR_DELTA_UNKNOWN};
 
-  // Those most boards show, then those they do not, which are one or two bytes and share words
-  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
-  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
-  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
-  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_LIGHT_BUTTON_STATE_OBSERVED> light_button_state{ButtonState::UNKNOWN};
-  SingleObservable<CloseRefusedState, RATGDO_CLOSE_REFUSED_OBSERVED> close_refused{CloseRefusedState::NO};
-  SingleObservable<LearnState, RATGDO_LEARN_STATE_OBSERVED> learn_state{LearnState::UNKNOWN};
-  SingleObservable<TtcState, RATGDO_TTC_STATE_OBSERVED> ttc_state{TtcState::TTC_UNKNOWN};
-  SingleObservable<BatteryState, RATGDO_BATTERY_STATE_OBSERVED> battery_state{BatteryState::UNKNOWN};
-  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
-  uint16_t position_sync_remaining_{0};  // here to fill padding
-  // Seconds, as the opener reports them; TTC_SECONDS_UNKNOWN until then (and the countdown unless counting)
-  SingleObservable<uint16_t, RATGDO_TTC_LIMIT_OBSERVED> ttc_limit{TTC_SECONDS_UNKNOWN};
-  SingleObservable<uint16_t, RATGDO_TTC_COUNTDOWN_OBSERVED> ttc_countdown{TTC_SECONDS_UNKNOWN};
-
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
-#ifdef USE_ESP8266
-  void set_uart(uart::UARTComponent *uart) { this->uart_ = uart; }
-  uart::UARTComponent *get_uart() const { return this->uart_; }
+#if defined(USE_ESP8266) && !defined(PROTOCOL_DRYCONTACT)
+  void set_uart(uart::UARTComponent *uart) { this->protocol_.set_uart(uart); }
 #endif
   void set_input_obst_pin(InternalGPIOPin *pin) { this->obstruction_input_.set_pin(pin); }
 
@@ -194,28 +143,22 @@ class RATGDOComponent : public Component,
   void set_dry_contact_close_sensor(binary_sensor::BinarySensor *sensor) {
     ProtocolImpl::limit_sensor_set<DoorState::CLOSED>(*this, sensor);
   }
-#endif
   void set_discrete_open_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_open_pin(pin); }
   void set_discrete_close_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_close_pin(pin); }
   void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
+#endif
 
   // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
   using DoorControl<RATGDOComponent>::received;
+#ifdef PROTOCOL_SECPLUSV2
+  using HubSecplus2::received;
+  void received(LightAction light_action);
+#endif
   void received(LightState light_state);
   void received(LockState lock_state);
-  void received(LightAction light_action);
   void received(MotorState motor_state);
   void received(ButtonState button_state);
   void received(MotionState motion_state);
-#ifdef PROTOCOL_SECPLUSV2
-  void received(LearnState learn_state);
-#endif
-  void received(Openings openings);
-  void received(TtcState state);
-  void received(TtcLimit limit);
-  void received(TtcCountdown countdown);
-  void received(PairedDeviceCount pdc);
-  void received(BatteryState battery_state);
 
   // door
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -230,10 +173,8 @@ class RATGDOComponent : public Component,
   // can be set from generated code before setup() runs.
   void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
-  void set_close_refused_publisher(void (*fn)(CloseRefusedState)) { this->close_refused.subscribe(fn); }
   void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
   void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
-  void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
   // Cover and vehicle sensors, the same way
   void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   // Beeper output, the same way
@@ -249,24 +190,9 @@ class RATGDOComponent : public Component,
   // Distance sensor, the same way
   void set_distance_publisher(void (*fn)(int16_t)) { this->last_distance_measurement.subscribe(fn); }
 #endif
-  // Sensor platform, the same way
-  void set_openings_publisher(void (*fn)(uint16_t)) { this->openings.subscribe(fn); }
-  void set_paired_devices_total_publisher(void (*fn)(uint8_t)) { this->paired_total.subscribe(fn); }
-  void set_paired_devices_remotes_publisher(void (*fn)(uint8_t)) { this->paired_remotes.subscribe(fn); }
-  void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->paired_keypads.subscribe(fn); }
-  void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->paired_wall_controls.subscribe(fn); }
-  void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->paired_accessories.subscribe(fn); }
-  // Battery state text sensor, the same way
-  void set_battery_state_publisher(void (*fn)(BatteryState)) { this->battery_state.subscribe(fn); }
-  // TTC state text sensor and hold switch, the same way
-  void set_ttc_state_publisher(void (*fn)(TtcState)) { this->ttc_state.subscribe(fn); }
-  // TTC limit sensor and auto close time select, and the "Auto close at" text sensor, the same way
-  void set_ttc_limit_publisher(void (*fn)(uint16_t)) { this->ttc_limit.subscribe(fn); }
-  void set_ttc_countdown_publisher(void (*fn)(uint16_t)) { this->ttc_countdown.subscribe(fn); }
-  // Lock, light and learn switch platforms, the same way
+  // Lock and light platforms, the same way
   void set_lock_publisher(void (*fn)(LockState)) { this->lock_state.subscribe(fn); }
   void set_light_publisher(void (*fn)(LightState)) { this->light_state.subscribe(fn); }
-  void set_learn_publisher(void (*fn)(LearnState)) { this->learn_state.subscribe(fn); }
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   HUB_PUBLISHER(entity_setup)
   HUB_PUBLISHER(entity_dump, const char *)
@@ -318,8 +244,9 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these. The hub and DoorControl call the queries on every protocol, and
-  // Security+ 1.0 accepts the query_status button and the client_id and rolling_code_counter numbers
+  // Only Security+ 2.0 sends these. The hub and DoorControl call query_status() on every protocol, users'
+  // lambdas both queries (#384), and Security+ 1.0 accepts the query_status button and the client_id and
+  // rolling_code_counter numbers
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
@@ -358,7 +285,7 @@ class RATGDOComponent : public Component,
 #endif
   } flags_{0};
 
-  // What DoorControl waits for after it sent a STOP (door_control.h)
+  // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_SECPLUSV1
   uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came (here to fill padding)
@@ -372,9 +299,6 @@ class RATGDOComponent : public Component,
   Protocol protocol_;
   InternalGPIOPin *output_gdo_pin_;
   InternalGPIOPin *input_gdo_pin_;
-#ifdef USE_ESP8266
-  uart::UARTComponent *uart_{nullptr};
-#endif
 #ifdef RATGDO_USE_ON_SYNC_FAILED
   void (*on_sync_failed_)(){nullptr};  // null again once it has run
 #endif
