@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/log.h"
 
@@ -20,8 +21,9 @@ static constexpr uint32_t PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000;
 // time
 static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5;  // Minimum percentage of valid in_range_ samples
                                                            // required to detect vehicle
-// How many times the full length of in_range_ must pass without a reading in range until the car is gone
-static constexpr int PRESENCE_DETECTION_OFF_DEBOUNCE = 2;
+// How many more readings at 0% until the car is gone, once in_range_ has dropped to 0%. That is rounded down: up to
+// two of its 256 readings may still be in range
+static constexpr int OFF_READINGS = 512;
 
 RATGDOComponent *HubVehicle::hub_() { return static_cast<RATGDOComponent *>(this); }
 
@@ -43,7 +45,7 @@ void HubVehicle::door_changed(DoorState state) {
 
 void HubVehicle::vehicle_distance_(int16_t distance) {
   this->in_range_ <<= 1;
-  this->in_range_.set(0, distance <= this->hub_()->target_distance_measurement);
+  this->in_range_.set(0, distance <= this->target_distance_);
   int percent = this->in_range_.count() * 100 / this->in_range_.size();
 
   if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
@@ -55,7 +57,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
     this->presence_off_counter_++;
     ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->presence_off_counter_);
 
-    if (this->presence_off_counter_ / this->in_range_.size() >= PRESENCE_DETECTION_OFF_DEBOUNCE) {
+    if (this->presence_off_counter_ >= OFF_READINGS) {
       this->presence_off_counter_ = 0;
       this->vehicle_detected_state = VehicleDetectedState::NO;
       this->presence_change_(false);
