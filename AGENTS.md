@@ -108,7 +108,8 @@ Useful entry points:
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, the limit switch sensors and the state after boot |
-| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact wall button, button pulses and beam breaks, split from `DryContact` for unit tests |
+| `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact wall button and button pulses, split from `DryContact` for unit tests |
+| `components/ratgdo/beam_breaks{,_impl}.h`       | `BeamBreaks`: the pulse rate learned for dry contact's obstruction sensor, the checks below it that are a beam break, and whether one lasted long enough for the opener to reverse the door; held by value in `DryContactDoor`, its fields are private; the `_impl.h` compiled with it by `dry_contact.cpp` |
 | `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses on every board: the press going out, presses a blocked beam rules out, the wall button's press and the opener's reversal; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/dry_contact_switches{,_impl}.h` | `DryContactSwitches`: what dry contact knows of the door without an encoder, from the limit switches (which end they last showed is kept here) and the presses sent (multi-press Open and Close, a press that would reverse the door); a base of `DryContactDoor`, its `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/dry_contact_encoder{,_impl}.h` | `DryContactEncoder`: the same functions for a board with an encoder, with the correction of a door that goes the wrong way |
@@ -428,7 +429,7 @@ and the firmware build matrix is gated on it passing.
 
 `tests/door_control/` builds the door command and encoder code
 (`components/ratgdo/door_control*.h` and `door_encoder*.h`, plus the protocol's
-`secplus1_door*.h` with `beam_rule.h`, `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, `secplus_encoder*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `beam_rule.h`, `dry_contact_presses_impl.h`, `dry_contact_switches*.h` and `dry_contact_encoder*.h`)
+`secplus1_door*.h` with `beam_rule.h`, `secplus1_button.h`, `secplus1_obstruction_impl.h`, `secplus1_receive*.h` and `secplus1_transmit*.h`, `secplus2_door*.h` with `secplus2_receive*.h`, `secplus2_ttc*.h` and `secplus2_press_impl.h`, both Security+ versions with `secplus_door.h`, `secplus_encoder*.h` and `secplus_press.h`, or `dry_contact_door*.h` with `beam_breaks*.h`, `beam_rule.h`, `dry_contact_presses_impl.h`, `dry_contact_switches*.h` and `dry_contact_encoder*.h`)
 on the host against a fake
 `RATGDOComponent` (`harness.cpp`, with stand-ins for the few
 ESPHome headers it needs) and drives it from pytest through

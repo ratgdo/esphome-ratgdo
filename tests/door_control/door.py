@@ -1203,7 +1203,7 @@ SP2_CONSTANTS = {
     "ON": ON,
 }
 
-# Dry contact obstruction checks (DryContactDoor::beam_break()), checked against the build
+# Dry contact obstruction checks (BeamBreaks), checked against the build
 # (dc_dry_const())
 PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
@@ -1214,7 +1214,7 @@ PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
 # obstruction_loop() to read a beam break from just before it
 OBSTRUCTION_READ_MS = 150
-# The longest a reported beam break holds (DryContactDoor::HOLD_MS)
+# The longest a reported beam break holds (BeamBreaks::HOLD_MS)
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
 REVERSAL_BREAK_MS = 75

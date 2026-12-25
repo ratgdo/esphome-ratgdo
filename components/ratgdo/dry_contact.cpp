@@ -48,7 +48,7 @@ void DryContact::set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::Binary
 
 }  // namespace esphome::ratgdo::dry_contact
 
-// DryContact's door action, wall button and beam break handling (dry_contact_door.h); it uses TAG above
+// DryContact's door action and wall button handling (dry_contact_door.h) and BeamBreaks; they use TAG above
 #define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
 
