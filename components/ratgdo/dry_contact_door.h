@@ -112,7 +112,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
   // opens is left to open, also when the opener is only assumed to have reversed it
   template<typename Door> static bool own_stop_ruled_out(Door &door) {
-    return press_ruled_out(door, DoorAction::STOP, true);
+    return press_ruled_out(door, DoorAction::STOP, /* own_stop= */ true);
   }
   // The pin is the only source: shown as it is, and none ages out. A sensor that trips while the door
   // closes makes the opener reverse it
@@ -138,7 +138,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   template<uint32_t TIMER, typename Door, typename Run>
   static void after_obstruction_read(Door &door, DoorAction command, Run run) {
     if (door.flags_.obstruction_sensor_detected && is_closing(door)) {
-      wait_for_obstruction_read<TIMER, Run>(door, command, true);
+      wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ true);
     } else {
       run(door, command);
     }
@@ -149,7 +149,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   static void wait_for_obstruction_read(Door &door, DoorAction command, bool again) {
     door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command, again] {
       if (again && door.protocol_.beam_.undecided()) {
-        wait_for_obstruction_read<TIMER, Run>(door, command, false);
+        wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ false);
       } else {
         Run{}(door, command);
       }

@@ -153,7 +153,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
            LOG_STR_ARG(DoorAction_to_string(command)));
   // Not DoorControl's door_action(): its closing delay would hold the press back past the rerun below
   door.protocol_.door_action(press);
-  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(false) != 0) {
+  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(/* opens= */ false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
     door.set_pending_(DoorPending::CLOSE);

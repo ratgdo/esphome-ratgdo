@@ -211,7 +211,7 @@ template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder
     if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
       // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
       ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
-      door.received(DoorState::STOPPED, false);
+      door.received(DoorState::STOPPED, /* from_opener= */ false);
     }
   }
 }

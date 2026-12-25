@@ -256,7 +256,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_state_received_(const Comman
   }
   // The limit again when TTC comes back on (it can be turned on without a TTC_SET_LIMIT); the
   // countdown rather than wait up to a minute for the next broadcast
-  this->query_missing_(state, ttc_is_disabled(was) && !ttc_is_disabled(state), false);
+  this->query_missing_(state, ttc_is_disabled(was) && !ttc_is_disabled(state), /* countdown_stale= */ false);
   if (state_confirming) {
     // Off must show a disabled state; a time must show TTC on again
     if (ttc_is_disabled(state) == (this->ttc_limit_seconds_ == 0)) {
@@ -356,7 +356,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_limit_received_(uint16_t sec
     // Sent while disabled: the opener may store a limit and stay disabled, so the state decides
     ESP_LOGD(TAG, "TTC limit %us read back; reading the TTC state", seconds);
     this->ttc_flags_.phase = TtcPhase::LIMIT_SENT;
-    this->ttc_read_back_(false, 0);
+    this->ttc_read_back_(/* limit= */ false, 0);
   } else {
     this->ttc_limit_confirmed_();
   }

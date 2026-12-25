@@ -50,7 +50,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
 
   if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
     this->vehicle_detected_state = VehicleDetectedState::YES;
-    this->presence_change_(true);
+    this->presence_change_(/* detected= */ true);
   }
 
   if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
@@ -60,7 +60,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
     if (this->presence_off_counter_ >= OFF_READINGS) {
       this->presence_off_counter_ = 0;
       this->vehicle_detected_state = VehicleDetectedState::NO;
-      this->presence_change_(false);
+      this->presence_change_(/* detected= */ false);
     }
   }
 
