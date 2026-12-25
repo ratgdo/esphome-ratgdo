@@ -1,7 +1,7 @@
 """Build images one at a time, and flash and capture them one after another without watching.
 
   bench_chain.py build DIR CONFIG.yaml... [--esphome CMD] [--lock FILE] [--allow-downloads]
-  bench_chain.py run DIR PORT STEP... --capture SERIAL_CAPTURE_PY --end REGEX [--wait S] [--esphome CMD]
+  bench_chain.py run DIR PORT STEP... --mac MAC --capture SERIAL_CAPTURE_PY --end REGEX [--wait S] [--esphome CMD]
 
 build compiles each config under a machine-wide lock, so two sessions never compile at once, and writes
 DIR/NAME.result (NAME is the config's file name without .yaml) when that image is done, failed ones too.
@@ -9,10 +9,11 @@ A build that starts to download a library is stopped and counts as failed: seed 
 --allow-downloads.
 
 run takes STEPs as NAME:SECONDS, or erase:NAME:SECONDS to erase the flash first. Each step waits for its own
-image's result, up to --wait seconds, so start `build` first: it clears the old results at once. The step
-then flashes that image over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt (NAME-2.txt
-for its second step) with the ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a capture without a
-line matching --end, fails that step only. A second chain on the same port is refused.
+image's result, up to --wait seconds, so start `build` first: it clears the old results at once. A board on
+PORT that does not have --mac fails the step before anything is written. The step then flashes that image
+over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt (NAME-2.txt for its second
+step) with the ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a
+capture without a line matching --end, fails that step only. A second chain on the same port is refused.
 
 Both exit 0 only when every image or step went through, and name the ones that did not.
 """
@@ -189,6 +190,14 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
         raise RuntimeError(f"{what} failed (rc={code}, see {log})")
 
 
+def check_board(port: str, mac: str, log: Path) -> None:
+    """Refuse a port that leads to another board: adapters can share a serial number, and a replug moves ports."""
+    call([sys.executable, "-m", "esptool", "--port", port, "read-mac"], log, 60, "MAC")
+    found = re.findall(r"mac:\s+(\S+)", log.read_text(errors="replace").lower())
+    if mac.lower() not in found:
+        raise RuntimeError(f"wrong board on {port}: it has {found}, not {mac}")
+
+
 def run_step(
     args: argparse.Namespace, erase: bool, name: str, seconds: int, label: str
 ) -> None:
@@ -200,6 +209,7 @@ def run_step(
     result = wait_for_image(args.dir, name, args.wait)
     # Shows an image from an earlier build, for a chain that started before its own
     say(f"step {label} flashes {result['image']}, built {result['built']}")
+    check_board(args.port, args.mac, log)
     if erase:
         esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
         call(esptool, log, 300, "erase")
@@ -256,6 +266,7 @@ def main() -> None:
     r.add_argument("dir", type=Path)
     r.add_argument("port")
     r.add_argument("steps", nargs="+", metavar="STEP")
+    r.add_argument("--mac", required=True, help="of the board that belongs on PORT")
     r.add_argument("--capture", required=True, help="path of serial_capture.py")
     r.add_argument(
         "--end",

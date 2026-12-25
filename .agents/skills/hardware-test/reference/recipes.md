@@ -337,6 +337,19 @@ other way round for CLOSED, two high pins for neither, and move the discrete out
 - The ESP8266's ROM talks at 74880 baud. A reader that follows it must go back to 115200 for the app, after an
   OTA too: left at 74880 it looks as if the board never booted. Try the API before calling a boot failed.
 
+### A restart before ratgdo's setup
+
+Another component can ask for a restart before ratgdo's `setup()` has run. ratgdo's `on_shutdown()` is then called first,
+with nothing set up. Run this for changes to `setup()`, `on_shutdown()` or the pins, on every protocol. It has only been
+seen on an ESP8266 with Security+ 2.0 so far.
+
+- Add `factory_reset:` with `resets_required: 3` and `max_delay: 10s` to both builds, and reset the board three times
+  through its reset line, each within 10 s of the last boot. Run it with the default `setup_priority` and with 1000.
+- A run counts only when the log shows `incremented count to 1`, then `2`, then `Reset count reached, factory resetting`.
+- Expect no crash, and a normal boot after it with the count back at 0. `main` at 643eaab2 crashes in
+  `on_shutdown()` with exception 28, 3 of 3 with each priority, on a pin pointer that is not set yet.
+- The reset erases the saved settings: run it last, or calibrate again.
+
 ## Obstruction
 
 `templates/obstruction_fake.yaml` (`press=beam_clear`, `press=beam_blocked`): the obstruction sensor goes
@@ -349,6 +362,9 @@ the fake pulses, and that a build without the fake reports the input as absent.
 - **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
   pin overrides it. The packets are in "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
+- **Rows about missing or slow pulses** need the rate of a real sensor, about 16 pulses per 50 ms (one every 3.1 ms).
+  `obstruction_fake*.yaml` gives only 7; use `fk::beam_rate(16, ...)` from `drycontact_opener_fake.h`, or shorten the
+  period, and log the generator's stalls.
 - **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
   sensor schema and no library lets a script publish distances into the build.
 - **A gap in the pulses while closing**: since ratgdo/esphome-ratgdo#687 a single short gap while a dry
@@ -664,6 +680,44 @@ Limits against a real opener:
   is scripted. No soft stop at the bottom unless the case adds one.
 - No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
 
+### A Stop close to the opener's report
+
+An Open, then a Stop: the opener can report OPENING within a millisecond of the Stop's release, and what ratgdo does next
+depends on the order. Such a row gave 0 of 2 on one build and 2 of 2 on the other; over 27 runs per build it was chance.
+
+- Sort the runs into three groups, and compare the builds inside each group:
+  - OPENING first, and ratgdo read it (its own log has `Door state=OPENING`);
+  - OPENING first, but not read, because ratgdo was sending at that moment;
+  - the Stop's release first.
+- The order in the fake's log alone is not enough: it cannot tell the first two groups apart.
+- Move the fake's start delay (`set_react_ms`) to both sides of the release until each build has runs in every group. The
+  release came about 0.29 to 0.34 s after the Open's, so 250 and 350 ms did it.
+
+### A command from a log line
+
+An `on_message` automation runs inside ratgdo's own log call, so its command arrives in the middle of a send. Run this
+row for changes to the command queue or the send path. Add it to both builds, and set `armed` right before the press:
+
+```yaml
+globals:
+  - id: armed
+    type: bool
+logger:
+  level: VERBOSE
+  on_message:
+    - level: DEBUG
+      then:
+        - lambda: |-
+            if (!id(armed) || strstr(message, "Sending packet") == nullptr)
+              return;
+            id(armed) = false;  // once, or the Stop's own line starts it again
+            id(${id_prefix}_garage_door).make_call().set_command_stop().perform();
+```
+
+Expect one Open with its release, no restart within 15 s, and a light command that still works. A head of
+ratgdo/esphome-ratgdo#1096 without the queue check in `pop_next()` sent the press without its release, and the hardware
+watchdog restarted the ESP8266 after about 8 s, 10 of 10.
+
 ### Lost replies at boot
 
 A reply the fake still had queued for a query from before the reset reaches a board that is not listening. In
@@ -742,11 +796,14 @@ back from the fake's id 20 ms later), as the real opener passes it on.
 
 What ratgdo's output does before its first packet, for changes to pin setup, the UART or `on_shutdown()`.
 A HIGH TX pulls the opener's line low. A spare ESP32 timestamps the edges in hardware (MCPWM capture; the
-pulse counter on the same pin proves none was lost) and can play the fake Security+ 2.0 opener too.
+pulse counter on the same pin proves none was lost) and can play the fake Security+ 2.0 opener too. For most rows
+`templates/line_recorder.yaml` is enough: an interrupt times the edges, and a pulse counter checks that none is missing.
 
 - **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
   the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven
   one: with the pull-down only, the float described below does not show at all.
+- **Hold ratgdo's RX at the idle level** while recording, LOW at the pin as the recorder template does. A floating RX
+  reads as a busy line, so ratgdo holds its packets back and the row is void.
 - **An ESP8266 as the recorder** needs one plain `IRAM_ATTR` function per pin, calling an `always_inline`
   helper. A handler written as a C++ template ignores `IRAM_ATTR`, lands in flash and panics at the first
   edge, which looks like a recorder that does not answer.

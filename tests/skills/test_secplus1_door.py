@@ -55,7 +55,12 @@ class FakeOpener:
         self.log_cb = cb
         self.answer(0x05)
         if self.hears_toggle:
-            cb(log(f"[I][fake:070]: rx 0x30 at {ms()} ms"))
+            self.press()
+
+    def press(self):
+        """ratgdo sends a toggle press and the fake hears it."""
+        self.ratgdo.sent_toggle()
+        self.log_cb(log(f"[I][fake:070]: rx 0x30 at {ms()} ms"))
 
     async def disconnect(self):
         pass
@@ -73,6 +78,7 @@ class FakeRatgdo:
         self.door = door  # (position, operation) published at subscribe
         self.on_stop = None
         self.log_cb = None
+        self.toggles = 0  # sent before the script reads the log
         self.sent = []
 
     async def list_entities_services(self):
@@ -81,8 +87,16 @@ class FakeRatgdo:
         ]
         return ents, []
 
+    def sent_toggle(self):
+        if self.log_cb is None:
+            self.toggles += 1
+        else:
+            self.log_cb(log("[D][ratgdo_secplus1:103]: Sent byte: [30]"))
+
     def subscribe_logs(self, cb, log_level=None):
         self.log_cb = cb
+        for _ in range(self.toggles):
+            self.sent_toggle()
         for line in getattr(self, "logs", []):
             cb(log(line))
 
@@ -147,6 +161,8 @@ def any_result(monkeypatch):
 
 
 def run(monkeypatch, scenario, opener, ratgdo, lines=None):
+    opener.ratgdo = ratgdo
+
     async def fake_connect(host, key, timeout=60, on_stop=None):
         client = opener if host == "fake" else ratgdo
         client.on_stop = on_stop
@@ -210,6 +226,30 @@ def test_dead_line_is_incomplete(monkeypatch):
             FakeRatgdo(),
         )
     assert exit_.value.code == 1
+
+
+@pytest.mark.parametrize(
+    ("ratgdo_line", "opener_line", "counts"),
+    [
+        (
+            "[D][ratgdo_secplus1:103]: Sent byte: [30]",
+            "",
+            "2 toggle presses and the fake heard 1",
+        ),
+        ("", "[I][fake:070]: rx 0x30 at 5 ms", "1 toggle presses and the fake heard 2"),
+    ],
+    ids=["a press lost to noise", "noise read as a press"],
+)
+def test_a_garbled_press_is_incomplete(monkeypatch, ratgdo_line, opener_line, counts):
+    opener, ratgdo = FakeOpener(), FakeRatgdo(door=(0.0, "IDLE"))
+    ratgdo.logs = [ratgdo_line] if ratgdo_line else []
+    if opener_line:
+        press = opener.press
+        opener.press = lambda: (press(), opener.log_cb(log(opener_line)))
+    lines = []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
+    assert lines[-1].startswith("END incomplete") and counts in lines[-1]
 
 
 def test_dropped_connection_is_incomplete(monkeypatch):
@@ -342,6 +382,7 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
         return opener if host == "fake" else ratgdo
 
     opener, ratgdo = FakeOpener(), FakeRatgdo(door=(1.0, "IDLE"))
+    opener.ratgdo = ratgdo
     monkeypatch.setattr(door.asyncio, "sleep", stalled_travel)
     monkeypatch.setattr(door, "connect", fake_connect)
     lines = []
@@ -530,9 +571,11 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
 
     ratgdo.select_command = select
     lines = []
+    opener = FakeOpener()
+    opener.ratgdo = ratgdo
 
     async def fake_connect(host, key, timeout=60, on_stop=None):
-        return FakeOpener() if host == "fake" else ratgdo
+        return opener if host == "fake" else ratgdo
 
     monkeypatch.setattr(door, "connect", fake_connect)
     args = argparse.Namespace(
@@ -598,9 +641,6 @@ class FakeOpenerHearsToggles(FakeOpener):
 
     def __init__(self):
         super().__init__(hears_toggle=False)
-
-    def press(self):
-        self.log_cb(log(f"[I][fake:070]: rx 0x30 at {ms()} ms"))
 
 
 class FakeRatgdoToggles(FakeRatgdo):

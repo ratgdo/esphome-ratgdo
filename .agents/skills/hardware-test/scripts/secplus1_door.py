@@ -192,6 +192,7 @@ async def run(args: argparse.Namespace, ev) -> None:
         0
     ]  # the fake's standard panel polls it answered; logged as sent, not as received
     toggles = [0]  # toggle presses the fake heard
+    sent_toggles = [0]  # and those ratgdo logged
     # (action, last state ratgdo had read) of each of its Door action lines (Verbose only), in order
     actions = []
     drops = []  # the last state ratgdo had read at each of its "Dropping the rest" lines
@@ -317,6 +318,8 @@ async def run(args: argparse.Namespace, ev) -> None:
             decoded["state"] = decoded["read"] = m.group(1)
             seen.append(m.group(1))
             changed.set()
+        if "Sent byte: [30]" in t:
+            sent_toggles[0] += 1
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
@@ -470,6 +473,11 @@ async def run(args: argparse.Namespace, ev) -> None:
         if applied and applied[-1][0] != CODES[door["state"]]:
             # Its report is still under way, and is cancelled below
             problems.append(f"the fake had not taken {door['state']} by the end")
+        if sent_toggles[0] != toggles[0]:
+            problems.append(
+                f"ratgdo logged {sent_toggles[0]} toggle presses and the fake heard {toggles[0]}: wire noise"
+                " or a lost log line, rerun the scenario"
+            )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
         if door["state"] in ("OPENING", "CLOSING"):

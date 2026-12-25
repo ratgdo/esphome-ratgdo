@@ -43,12 +43,24 @@ pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
 """
 
 
+MAC = "24:6f:28:00:00:01"
+ESPTOOL = """
+import os, sys
+print("Connected to ESP32 on", sys.argv[2])
+print("MAC:                " + os.environ["BOARD_MAC"])
+"""
+
+
 @pytest.fixture
 def bench(monkeypatch, tmp_path, capsys):
     """Runs the script's main() with arguments; gives the exit code and output."""
     (tmp_path / "esphome.py").write_text(ESPHOME)
     (tmp_path / "capture.py").write_text(CAPTURE)
     (tmp_path / "port").touch()
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "esptool.py").write_text(ESPTOOL)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "bin"))
+    monkeypatch.setenv("BOARD_MAC", MAC)
     esphome = shlex.join([sys.executable, str(tmp_path / "esphome.py")])
     monkeypatch.setattr(chain, "POLL", 0.02)
     monkeypatch.setattr(chain, "LOCKS", tmp_path)
@@ -66,10 +78,11 @@ def bench(monkeypatch, tmp_path, capsys):
         return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
 
     run.build = build
-    run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
+    run.chain = lambda *steps, end="ROWS DONE", wait="0.1", mac=MAC: run(
         "run",
         str(tmp_path / "port"),
         *steps,
+        *("--mac", mac),
         *("--capture", str(tmp_path / "capture.py"), "--end", end, "--wait", wait),
     )
     run.path = tmp_path
@@ -111,7 +124,8 @@ def test_the_flash_log_keeps_every_step(bench):
     bench.chain("image:1")
     bench.chain("image:1")
     log = (bench.path / "out/image-flash.log").read_text()
-    assert log.splitlines() == ["== flash", "== capture"]
+    steps = [line for line in log.splitlines() if line.startswith("==")]
+    assert steps == ["== MAC", "== flash", "== capture"]
 
 
 def test_a_missing_result_ends_at_the_timeout(bench):
@@ -141,6 +155,19 @@ def test_a_capture_without_the_end_marker_fails(bench):
     code, out = bench.chain("image:1", end="SOMETHING ELSE")
     assert code == 1
     assert "INCOMPLETE" in out
+
+
+@pytest.mark.parametrize("step", ["image:1", "erase:image:1"])
+def test_the_wrong_board_is_not_written(bench, step):
+    bench.build(image="good")
+    code, out = bench.chain(step, mac="24:6f:28:00:00:02")
+    assert code == 1 and "wrong board" in out and flashed(bench) == []
+    assert "== erase" not in (bench.path / "out/image-flash.log").read_text()
+
+
+def test_the_mac_may_be_typed_in_capitals(bench):
+    bench.build(image="good")
+    assert bench.chain("image:1", mac=MAC.upper())[0] == 0
 
 
 def test_a_second_chain_on_the_port_is_refused(bench):
