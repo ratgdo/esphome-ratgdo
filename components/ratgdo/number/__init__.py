@@ -3,15 +3,13 @@ import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
-from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHMEA,
     ratgdo_ns,
     register_ratgdo_child,
+    type_requirements,
     unique_type_validator,
-    validate_has_distance,
-    validate_hub_is_secplus,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -76,16 +74,15 @@ CONFIG_SCHEMA = (
     .extend(RATGDO_CLIENT_SCHMEA)
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == "target_distance_measurement":
-        validate_has_distance("target_distance_measurement number")
-    elif config[CONF_TYPE] in ("client_id", "rolling_code_counter"):
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("number"),
+    type_requirements(
+        "number",
         # Security+ 1.0 uses neither, but its base YAMLs have the first and had the second until #707
-        validate_hub_is_secplus(config, f"{config[CONF_TYPE]} number")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("number"), final_validate)
+        secplus={"client_id", "rolling_code_counter"},
+        distance={"target_distance_measurement"},
+    ),
+)
 
 
 async def to_code(config):

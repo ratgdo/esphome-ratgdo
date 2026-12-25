@@ -1213,10 +1213,12 @@ SP2_CONSTANTS = {
     "ON": ON,
 }
 
-# Dry contact obstruction checks (DryContactDoor::beam_break()), checked against the build
-# (dc_dry_const())
-PULSE_AVERAGE_CHECKS = 40  # checks per learned block average of the pulse rate
+# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_dry_const())
+PULSE_AVERAGE_CHECKS = (
+    40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
+)
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+ASLEEP_SETTLE_MS = 700  # a sensor awake for longer than this has settled
 # Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
 # output then stays low before the next
 PRESS_MS = 500
@@ -1224,15 +1226,17 @@ PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
 # obstruction_loop() to read a beam break from just before it
 OBSTRUCTION_READ_MS = 150
-# The longest a reported beam break holds (DryContactDoor::HOLD_MS)
+# The longest a reported beam break holds (BeamBreaks::HOLD_MS)
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
+# (BeamBreaks::REVERSAL_MS)
 REVERSAL_BREAK_MS = 75
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+    "ASLEEP_SETTLE_MS": ASLEEP_SETTLE_MS,
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
@@ -1425,3 +1429,12 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
     raises: a harness error (a missing symbol, a renamed state) must not count as the bug.
     """
     return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
+
+
+# Without a beam sensor a Close goes out as a TOGGLE
+BEAM_SENSOR_OR_NONE = pytest.mark.parametrize(
+    "fit", [lambda d: d, Door.obstruction_sensor], ids=["no beam sensor", "beam sensor"]
+)
+
+# The known bug of the tests that use it
+HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"

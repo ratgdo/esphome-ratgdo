@@ -17,8 +17,7 @@ from .. import (
     has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
-    validate_hub_has_encoder,
-    validate_hub_is_secplusv2,
+    type_requirements,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -78,15 +77,11 @@ CONFIG_SCHEMA = cv.typed_schema(
     lower=True,
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] in _HUB_SWITCHES:
-        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} switch")
-    elif config[CONF_TYPE] == CONF_REVERSE_ENCODER:
-        validate_hub_has_encoder(config, f"{CONF_REVERSE_ENCODER} switch")
-
-
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = type_requirements(
+    "switch",
+    secplusv2=_HUB_SWITCHES,
+    encoder={CONF_REVERSE_ENCODER},
+)
 
 
 async def to_code(config: ConfigType) -> None:

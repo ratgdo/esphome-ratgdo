@@ -11,7 +11,6 @@ from esphome.const import (
     ENTITY_CATEGORY_DIAGNOSTIC,
     UNIT_SECOND,
 )
-from esphome.types import ConfigType
 
 from .. import (
     CONF_ENCODER,
@@ -24,9 +23,8 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    type_requirements,
     unique_type_validator,
-    validate_hub_has_encoder,
-    validate_hub_is_secplusv2,
 )
 
 CONF_DISTANCE_SENSOR_ID = "distance_sensor_id"
@@ -108,16 +106,15 @@ _SCHEMAS[CONF_DISTANCE] = (
 
 CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] in TYPES:
-        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
-    elif config[CONF_TYPE] == CONF_ENCODER:
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("sensor"),
+    type_requirements(
+        "sensor",
+        secplusv2=TYPES,
         # The sensor compiles the encoder code in, which then replaces the limit switches
-        validate_hub_has_encoder(config, f"{CONF_ENCODER} sensor")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("sensor"), final_validate)
+        encoder={CONF_ENCODER},
+    ),
+)
 
 
 async def to_code(config):

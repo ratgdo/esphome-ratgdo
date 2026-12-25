@@ -22,8 +22,8 @@ from .. import (
     add_entity_dump,
     configured_types,
     ratgdo_ns,
+    type_requirements,
     unique_type_validator,
-    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -70,13 +70,10 @@ CONFIG_SCHEMA = cv.typed_schema(
     lower=True,
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_TTC_LIMIT:
-        validate_hub_is_secplusv2(config, "ttc_limit select")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("select"), final_validate)
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("select"),
+    type_requirements("select", secplusv2={CONF_TTC_LIMIT}),
+)
 
 
 async def to_code(config: ConfigType) -> None:
