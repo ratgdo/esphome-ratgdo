@@ -916,7 +916,7 @@ def test_panel_light_press_after_the_echo_is_motion(sp1: Door) -> None:
 
 def test_panel_light_press_with_the_light_on_is_no_motion(sp1: Door) -> None:
     """Motion only turns the light on, so this is someone at the button turning it off."""
-    _light_polls(sp1, LIGHT_ON)
+    sp1.other_status(LIGHT_ON)
     m = sp1.mark()
     sp1.rx(LIGHT_PRESS)
     assert sp1.reports(m, "motion") == [], sp1.trace(m)
