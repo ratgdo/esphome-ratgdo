@@ -56,7 +56,7 @@ class CommandQueue {
     if (!this->has_door()) {
       return DoorAction::UNKNOWN;
     }
-    const auto removed = static_cast<DoorAction>(this->door_.nibble());
+    const auto removed = this->door_.door_action();
     this->door_ = Command();
     return removed;
   }

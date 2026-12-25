@@ -367,10 +367,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   LockState maybe_lock_state_{LockState::UNKNOWN};
   WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
   struct {
-    uint8_t door_moving : 1;
-    uint8_t is_0x37_panel : 1;
-    uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
-    uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
+    bool door_moving : 1;
+    bool is_0x37_panel : 1;
+    bool obstruction_pin : 1;     // the beam pin's last reading was a break
+    bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
   } flags_{};
   ShortTime obstruction_opener_ms_;  // when the opener's last 0x39 answer came
 };

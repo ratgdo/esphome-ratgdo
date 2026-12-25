@@ -352,7 +352,7 @@ template<typename Host> void Secplus2Door<Host>::check_battery_(uint8_t status_b
 template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAction &intent) {
   if (cmd.type() == CommandType::DOOR_ACTION) {
     // door_press_due() picks what goes out, or cancels it
-    intent = static_cast<DoorAction>(cmd.nibble());
+    intent = cmd.door_action();
     const DoorAction due = door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
       cmd.set_nibble(static_cast<uint8_t>(due));
