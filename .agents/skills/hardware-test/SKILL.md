@@ -183,6 +183,10 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - A "lost reply" at sync that the bench caused: the fake answered a query from before the reset while ratgdo was still
   starting. Call its `ratgdo_reset` action before every reset and count with `scripts/lost_replies.py` (recipes.md,
   "Lost replies at boot").
+- Rolling codes that repeat after a hard reset or a power cut of an ESP8266: the last few (up to 19 seen) were not in
+  the flash yet. `main` does it too. The Restart button saves them first.
+- A test setting changed right after a door command: the release goes out about 130 ms after the press, so the press
+  went out with the old setting and the release with the new one. Change it only once both are out.
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
   stop there when it failed: everything after it runs on the old image.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a

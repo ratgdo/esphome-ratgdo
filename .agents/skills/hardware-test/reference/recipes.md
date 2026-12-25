@@ -190,6 +190,9 @@ the PR touches how commands become pulses. A press that starts less than 500 ms 
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
 
+With `"true"`, an Open 1.2 s after a Close at OPEN, with the open switch letting go 3 s after the Open, reads OPENING,
+OPEN, CLOSING, OPEN on `main` too: ratgdo reads the switch again 2 s after the Open, before it has let go.
+
 On a limit switch build, right after a boot and until the open limit has been seen, ratgdo never
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
 judged case.
@@ -430,6 +433,9 @@ wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the 
 the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
 ratgdo already shows, and compare the state at the opener with the entity at the end.
 
+Under emulation, a line held busy with a panel's bytes (38, 3A, 39) counts as a wall panel (below). ratgdo then stops
+polling and can go on showing an old door state, on `main` too.
+
 - Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
 - Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
 - Lock and Unlock in one script; Lock, then Unlock 300 ms later with the line busy for 2 s: no press.
@@ -437,9 +443,10 @@ ratgdo already shows, and compare the state at the opener with the entity at the
   40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
 - The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
-- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases. Light On from off: one press,
-  ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the
-  light on: the entity follows in about 1.4 s.
+- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases and a lock press
+  by one, 3.5 s later; a check that wants two for the lock fails on every build. Light On from off: one press, ON at
+  once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the light on:
+  the entity follows in about 1.4 s.
 
 ### Wall panels
 
@@ -515,6 +522,8 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   secrets.yaml there. It uses the secplus library at the commit ratgdo builds with on ESP-IDF, its own
   client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
   decodes: `RX rc=<rolling> id=<client> DOOR OPEN press` or `cmd=080 ...`, and `STATUS door=CLOSED sent`.
+  `pulse=` at the end of an `RX` line is the length in µs of the preamble before that packet, measured at the fake's pin:
+  1299 to 1312 from both an ESP32 and an ESP8266 (0: none seen).
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
   four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
   `RX skipped` of 8 bytes or more appears.
@@ -628,8 +637,9 @@ Bench facts learned:
 
 Limits against a real opener:
 
-- No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled) and the two
-  sides cannot collide; the fake only waits while ratgdo's line is busy.
+- No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled: an ESP8266 there
+  logged only 3 of about 230 as `received mine`) and the two sides cannot collide; the fake only waits while ratgdo's
+  line is busy.
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
@@ -762,9 +772,21 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   nothing else. Two boot kinds occur on every build: the opener sends packets before the API connects
   and the states are known at connect, or the opener is silent and the states fill in at the sync.
   The first boot after an OTA may sync only TTC, because the other values are already known; restart
-  once more to see the full sync.
+  once more to see the full sync. The Sync button asks a synced hub only for the battery (0x09c), and the opener often
+  does not answer that: press "Query status" to see a GET_STATUS and its STATUS.
+- **A wall panel's rolling codes** (one Security+ 2.0 panel): a door press has a new code, and its release repeats the
+  code of the panel's packet just before it. MOTION goes out about every 4.9 s while there is motion, each time with the
+  same code. A repeated code from a panel is not a fault.
 - **Moves from another remote**: a door move with no ratgdo command came from another remote; say so
   rather than reading it as a ratgdo action.
+
+- **Moving the door with nobody there**, only with the owner's yes for that (SKILL.md, rule 1). This order closed a door 10
+  times in two runs; none of them met a beam break or motion, so the reopening is untested:
+  - Start only at CLOSED, unlocked and with the beam clear. Do a dry run first that only reads the states.
+  - Before each Close: the door at rest, the beam clear and no motion for 20 s. Switch the light three times about 1 s
+    apart as a warning, then check the beam and motion once more.
+  - While it closes, send Open and end the run on a beam break or motion.
+  - End the run at a state that is not the expected one, a move over 30 s, a changed paired device count, or learn on.
 
 - **A forced crash** shows whether the line's level during a reset moves the door. Ask for it by name (SKILL.md, rule 1),
   and try the build on a bench board first.

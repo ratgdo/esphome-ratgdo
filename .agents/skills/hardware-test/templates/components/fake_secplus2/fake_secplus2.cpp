@@ -6,6 +6,7 @@
 #include <driver/gpio.h>
 #include <driver/uart.h>
 #include <esp_rom_gpio.h>
+#include <esp_timer.h>
 #include <rom/ets_sys.h>
 #include <soc/gpio_sig_map.h>
 
@@ -44,6 +45,18 @@ static constexpr uint32_t TTC_ALERT_MS = 8300;
 static constexpr uint32_t TTC_REPLY_MS = 160;          // a TTC query or set answered
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;  // TTC_STATE byte1 of a wall control's answer
 
+// The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most)
+static volatile uint32_t pulse_us = 0;
+static void IRAM_ATTR pulse_isr(void *pin) {
+  static int64_t high_since = 0;
+  const int64_t now = esp_timer_get_time();
+  if (gpio_get_level((gpio_num_t) (intptr_t) pin)) {
+    high_since = now;
+  } else if (high_since != 0 && now - high_since > 1000) {
+    pulse_us = now - high_since;
+  }
+}
+
 void FakeSecplus2::setup() {
   uart_config_t cfg = {};
   cfg.baud_rate = 9600;
@@ -58,6 +71,9 @@ void FakeSecplus2::setup() {
   ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   gpio_pulldown_en((gpio_num_t) this->rx_);
+  gpio_set_intr_type((gpio_num_t) this->rx_, GPIO_INTR_ANYEDGE);
+  ESP_ERROR_CHECK(gpio_install_isr_service(0));
+  ESP_ERROR_CHECK(gpio_isr_handler_add((gpio_num_t) this->rx_, pulse_isr, (void *) (intptr_t) this->rx_));
   this->door_pref_ = global_preferences->make_preference<SavedDoor>(fnv1_hash("fake_secplus2_door_dir"), true);
   SavedDoor saved{};
   if (this->door_pref_.load(&saved) && saved.door >= 1 && saved.door <= 3) {
@@ -380,10 +396,12 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
   const uint8_t byte1 = (data >> 16) & 0xff;
   const uint8_t byte2 = (data >> 24) & 0xff;
   const uint32_t id = (uint32_t) fixed;
+  const uint32_t pulse = pulse_us;
+  pulse_us = 0;
   if (cmd == 0x280) {
     const uint8_t action = nibble & 3;
-    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
-             (byte1 & 1) ? "press" : "release", (unsigned) millis());
+    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u pulse=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
+             (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) pulse);
     // a release acts only on the press just before it: same action, rolling code and client id
     if (byte1 & 1) {
       if (this->held_)
@@ -410,8 +428,8 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     this->door_action_(action);
     return;
   }
-  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u", (unsigned) rolling, (unsigned) id, cmd, nibble,
-           byte1, byte2, (unsigned) millis());
+  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u pulse=%u", (unsigned) rolling, (unsigned) id,
+           cmd, nibble, byte1, byte2, (unsigned) millis(), (unsigned) pulse);
   if (is_query(cmd))
     this->answering_ = rolling;
   if (this->held_) {

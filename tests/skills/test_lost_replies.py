@@ -8,7 +8,9 @@ RATGDO = "[D][ratgdo_secplus2:173]: "
 BOOT = "A SERIAL [I][logger:049]: Log initialized"
 # The collision of ratgdo#1060: STATUS and GET_OPENINGS on the line together
 SENT_STATUS = f"A SERIAL {RATGDO}Encode rolling=0011195 fixed=0000123539 data=00000080"
-HEARD_STATUS = f"B LOG {FAKE}RX rc=70037 id=00123539 cmd=080 nib=0 b1=00 b2=00 t=155126"
+HEARD_STATUS = (
+    f"B LOG {FAKE}RX rc=70037 id=00123539 cmd=080 nib=0 b1=00 b2=00 t=155126 pulse=1302"
+)
 STATUS = f"B LOG {FAKE}TX rc=8264 cmd=081 nib=1 b1=60 b2=03 t=155288 re=70037"
 GOT_STATUS = f"A SERIAL {RATGDO}received rolling=0002048 fixed=0000a5a5a5 data=03600181"
 # the line after it, all that is left when the serial log garbles the first
