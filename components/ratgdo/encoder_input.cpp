@@ -5,9 +5,6 @@
 namespace esphome::ratgdo {
 
 void EncoderInput::setup() {
-  if (this->pin_a_ == nullptr) {
-    return;
-  }
   this->pin_a_->setup();
   this->pin_b_->setup();
   this->isr_pin_a_ = this->pin_a_->to_isr();
