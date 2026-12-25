@@ -93,11 +93,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
   }
   auto elapsed = (times.arrived_ms - host.full_move_start) / 1000;
   const float learned = round(elapsed * 10) / 10;
-  if (opens) {
-    host.set_opening_duration(learned);
-  } else {
-    host.set_closing_duration(learned);
-  }
+  this->set_duration_(opens, learned);
 }
 
 // The door moves, OPENING or CLOSING
@@ -652,14 +648,9 @@ template<typename Host> void DoorControl<Host>::set_door_position(float position
   }
 }
 
-template<typename Host> void DoorControl<Host>::set_opening_duration(float duration) {
-  ESP_LOGD(TAG, "Set opening duration: %.1fs", duration);
-  this->host_()->opening_duration = duration;
-}
-
-template<typename Host> void DoorControl<Host>::set_closing_duration(float duration) {
-  ESP_LOGD(TAG, "Set closing duration: %.1fs", duration);
-  this->host_()->closing_duration = duration;
+template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float duration) {
+  ESP_LOGD(TAG, "Set %s duration: %.1fs", LOG_STR_ARG(opens ? LOG_STR("opening") : LOG_STR("closing")), duration);
+  (opens ? this->host_()->opening_duration : this->host_()->closing_duration) = duration;
 }
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
