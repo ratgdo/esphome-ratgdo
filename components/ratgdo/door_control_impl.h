@@ -377,20 +377,16 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   }
   return true;
 }
-#endif
 
-template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, [[maybe_unused]] bool closes) {
-#ifdef RATGDO_USE_CLOSING_DELAY
-  const bool may_close = closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED);
-  if (*this->host_()->closing_delay > 0 && may_close) {
+template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
+  if (*this->host_()->closing_delay != 0 &&
+      (closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
     this->host_()->door_action_delayed = DoorActionDelayed::YES;
     this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
       if (closes && this->drops_delayed_close_()) {
-        ESP_LOGD(TAG, "Door closed or closing by itself");
-        if (*this->host_()->door_state == DoorState::CLOSED) {
-          this->cancel_delayed_action_();  // a move up that has just started keeps its STOP, as in door_close()
-        } else {
-          this->call_off_planned_();
+        this->cancel_delayed_action_();
+        if (*this->host_()->door_state != DoorState::CLOSED) {
+          this->drop_move_();  // at CLOSED a move up that has just started keeps its STOP, as in door_close()
         }
         return;
       }
@@ -399,9 +395,9 @@ template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction ac
     });
     return;
   }
-#endif
   this->host_()->protocol_.door_action(action);
 }
+#endif
 
 template<typename Host> void DoorControl<Host>::door_open() {
   if (this->command_blocked_(DoorAction::OPEN)) {

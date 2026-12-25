@@ -91,9 +91,9 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The one button would open the closed door, or stop the one that closes. A close output can only close it
   template<typename Door> static bool drops_delayed_close(Door &door) {
     // moving_(): neither a one-step wobble nor a press at OPEN whose switch has not released is a closing door
-    return end_shown(door) == DoorState::CLOSED ||
-           (!door.protocol_.has_output_for(DoorAction::CLOSE) && door.moving_(*door.door_state) &&
-            door_motion(door) == DoorState::CLOSING);
+    const DoorState state = *door.door_state;
+    return state == DoorState::CLOSED || (door_motion(door) == DoorState::CLOSING && door.moving_(state) &&
+                                          !door.protocol_.has_output_for(DoorAction::CLOSE));
   }
   static constexpr bool QUERIES_STATUS = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
