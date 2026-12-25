@@ -103,7 +103,7 @@ void RATGDOComponent::received(const LightState light_state) {
   if (*this->light_state == light_state) {
     return;  // Security+ 1.0 reports it on every wall panel poll
   }
-  log_state(LOG_STR("Light"), LightState_to_string(light_state));
+  LOG_STATE("Light", LightState_to_string(light_state));
   this->light_state = light_state;
 }
 
@@ -111,22 +111,22 @@ void RATGDOComponent::received(const LockState lock_state) {
   if (*this->lock_state == lock_state) {
     return;
   }
-  log_state(LOG_STR("Lock"), LockState_to_string(lock_state));
+  LOG_STATE("Lock", LockState_to_string(lock_state));
   this->lock_state = lock_state;
 }
 
 void RATGDOComponent::received(const MotorState motor_state) {
-  log_state(LOG_STR("Motor"), MotorState_to_string(motor_state));
+  LOG_STATE("Motor", MotorState_to_string(motor_state));
   this->motor_state = motor_state;
 }
 
 void RATGDOComponent::received(const ButtonState button_state) {
-  log_state(LOG_STR("Button"), ButtonState_to_string(button_state));
+  LOG_STATE("Button", ButtonState_to_string(button_state));
   this->button_state = button_state;
 }
 
 void RATGDOComponent::received(const MotionState motion_state) {
-  log_state(LOG_STR("Motion"), MotionState_to_string(motion_state));
+  LOG_STATE("Motion", MotionState_to_string(motion_state));
   this->motion_state = motion_state;
   // Always DETECTED: no opener reports that the motion is over
   this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
