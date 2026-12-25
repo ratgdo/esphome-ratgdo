@@ -18,11 +18,6 @@ uint64_t micros_64();  // clock.cpp
 
 namespace esphome::ratgdo {
 
-enum RatgdoUARTConfig {
-  RATGDO_UART_8N1,
-  RATGDO_UART_8E1,
-};
-
 class RatgdoUART {
  public:
   struct Byte {
@@ -30,10 +25,7 @@ class RatgdoUART {
     uint8_t data;
   };
 
-  void begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin, bool invert) {
-    const uint32_t bits = config == RATGDO_UART_8E1 ? 11 : 10;  // 8E1 has a parity bit
-    byte_us = bits * 1000000 / baud;
-  }
+  void begin(int rx_pin, int tx_pin) {}
   void write(const uint8_t *data, size_t len) { sent.insert(sent.end(), data, data + len); }
   void write(uint8_t data) { sent.push_back(data); }
   int available() { return std::distance(received.begin(), next_on_the_line()); }
@@ -50,7 +42,7 @@ class RatgdoUART {
 
   // Puts a byte on the line, behind those still on it
   static void receive(uint8_t data) {
-    line_free_us = std::max(line_free_us, micros_64()) + byte_us;
+    line_free_us = std::max(line_free_us, micros_64()) + BYTE_US;
     received.push_back({line_free_us, data});
   }
 
@@ -64,7 +56,11 @@ class RatgdoUART {
                         [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
   }
 
-  static inline uint32_t byte_us;
+#ifdef PROTOCOL_SECPLUSV1
+  static constexpr uint32_t BYTE_US = 11 * 1000000 / 1200;  // with a parity bit
+#else
+  static constexpr uint32_t BYTE_US = 10 * 1000000 / 9600;
+#endif
   static inline uint64_t line_free_us;
   static inline std::deque<Byte> received;
   static inline std::vector<uint8_t> sent;
