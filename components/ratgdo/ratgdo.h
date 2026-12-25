@@ -305,24 +305,17 @@ class RATGDOComponent : public Component,
 
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
-  void light_toggle();
   void set_light(bool on);
-  void light_on() { this->set_light(true); }
-  void light_off() { this->set_light(false); }
   LightState get_light_state() const;
 
   // lock
-  void lock_toggle();
   void set_lock(bool locked);
-  void lock() { this->set_lock(true); }
-  void unlock() { this->set_lock(false); }
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
   void query_status();
   void query_openings();
   void query_paired_devices();
-  void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
   void activate_learn();
   void inactivate_learn();
@@ -337,7 +330,6 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void query_paired_devices() {}
-  void query_paired_devices(PairedDevice kind) {}
   void clear_paired_devices(PairedDevice kind) {}
   void activate_learn() {}
   void inactivate_learn() {}
