@@ -61,7 +61,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   DoorAction cancel_queued_door_commands();
   void set_open_limit(bool state) { this->set_limit_(true, state); }
   void set_close_limit(bool state) { this->set_limit_(false, state); }
-  void send_door_state();
   // Each loop: reads the wall button on the control line and reports it once debounced; a press
   // changes the door state as a press of its single button (wall_button_pressed()) and sends nothing
   void read_wall_button(uint32_t now);
@@ -176,8 +175,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     this->pulse_sum_ = 0;
     this->pulse_checks_ = 0;
   }
-  // Records one limit input (also on a sync reread) and whether the door was at that limit just
-  // before, then reports the state
+  // Records one limit input (also on a sync reread) and reports what it says of the door: at that limit, or
+  // moving away from it
   void set_limit_(bool open, bool state);
   // A limit turned on (reached): the door is at rest there, and a Stop still waiting for the
   // press before it would start it again. A command behind it stays: it runs from the limit
@@ -217,18 +216,9 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
-  // The door state the limits last showed, reported to the parent
-  DoorState door_state_{DoorState::UNKNOWN};
-  // One limit switch input: reached, and whether the door was at that limit just before its
-  // latest update
-  struct Limit {
-    uint8_t reached : 1;
-    uint8_t last : 1;
-  };
-  struct {
-    Limit open;
-    Limit close;
-  } limits_{};
+  // The limit switches
+  bool open_reached_ : 1 {false};
+  bool close_reached_ : 1 {false};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

@@ -18,13 +18,21 @@ namespace esphome::ratgdo::dry_contact {
 
 template<typename Host> void DryContactDoor<Host>::set_limit_(bool open, bool state) {
   ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(open ? LOG_STR("open") : LOG_STR("close")), state);
-  Limit &limit = open ? this->limits_.open : this->limits_.close;
-  Limit &other = open ? this->limits_.close : this->limits_.open;
-  limit.last = limit.reached;
-  other.last = false;
-  limit.reached = state;
+  const bool was_reached = open ? this->open_reached_ : this->close_reached_;
+  if (open) {
+    this->open_reached_ = state;
+  } else {
+    this->close_reached_ = state;
+  }
   this->drop_waiting_stop_(state);
-  this->send_door_state();
+  if (this->open_reached_) {
+    this->parent_()->received(DoorState::OPEN);
+  } else if (this->close_reached_) {
+    this->parent_()->received(DoorState::CLOSED);
+  } else if (was_reached) {
+    this->parent_()->received(open ? DoorState::CLOSING : DoorState::OPENING);
+  }
+  // Else nothing new (a sync rereads both), and the door may have stopped since the last report
   limit_reported(*this->parent_());
 }
 
@@ -61,24 +69,6 @@ template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now
       wall_button_pressed(*parent);
     }
   }
-}
-
-template<typename Host> void DryContactDoor<Host>::send_door_state() {
-  if (this->limits_.open.reached) {
-    this->door_state_ = DoorState::OPEN;
-  } else if (this->limits_.close.reached) {
-    this->door_state_ = DoorState::CLOSED;
-  } else if (this->limits_.close.last) {
-    this->door_state_ = DoorState::OPENING;
-  } else if (this->limits_.open.last) {
-    this->door_state_ = DoorState::CLOSING;
-  } else if (this->door_state_ != DoorState::UNKNOWN) {
-    // Neither limit is reached and neither just changed (a sync rereads them): nothing new,
-    // and the door may have stopped since the move this cached
-    return;
-  }
-
-  this->parent_()->received(this->door_state_);
 }
 
 // While the door is closing, a check more than BEAM_BREAK_MARGIN below the learned pulse rate is a

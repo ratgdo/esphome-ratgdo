@@ -91,9 +91,9 @@ class DryContactSwitches {
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
   // way, DoorControl sends a STOP before the Close
   template<typename Door> static bool at_end(Door &door, DoorAction action) {
-    const auto &limits = door.protocol_.limits_;
     return !door.protocol_.leaving_ &&
-           (action == DoorAction::OPEN ? limits.open.reached : action == DoorAction::CLOSE && limits.close.reached);
+           (action == DoorAction::OPEN ? door.protocol_.open_reached_
+                                       : action == DoorAction::CLOSE && door.protocol_.close_reached_);
   }
   // The switch can release after the press that stopped the door went out. That report has just started a
   // position estimate, which is ended here
@@ -110,10 +110,7 @@ class DryContactSwitches {
     protocol_t<Door>::door_press_out(door, DoorAction::TOGGLE);
   }
   // The limit switches only report the ends of travel: it is reported here
-  template<typename Door> static void reversal_begins(Door &door) {
-    door.protocol_.door_state_ = DoorState::OPENING;
-    door.received(DoorState::OPENING);
-  }
+  template<typename Door> static void reversal_begins(Door &door) { door.received(DoorState::OPENING); }
   // Runs on timer (multi_press())
   template<typename Door> static void rerun_called_off(Door &door, uint32_t timer) { door.cancel_timeout(timer); }
   template<typename Door> static void waiting_press_called_off(Door &) {}
