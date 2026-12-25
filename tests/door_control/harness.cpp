@@ -300,10 +300,8 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
 
   FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
-  FakePin tx{"tx"};
   FakePin open_pin{"open"};
   FakePin close_pin{"close"};
-  FakePin *tx_pin_{&tx};
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
   bool discrete_controls_{false};
@@ -561,6 +559,8 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
   esphome::InternalGPIOPin *input_gdo_pin_{&control_line_};
+  FakePin tx{"tx"};
+  FakePin *output_gdo_pin_{&tx};
 #endif
   float door_pending_position_{0};
   uint16_t position_sync_remaining_{0};
@@ -570,7 +570,9 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   struct {
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;
+#ifdef PROTOCOL_SECPLUSV2
     uint8_t status_read_armed : 1;
+#endif
 #ifdef PROTOCOL_SECPLUSV1
     uint8_t obstruction_pin : 1;
     uint8_t obstruction_opener : 1;

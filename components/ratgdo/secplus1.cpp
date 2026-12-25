@@ -48,8 +48,6 @@ void Secplus1::dump_config() {
 #endif
 }
 
-void Secplus1::on_shutdown() { this->uart_.on_shutdown(); }
-
 void Secplus1::sync() {
   this->start_wall_panel_search();
 

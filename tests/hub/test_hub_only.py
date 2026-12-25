@@ -34,3 +34,10 @@ def test_a_wrong_subscription_is_reported(
     getattr(firmware, mistake)()
     firmware.fw_run(100)
     assert reported in capfd.readouterr().out
+
+
+def test_a_restart_before_the_setup_leaves_the_line_alone(
+    firmware: ctypes.CDLL,
+) -> None:
+    firmware.shut_down_before_setup()
+    assert not firmware.fw_line_released()

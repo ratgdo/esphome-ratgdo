@@ -42,7 +42,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
   void loop();
   void dump_config();
-  void on_shutdown();
 
   void sync();
 

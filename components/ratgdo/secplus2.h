@@ -61,7 +61,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
     }
   }
   void dump_config();
-  void on_shutdown();
 
   void sync();
 
@@ -96,7 +95,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void start_status_watchdog_();
 
   // Pointers (4-byte aligned)
-  InternalGPIOPin *rx_pin_;
   RATGDOComponent *ratgdo_;
 
   // 4-byte members
