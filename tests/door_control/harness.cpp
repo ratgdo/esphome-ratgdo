@@ -154,6 +154,18 @@ static const char *timer_name(uint32_t id) {
       return "door_leaving";
     case TIMEOUT_DRY_CONTACT_PRESS:
       return "dry_contact_press";
+    case TIMEOUT_CLEAR_MOTION:
+      return "clear_motion";
+    case TIMEOUT_LIGHT_BUTTON_RELEASE:
+      return "light_button_release";
+    case TIMEOUT_PRESENCE_DETECT_WINDOW:
+      return "presence_detect_window";
+    case TIMEOUT_CLEAR_PRESENCE:
+      return "clear_presence";
+    case TIMEOUT_SYNC:
+      return "sync";
+    case INTERVAL_STATUS_WATCHDOG:
+      return "status_watchdog";
     default:
       return "anonymous";
   }
@@ -608,7 +620,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   int timer_pending(const char *name) const {
     const std::string wanted(name);
     bool known = false;
-    for (uint32_t id = 0; id <= TIMEOUT_DRY_CONTACT_PRESS; id++) {
+    for (uint32_t id = 0; id < TIMER_ID_END; id++) {
       known = known || wanted == timer_name(id);
     }
     if (!known) {
