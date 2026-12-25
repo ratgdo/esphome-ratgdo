@@ -1771,6 +1771,41 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("port", "exit_code", "done"),
+    [
+        (None, 0, ["restart", 40]),
+        ("/dev/null", 0, ["capture restart"]),
+        ("/dev/null", 1, ["capture restart"]),
+    ],
+)
+def test_the_restart_case_records_its_boot(
+    tmp_path, monkeypatch, port, exit_code, done
+):
+    """lost_replies.py cannot judge a boot with no serial log."""
+    run = new_run(tmp_path)
+    run.args.capture, run.args.serial_port = "serial_capture.py", port
+    calls = []
+
+    async def capture_boot(name):
+        calls.append(f"capture {name}")
+        return exit_code, []
+
+    async def restart():
+        calls.append("restart")
+
+    async def sleep(seconds):
+        calls.append(seconds)
+
+    monkeypatch.setattr(run, "capture_boot", capture_boot)
+    monkeypatch.setattr(run.a, "restart", restart)
+    monkeypatch.setattr(drv.asyncio, "sleep", sleep)
+    asyncio.run(run.run_case("restart"))
+    run.f.close()
+    assert calls == done
+    assert run.verdicts == ([("restart", "INVALID")] if exit_code else [])
+
+
+@pytest.mark.parametrize(
     "case",
     [
         # the collapsed try sent nothing and the STOPPED left ratgdo as the boot did

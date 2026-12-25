@@ -190,8 +190,13 @@ the PR touches how commands become pulses. A press that starts less than 500 ms 
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
 
-With `"true"`, an Open 1.2 s after a Close at OPEN, with the open switch letting go 3 s after the Open, reads OPENING,
-OPEN, CLOSING, OPEN on `main` too: ratgdo reads the switch again 2 s after the Open, before it has let go.
+With `"true"`, an Open soon after a Close at OPEN can end in OPENING, OPEN, CLOSING, OPEN, on `main` too. ratgdo reads
+the switches again 2 s after OPENING, and an open switch whose release registers later than that gives the CLOSING.
+With the filter below, a switch let go 1.48 s after the Open gave none and one at 1.51 s did.
+
+Both limit switches on (one stuck or shorted) must read OPEN, never CLOSED, since at CLOSED a press goes out with the
+beam blocked too. Rows: short the close switch at OPEN; sync; restart with both on; and, with the open switch stuck, a
+Close and then the close switch on. After each, a Close with the beam blocked must send no press.
 
 On a limit switch build, right after a boot and until the open limit has been seen, ratgdo never
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
@@ -403,6 +408,10 @@ durations the board has learned.
 - **Stray bytes**: `Ignoring byte` is logged at Verbose, so the build needs `logger: level: VERBOSE` and the Log
   level select set to it. A byte that the panel's next one follows within 100 ms is not a lone byte: go on
   until enough were really dropped.
+- **Noise on the bench wires**: one ESP8266 rig read about 16 stray bytes a minute (about 40 per 1000, mostly FF) on the
+  PR and on `main`, so a row that wants no `Ignoring byte` fails by chance. For a change to the packet reader, replay
+  both boards' logged bytes, with their times, through both readers with `tests/door_control/door.py`, and add random
+  bytes and gaps: the two must give the same packets and the same `Ignoring` and `Discard` lines.
 - **Matched timing**: compare two builds only on tries where the second command reached both after the same
   delay. One that came 0.35 s late on one build and 3.2 s on the other read as a behaviour change.
 - **The command queue burst** (ratgdo/esphome-ratgdo#868) is a standing row for any change to the
@@ -655,7 +664,7 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
   `secplus2_encoder.py` does this for its own restarts.
 - **Count with** `scripts/lost_replies.py --pr OUT... --main OUT...`, not by hand. It takes only queries sent in the
   boot being judged, and names the time from the query and the ratgdo packet that met each lost reply. It needs every
-  boot over serial: `secplus2_encoder.py`'s OUT has that for the boot cases, but not for `restart`. In your own
+  boot over serial: `secplus2_encoder.py`'s OUT has that when it ran with `--serial-port` and `--capture`. In your own
   script log ratgdo's serial port the whole time, and mark every boot, the first one too.
 - **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
 
