@@ -148,8 +148,8 @@ class EncoderTracker {
     return this->moving_at(now) && this->move_gaps_ != 0 && this->steady();
   }
 
-  // A stop at each end was learned
-  bool ends_known() const { return this->min_cal_ && this->max_cal_; }
+  // A stop at each end was learned. & rather than &&: one test of both bits
+  bool ends_known() const { return this->min_cal_ & this->max_cal_; }
   // Both ends are known and apart, so the count gives a position
   bool calibrated() const { return this->ends_known() && this->max_ != this->min_; }
   // The count is past an end learned: a saved one no longer fits
