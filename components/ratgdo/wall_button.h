@@ -32,7 +32,7 @@ class WallButton {
       this->since_ms_ = now;
       return false;
     }
-    if (static_cast<uint16_t>(now - this->since_ms_) < WALL_BUTTON_DEBOUNCE_MS) {
+    if (short_age(now, this->since_ms_) < WALL_BUTTON_DEBOUNCE_MS) {
       return false;
     }
     this->pending_ = false;

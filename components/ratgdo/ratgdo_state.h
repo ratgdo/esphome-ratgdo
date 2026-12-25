@@ -112,6 +112,15 @@ enum class DoorPending : uint8_t {
   RETRY_CLOSE,
 };
 
+// Whether a command waits behind the STOP
+inline constexpr bool command_waits(DoorPending pending) {
+  return pending != DoorPending::NONE && pending != DoorPending::STOP;
+}
+
+// The age of a time kept in 16 bits. It wraps after 65 s: for times looked at sooner, or where a late look does
+// no harm
+inline constexpr uint16_t short_age(uint32_t now, uint16_t since) { return now - since; }
+
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t, (NO, 0), (YES, 1))
 
