@@ -253,6 +253,48 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
                    [this] { this->check_encoder_stopped(); });
 }
 
+template<typename Host>
+inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::learn_end_at_stop_(bool decreasing, DoorState boundary_state) {
+  auto &host = *this->host_();
+  // Calibrating: the first stop at this end learns it; a later one, before the other end
+  // was seen, learns it again
+  const bool first = !host.encoder_.end_known(decreasing);
+  host.encoder_.learn_end(decreasing);
+  this->encoder_received(boundary_state);
+  ESP_LOGD(TAG, "Encoder: %s %s boundary %s %d", LOG_STR_ARG(first ? LOG_STR("initial") : LOG_STR("re-set")),
+           LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")),
+           LOG_STR_ARG(first ? LOG_STR("set to") : LOG_STR("to")), host.encoder_.count());
+}
+
+template<typename Host>
+inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool decreasing, DoorState boundary_state,
+                                                                         bool stop_commanded) {
+  auto &host = *this->host_();
+  // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
+  // (a mid-travel position command) the door may have landed within 1 step of a
+  // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
+  // Otherwise check if we stopped within 1 pulse of a limit.
+  // The end the door is at, and whether it stopped past the one it was moving towards
+  DoorState at_end = DoorState::STOPPED;
+  const bool past_end = host.encoder_.past_end(decreasing);
+  if (!host.encoder_.take_position_stop()) {
+    at_end = host.encoder_.end_here();
+    if (at_end == DoorState::STOPPED && past_end) {
+      at_end = boundary_state;
+    }
+  }
+  // The end moves only when the door stopped there moving towards it; a wobble that last
+  // moved away from it is still at rest there, and the end is kept. So it is when ratgdo stopped
+  // the door a step short of it, but not past it: the end is at least that far
+  if (at_end == boundary_state && (!stop_commanded || past_end)) {
+    host.encoder_.learn_end(decreasing);
+    ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
+             LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), host.encoder_.count(),
+             host.encoder_.min_count(), host.encoder_.max_count());
+  }
+  this->encoder_received(at_end);
+}
+
 template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
   auto &host = *this->host_();
   ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", host.encoder_.count(), host.encoder_.min_count(),
@@ -289,42 +331,9 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
     const DoorState shown = *host.door_state;
     this->encoder_received(moved && (stop_commanded || !state_at_rest(shown)) ? DoorState::STOPPED : shown);
   } else if (calibrating) {
-    // Calibrating: the first stop at this end learns it; a later one, before the other end
-    // was seen, learns it again
-    const bool first = !host.encoder_.end_known(decreasing);
-    host.encoder_.learn_end(decreasing);
-    this->encoder_received(boundary_state);
-    if (first) {
-      ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-               LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), host.encoder_.count());
-    } else {
-      ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-               LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), host.encoder_.count());
-    }
+    this->learn_end_at_stop_(decreasing, boundary_state);
   } else {
-    // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
-    // (a mid-travel position command) the door may have landed within 1 step of a
-    // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
-    // Otherwise check if we stopped within 1 pulse of a limit.
-    // The end the door is at, and whether it stopped past the one it was moving towards
-    DoorState at_end = DoorState::STOPPED;
-    const bool past_end = host.encoder_.past_end(decreasing);
-    if (!host.encoder_.take_position_stop()) {
-      at_end = host.encoder_.end_here();
-      if (at_end == DoorState::STOPPED && past_end) {
-        at_end = boundary_state;
-      }
-    }
-    // The end moves only when the door stopped there moving towards it; a wobble that last
-    // moved away from it is still at rest there, and the end is kept. So it is when ratgdo stopped
-    // the door a step short of it, but not past it: the end is at least that far
-    if (at_end == boundary_state && (!stop_commanded || past_end)) {
-      host.encoder_.learn_end(decreasing);
-      ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
-               LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), host.encoder_.count(),
-               host.encoder_.min_count(), host.encoder_.max_count());
-    }
-    this->encoder_received(at_end);
+    this->check_ends_at_stop_(decreasing, boundary_state, stop_commanded);
   }
 
   // Wherever the door stopped: a restart begins from the count saved
