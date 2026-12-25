@@ -74,8 +74,6 @@ void RATGDONumber::control(float value) {
       this->parent_->set_target_distance_measurement(value);
       break;
 #endif
-    default:
-      break;
   }
   this->update_state(value);
 }

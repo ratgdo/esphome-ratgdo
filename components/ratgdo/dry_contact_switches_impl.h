@@ -90,11 +90,9 @@ template<typename Door> void DryContactSwitches::warn_press_reverses_move(Door &
   ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 
-// As many presses as state_after_press() needs: when one press does not
-// send the door the way asked, the press still goes out and the command runs again once the door
-// has answered it. A press that stops the door is answered once the door is at rest (a STOP with
-// the command pending, as a Close while opening already is); a press that reverses its last move,
-// once it moves
+// As many presses as state_after_press() needs: when one press reverses a stopped door's last move, the
+// press still goes out and the command runs again once the door moves. No press planned here stops the
+// door: door_close() sends a STOP to an opening one first, and door_open() lets it run
 template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAction command, DoorAction press) {
   const DoorState state = *door.door_state;
   if (state != DoorState::STOPPED && !door.moving_(state)) {
@@ -111,10 +109,6 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
       ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
     }
     return false;
-  }
-  if (after == DoorState::STOPPED) {
-    door.stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
-    return true;
   }
   if (protocol_t<Door>::press_ruled_out(door, press)) {
     return true;  // the command is dropped: this press alone would send the door the other way

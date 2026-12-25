@@ -71,6 +71,12 @@ def test_junk_after_a_packet_is_not_a_packet(sp1: Door) -> None:
     assert sp1.read() is None
 
 
+@pytest.mark.parametrize("byte", [0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x37])
+def test_a_command_byte_is_never_a_response(sp1: Door, byte: int) -> None:
+    """0x32 would read as an open door, and 0x31 is what a wall panel sends as it starts."""
+    assert sp1.uart(0x38, byte).read() == f"{byte:02X}.00"
+
+
 def test_query_in_place_of_a_response_starts_its_own_packet(sp1: Door) -> None:
     assert sp1.uart(0x38, 0x39, 0x04).read() == "39.04"
     assert sp1.logs("Discard incomplete packet: [38 ...]"), sp1.trace()
