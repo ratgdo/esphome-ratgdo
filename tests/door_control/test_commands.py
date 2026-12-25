@@ -6,9 +6,13 @@ known_bug are cases main gets wrong, written as the behaviour wanted.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
-from .door import Door
+from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
+
+HELD_CLOSE_SENT = "A held back Close is pressed on a door that closes or has closed"
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -153,6 +157,151 @@ def test_closing_delay_holds_the_close_back(dc_delay: Door) -> None:
     assert d.actions() == []
     d.wait(1)
     assert d.actions() == ["TOGGLE"]
+
+
+def close_held_back(d: Door) -> int:
+    """A Close of the open door with a 5 s closing delay, 20 steps from the closed end. Returns the
+    mark before it."""
+    d.calibrated(opened=20, at=20).closing_delay(5)
+    m = d.mark()
+    d.close().wait(1000)
+    return m
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_close_is_dropped_once_the_door_closed(dc_delay: Door) -> None:
+    """Closed from a remote during the delay: a press would open the door again."""
+    m = close_held_back(dc_delay)
+    dc_delay.steps(20, -1, 100).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+@BEAM_SENSOR_OR_NONE
+def test_held_back_close_is_dropped_while_the_door_closes(
+    dc_delay: Door, fit: Callable[[Door], Door]
+) -> None:
+    """A press would stop the door partway."""
+    m = close_held_back(fit(dc_delay))
+    dc_delay.steps(20, -1, 500).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_close_is_dropped_as_the_door_starts_to_close(dc_delay: Door) -> None:
+    """The delay ends between the second step and the third, before the door reads CLOSING."""
+    m = close_held_back(dc_delay)
+    dc_delay.wait(3650).steps(20, -1, 300).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+def test_held_back_close_goes_out_as_the_door_starts_to_open(dc_delay: Door) -> None:
+    """Two steps up as the delay ends, still shown STOPPED: the press stops the door."""
+    dc_delay.calibrated(at=50).closing_delay(5)
+    m = dc_delay.mark()
+    dc_delay.close().wait(4700).steps(2, +1, 200).wait(100)
+    assert dc_delay.actions(m) == ["TOGGLE"], dc_delay.trace(m)
+
+
+def test_held_back_close_goes_out_after_a_wobble_at_the_open_end(
+    dc_delay: Door,
+) -> None:
+    """One step down as the delay ends is no closing door."""
+    m = close_held_back(dc_delay)
+    dc_delay.wait(3900).steps(1, -1).wait(200)
+    assert dc_delay.actions(m) == ["TOGGLE"], dc_delay.trace(m)
+
+
+def test_held_back_close_goes_out_after_a_missed_press_and_a_wobble(
+    dc_delay: Door,
+) -> None:
+    """The opener missed the first Close, so the step that follows it is no closing door either."""
+    m = close_held_back(dc_delay)
+    dc_delay.wait(5000).close().wait(4900).steps(1, -1).wait(200)
+    assert dc_delay.actions(m) == ["TOGGLE", "TOGGLE"], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_dropped_close_does_not_turn_the_door_back_down(dc_delay: Door) -> None:
+    """The door that closed from a remote is opened again: not the wrong way for a Close that never
+    went out."""
+    m = close_held_back(dc_delay)
+    dc_delay.steps(12, -1, 500).wait(500).steps(12, +1, 500).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_move_down_is_dropped_while_the_door_closes(dc_delay: Door) -> None:
+    """With the STOP it planned: the door goes on to the closed end."""
+    dc_delay.durations(10, 10).calibrated(opened=20, at=20).closing_delay(5)
+    m = dc_delay.mark()
+    dc_delay.position(0.5).wait(3000).steps(20, -1, 500).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_close_after_a_stop_is_dropped_while_the_door_closes(
+    dc_delay: Door,
+) -> None:
+    """A Close while the door opens stops it, and the delay then holds back the CLOSE."""
+    dc_delay.calibrated(at=50).closing_delay(5)
+    m = dc_delay.mark()
+    dc_delay.open().steps(5, +1, 300).close().wait(4000).steps(20, -1, 300)
+    assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
+
+
+def test_held_back_close_goes_out_on_a_close_output_while_the_door_closes(
+    dc_delay: Door,
+) -> None:
+    """That output can only close the door."""
+    m = close_held_back(dc_delay.discrete_pins())
+    dc_delay.steps(20, -1, 500).wait(5000)
+    assert dc_delay.actions(m) == ["CLOSE"], dc_delay.trace(m)
+    assert dc_delay.state == "CLOSED", dc_delay.trace(m)
+
+
+def test_held_back_close_goes_out_to_a_door_opened_again(dc_delay: Door) -> None:
+    dc_delay.calibrated(opened=20, at=20).closing_delay(20)
+    m = dc_delay.mark()
+    dc_delay.close().steps(10, -1, 200).wait(4000)
+    dc_delay.steps(10, +1, 200).wait(10000)
+    assert dc_delay.states(m) == ["CLOSING", "STOPPED", "OPENING", "OPEN"]
+    dc_delay.wait(5000)
+    assert dc_delay.actions(m) == ["TOGGLE"], dc_delay.trace(m)
+
+
+def test_held_back_close_at_closed_leaves_the_stop_of_a_move_up_that_just_started(
+    dc_delay: Door,
+) -> None:
+    """The delay ends in the door's first steps up, while it still reads CLOSED."""
+    dc_delay.obstruction_sensor().durations(6, 6).calibrated(opened=40).closing_delay(1)
+    m = dc_delay.mark()
+    dc_delay.position(0.5).wait(100).close().wait(800).steps(18, +1, 150)
+    assert dc_delay.states(m) == ["OPENING"], dc_delay.trace(m)
+    assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_secplus1_move_down_is_dropped_while_the_door_closes(
+    sp1_delay: Door,
+) -> None:
+    """Its STOP, timed from the end of the delay, would stop the door at the wrong place."""
+    sp1_delay.opener("OPEN").durations(10, 10).closing_delay(8)
+    m = sp1_delay.mark()
+    sp1_delay.position(0.5).wait(1000).opener("CLOSING").wait(11000).opener("CLOSED")
+    sp1_delay.wait(5000)
+    assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
+
+
+@known_bug(HELD_CLOSE_SENT)
+def test_held_back_secplus2_move_down_is_dropped_while_the_door_closes(
+    sp2_delay: Door,
+) -> None:
+    sp2_delay.received("OPEN").durations(10, 10).closing_delay(8)
+    m = sp2_delay.mark()
+    sp2_delay.position(0.5).wait(1000).received("CLOSING").wait(11000)
+    sp2_delay.received("CLOSED").wait(5000)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
 def test_closing_delay_does_not_hold_back_open(dc_delay: Door) -> None:
