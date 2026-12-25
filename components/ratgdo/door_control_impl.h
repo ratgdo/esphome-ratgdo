@@ -94,8 +94,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
     this->host_()->full_move_start = seen_from_end ? times.began_ms : -1.0f;
     return;
   }
-  const bool arrived = opens ? to == DoorState::OPEN && from == DoorState::OPENING
-                             : to == DoorState::CLOSED && from == DoorState::CLOSING;
+  const bool arrived = state_at_end(to) && from == (opens ? DoorState::OPENING : DoorState::CLOSING);
   if (!arrived || this->host_()->full_move_start <= 0 || this->duration_(opens) != 0) {
     return;
   }
@@ -699,7 +698,6 @@ template<typename Host> void DoorControl<Host>::schedule_door_position_sync() {
 
 template<typename Host> void DoorControl<Host>::door_position_update() {
   if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN ||
-      this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN ||
       this->host_()->door_move_delta == 0) {  // at the end it moves to: nothing to count
     return;
   }

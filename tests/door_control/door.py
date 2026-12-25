@@ -273,6 +273,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_advance": ([h, ctypes.c_uint32], None),
         "dc_stall": ([h, ctypes.c_uint32], None),
         "dc_set_now": ([h, ctypes.c_uint32], None),
+        "dc_door_command_blocked": ([h], ctypes.c_int),
         "dc_timer_pending": ([h, ctypes.c_char_p], ctypes.c_int),
         "dc_enum_name": ([ctypes.c_char_p, ctypes.c_int], ctypes.c_char_p),
         "dc_door_pending": ([ctypes.c_char_p], ctypes.c_int),
@@ -759,7 +760,7 @@ class Door:
     ) -> Door:
         """A Security+ 2.0 STATUS packet: door state in the nibble, the rest in byte1 and byte2.
 
-        Byte1 bit 6 is 1 when the beam is clear (to_ObstructionState maps 0 to OBSTRUCTED).
+        Byte1 bit 6 is 1 when the beam is clear (0 is OBSTRUCTED).
         """
         byte1 = int(not obstructed) << 6 | int(on_battery) << 4
         byte2 = int(learn) << 5 | int(light) << 1 | int(lock)

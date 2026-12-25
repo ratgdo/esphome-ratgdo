@@ -87,8 +87,7 @@ void RATGDOComponent::dump_config() {
   LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
   this->protocol_.dump_config();
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
-  if (this->entity_dump_publisher_ != nullptr)
-    this->entity_dump_publisher_(TAG);
+  this->entity_dump_publisher_(TAG);  // never null: every entity that has a setup function logs its config too
 #endif
 }
 
@@ -139,11 +138,10 @@ void RATGDOComponent::received(const ButtonState button_state) {
 void RATGDOComponent::received(const MotionState motion_state) {
   ESP_LOGD(TAG, "Motion: %s", LOG_STR_ARG(MotionState_to_string(motion_state)));
   this->motion_state = motion_state;
-  if (motion_state == MotionState::DETECTED) {
-    this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
-    if (*this->light_state == LightState::OFF) {
-      this->query_status();
-    }
+  // Always DETECTED: no opener reports that the motion is over
+  this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
+  if (*this->light_state == LightState::OFF) {
+    this->query_status();
   }
 }
 
