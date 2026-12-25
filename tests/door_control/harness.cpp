@@ -1375,6 +1375,7 @@ int dc_dry_const(const char *name) {
   static const Named NAMED[] = {
       {"PULSE_AVERAGE_CHECKS", dry_contact::BeamBreaks::AVERAGE_CHECKS},
       {"OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT)},
+      {"ASLEEP_SETTLE_MS", static_cast<int>(ASLEEP_SETTLE_MS)},
       {"PRESS_MS", static_cast<int>(dry_contact::PRESS_MS)},
       {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
       {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},

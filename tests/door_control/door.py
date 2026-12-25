@@ -1206,6 +1206,7 @@ PULSE_AVERAGE_CHECKS = (
     40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
 )
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
+ASLEEP_SETTLE_MS = 700  # a sensor awake for longer than this has settled
 # Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
 # output then stays low before the next
 PRESS_MS = 500
@@ -1223,6 +1224,7 @@ WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
     "PULSE_AVERAGE_CHECKS": PULSE_AVERAGE_CHECKS,
     "OBSTRUCTION_PULSES_LOWER_LIMIT": OBSTRUCTION_PULSES_LOWER_LIMIT,
+    "ASLEEP_SETTLE_MS": ASLEEP_SETTLE_MS,
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,

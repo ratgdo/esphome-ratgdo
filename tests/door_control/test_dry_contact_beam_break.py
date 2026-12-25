@@ -9,6 +9,7 @@ from collections.abc import Callable, Iterable
 import pytest
 
 from .door import (
+    ASLEEP_SETTLE_MS,
     HOLD_MS,
     OBSTRUCTION_PULSES_LOWER_LIMIT,
     OBSTRUCTION_RATE as RATE,
@@ -72,16 +73,9 @@ ENDS = [
 ]
 
 
-def reported_while_closing(
-    dc: Door,
-    blocked: int = 10,
-    quiet: int = 0,
-    ends: tuple[bool, bool] | None = None,
-) -> int:
-    """With an encoder, the sensor's rate learned at rest, a Close runs four steps (and `quiet`
-    clear checks more), then a check at `blocked` pulses reads a beam break, which
-    obstruction_loop() shows as OBSTRUCTED. `ends`: the ends learned, None for both. Returns the
-    mark from before the Close."""
+def closing_after_learning(dc: Door, ends: tuple[bool, bool] | None = None) -> int:
+    """With an encoder, the sensor's rate learned at rest, a Close runs four steps. `ends`: the ends
+    learned, None for both. Returns the mark from before the Close."""
     if ends is None:
         dc.calibrated(at=50)
     else:
@@ -90,6 +84,18 @@ def reported_while_closing(
     learn(dc)
     m = dc.mark()
     dc.close().steps(4, -1, 300)
+    return m
+
+
+def reported_while_closing(
+    dc: Door,
+    blocked: int = 10,
+    quiet: int = 0,
+    ends: tuple[bool, bool] | None = None,
+) -> int:
+    """closing_after_learning(), `quiet` clear checks, then a check at `blocked` pulses reads a beam
+    break, which obstruction_loop() shows as OBSTRUCTED. Returns the mark from before the Close."""
+    m = closing_after_learning(dc, ends)
     assert checks(dc, [RATE] * quiet) == [False] * quiet
     assert checks(dc, [blocked]) == [True]
     dc.pin(True)
@@ -934,7 +940,7 @@ def test_a_sleep_does_not_count_toward_the_length_of_a_break(dry: Door) -> None:
     that is still too short for a reversal."""
     dry.open_limit(True)
     beam_reads(dry, [RATE] * BLOCK).obstruction_checks(500, 0, awake=False)
-    leave_open(dry).obstruction_checks(500, RATE, awake=False)
+    leave_open(dry).obstruction_checks(ASLEEP_SETTLE_MS, RATE, awake=False)
     m = dry.mark()
     beam_reads(dry, [0, RATE, RATE])
     assert dry.obstructions(m) == ["OBSTRUCTED", "CLEAR"], dry.trace(m)
@@ -967,15 +973,19 @@ def test_a_check_without_pulses_starts_the_slower_run_again(dry: Door) -> None:
 
 
 def test_a_check_on_the_threshold_keeps_a_reported_beam_break(dc: Door) -> None:
-    """13 is the threshold: it reads clear on its own, but not after a check of 10."""
-    reported_while_closing(dc)
-    assert checks(dc, [10, 13]) == [True, True]
+    """13 is the threshold: it reads clear on its own, but not after the 10 that was reported."""
+    m = closing_after_learning(dc)
+    dc.obstruction_checks(250, 10)
+    assert dc.obstructions(m) == ["OBSTRUCTED"], dc.trace(m)
+    assert checks(dc, [13]) == [True]
 
 
 def test_checks_before_a_report_do_not_count_toward_a_slower_sensor(dc: Door) -> None:
-    """One deep check reports the break, whose 30 s hold ends with the door still closing: the sensor
+    """Two deep checks report the break, whose 30 s hold ends with the door still closing: the sensor
     is learned as 10 from the checks after it alone, so 6.7 still reads as a beam break."""
-    reported_while_closing(dc, blocked=1)
+    m = closing_after_learning(dc)
+    dc.obstruction_checks(100, 4)
+    assert dc.obstructions(m) == ["OBSTRUCTED"], dc.trace(m)
     # Not checks(), whose waits would have the encoder report a stop
     assert all(dc.beam_break(10) for _ in range(HOLD_CHECKS))
     assert [dc.beam_break(10) for _ in range(19)] == [True] * 18 + [False]
