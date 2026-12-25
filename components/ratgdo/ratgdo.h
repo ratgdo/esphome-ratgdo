@@ -137,7 +137,6 @@ class RATGDOComponent : public Component,
 #endif
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-  int16_t target_distance_measurement{-1};
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
@@ -185,10 +184,10 @@ class RATGDOComponent : public Component,
   // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
   void set_dry_contact_open_sensor(binary_sensor::BinarySensor *sensor) {
-    this->protocol_.set_open_sensor(this, sensor);
+    ProtocolImpl::limit_sensor_set<DoorState::OPEN>(*this, sensor);
   }
   void set_dry_contact_close_sensor(binary_sensor::BinarySensor *sensor) {
-    this->protocol_.set_close_sensor(this, sensor);
+    ProtocolImpl::limit_sensor_set<DoorState::CLOSED>(*this, sensor);
   }
 #endif
   void set_discrete_open_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_open_pin(pin); }
@@ -218,7 +217,6 @@ class RATGDOComponent : public Component,
   void set_closing_delay(uint32_t delay) { this->closing_delay = delay; }
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-  void set_target_distance_measurement(int16_t distance);
   void set_distance_measurement(int16_t distance);
 #endif
 
