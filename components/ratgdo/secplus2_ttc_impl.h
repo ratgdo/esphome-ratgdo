@@ -14,15 +14,10 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_send_due_(const Command &cmd
   switch (cmd.type()) {
     case CommandType::TTC_SET_LIMIT:
     case CommandType::TTC_ACTION: {
-      if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd)) {
+      if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd) ||
+          this->ttc_limit_allowed_or_warn_()) {
         return true;
       }
-      const char *detail = "";
-      const LogString *why = this->ttc_limit_refusal_(&detail);
-      if (why == nullptr) {
-        return true;
-      }
-      warn_not_sent(LOG_STR("limit"), why, detail);
       this->end_ttc_request_();
       return false;
     }
@@ -56,21 +51,16 @@ template<typename Host> void Secplus2Ttc<Host>::set_ttc_hold(bool hold) {
 template<typename Host> void Secplus2Ttc<Host>::set_ttc_limit_option(size_t index) {
   if (index >= TTC_LIMIT_OPTION_COUNT) {
     ESP_LOGI(TAG, "TTC limit not sent: Other only shows a limit set elsewhere");
-  } else if (this->ttc_idle_or_warn_(LOG_STR("limit"))) {
-    const char *detail = "";
-    const LogString *why = this->ttc_limit_refusal_(&detail);
-    if (why != nullptr) {
-      warn_not_sent(LOG_STR("limit"), why, detail);
-    } else if (this->host_()->fits_(1)) {
-      // Off is the disable action proven on the wire; a time is sent as the wall control sets it
-      const uint16_t seconds = ttc_limit_option_seconds(index);
-      ESP_LOGD(TAG, "Set TTC limit: %us", seconds);
-      this->ttc_limit_seconds_ = seconds;
-      this->ttc_flags_.phase = TtcPhase::LIMIT_QUEUED;
-      this->host_()->queue_command_(seconds == 0 ? ttc_command(CommandType::TTC_ACTION, TTC_ACTION_DISABLE)
-                                                 : ttc_set_limit_command(seconds));
-      return;
-    }
+  } else if (this->ttc_idle_or_warn_(LOG_STR("limit")) && this->ttc_limit_allowed_or_warn_() &&
+             this->host_()->fits_(1)) {
+    // Off is the disable action proven on the wire; a time is sent as the wall control sets it
+    const uint16_t seconds = ttc_limit_option_seconds(index);
+    ESP_LOGD(TAG, "Set TTC limit: %us", seconds);
+    this->ttc_limit_seconds_ = seconds;
+    this->ttc_flags_.phase = TtcPhase::LIMIT_QUEUED;
+    this->host_()->queue_command_(seconds == 0 ? ttc_command(CommandType::TTC_ACTION, TTC_ACTION_DISABLE)
+                                               : ttc_set_limit_command(seconds));
+    return;
   }
   // Refused: the select goes back to the opener's limit
   this->parent_()->ttc_limit.notify();
@@ -89,31 +79,32 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_idle_or_warn_(const LogStrin
   return false;
 }
 
-template<typename Host> const LogString *Secplus2Ttc<Host>::ttc_limit_refusal_(const char **detail) {
+template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
   // A new limit takes effect on the next countdown: with the door closed and still there is none,
   // so a shorter limit cannot close an open door at once
   auto *ratgdo = this->parent_();
   const DoorState door = ratgdo->effective_door_state();
   const TtcState state = *ratgdo->ttc_state;
+  const LogString *why;
+  const char *detail = "";  // the door or TTC state named
   if (door != DoorState::CLOSED) {
-    *detail = LOG_STR_ARG(DoorState_to_string(door));
-    return LOG_STR("the door is ");
-  }
-  if (this->host_()->door_busy_()) {
-    return LOG_STR("a door command is waiting to go out");
-  }
-  if (*ratgdo->motor_state == MotorState::ON) {
+    why = LOG_STR("the door is ");
+    detail = LOG_STR_ARG(DoorState_to_string(door));
+  } else if (this->host_()->door_busy_()) {
+    why = LOG_STR("a door command is waiting to go out");
+  } else if (*ratgdo->motor_state == MotorState::ON) {
     // Only adds to the rest: not every opener sends MOTOR_ON
-    return LOG_STR("the motor is running");
+    why = LOG_STR("the motor is running");
+  } else if (state == TtcState::TTC_ENABLED_HOLDING) {
+    why = LOG_STR("release the hold first");  // a limit sent while holding releases the hold
+  } else if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
+    why = LOG_STR("TTC state is ");
+    detail = LOG_STR_ARG(ttc_state_log_str(state));
+  } else {
+    return true;
   }
-  if (state == TtcState::TTC_ENABLED_HOLDING) {
-    return LOG_STR("release the hold first");  // a limit sent while holding releases the hold
-  }
-  if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
-    *detail = LOG_STR_ARG(ttc_state_log_str(state));
-    return LOG_STR("TTC state is ");
-  }
-  return nullptr;
+  warn_not_sent(LOG_STR("limit"), why, detail);
+  return false;
 }
 
 template<typename Host> bool Secplus2Ttc<Host>::ttc_enabled_or_warn(TtcState state) {
