@@ -87,7 +87,13 @@ void RATGDOComponent::dump_config() {
 #endif
 }
 
-void RATGDOComponent::on_shutdown() { this->protocol_.on_shutdown(); }
+void RATGDOComponent::on_shutdown() {
+  // Another component can restart the board before this one's setup(), as factory_reset does.
+  // This is is_ready() inline: the call takes more flash
+  if ((this->get_component_state() & COMPONENT_STATE_MASK) != COMPONENT_STATE_CONSTRUCTION) {
+    this->protocol_.on_shutdown(this->input_gdo_pin_, this->output_gdo_pin_);
+  }
+}
 
 void RATGDOComponent::received(const LightState light_state) {
   if (*this->light_state == light_state) {
