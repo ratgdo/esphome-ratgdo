@@ -36,7 +36,8 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
 //   end_shown()                 the end the door is at; any other state for none
 // and take what it tells them:
-//   limit_read()                a limit switch was read, also again by a sync
+//   limit_sensor_set()          the config names the limit switch at END (OPEN or CLOSED); the hub calls it
+//   sync_door()                 a sync: the door's state is read again
 //   press_going_out()           a press goes out (door_press_out())
 //   wall_press()                the wall button was pressed
 //   reversal_begins()           the opener reverses the door
@@ -60,8 +61,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The action waiting for the press before it. An Open or Close waiting to run again
   // (multi_press()) goes too, and is not returned: its first press went out
   DoorAction cancel_queued_door_commands();
-  void set_open_limit(bool state) { this->set_limit_(DoorState::OPEN, state); }
-  void set_close_limit(bool state) { this->set_limit_(DoorState::CLOSED, state); }
   // Each loop: reads the wall button on the control line and reports it once debounced; a press
   // changes the door state as a press of its single button (wall_button_pressed()) and sends nothing
   void read_wall_button(uint32_t now);
@@ -156,8 +155,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
       }
     });
   }
-  // Logs what the limit switch at end (OPEN or CLOSED) read and passes it on (limit_read())
-  void set_limit_(DoorState end, bool reached);
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);
   // The line has been low PRESS_RELEASE_MS (and, closing with a press waiting, the obstruction

@@ -4,6 +4,7 @@ client ID and rolling code of what ratgdo sends."""
 from __future__ import annotations
 
 import ctypes
+from itertools import accumulate
 from pathlib import Path
 import struct
 from typing import NamedTuple
@@ -90,7 +91,13 @@ packages:
 PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
 SYNC_MS = 5000
-SYNC_TIMEOUT_MS = 30_000
+# The waits between the sync's tries while something stays unknown; it fails at the end of the last one
+SYNC_WAITS_MS = [wait for wait in (750, 1125, 1687, 2530, 3795) for _ in range(3)] + [
+    5692
+]
+SYNC_TRIES_MS = list(accumulate(SYNC_WAITS_MS, initial=0))
+SYNC_FAILS_MS = SYNC_TRIES_MS[-1]
+SYNC_LATE_MS = 50  # at most, each try being up to one loop late
 
 
 class Packet(NamedTuple):
@@ -137,6 +144,7 @@ class Opener(Line):
         super().__init__(firmware)
         self.answers = answers
         self.received: list[Packet] = []
+        self.received_ms: list[int] = []
         self.rolling_codes: list[int] = []
         self.client_ids: list[int] = []
         firmware.encode_wireline.restype = ctypes.c_int8
@@ -185,6 +193,7 @@ class Opener(Line):
             data.value >> 24,
         )
         self.received.append(packet)
+        self.received_ms.append(self.now)
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
         if packet in self.answers:
@@ -211,6 +220,17 @@ def silent(firmware: ctypes.CDLL) -> Opener:
     return Opener(firmware, {})
 
 
+@pytest.fixture
+def mute(opener: Opener) -> Opener:
+    """An opener that no longer tells its door state, the only value ratgdo misses. A sync then asks for
+    the status alone, so each packet goes out right at its try."""
+    opener.answers = {}
+    opener.send(STATUS, 6, BEAM_CLEAR)  # no such state: unknown
+    opener.received_ms.clear()
+    opener.received.clear()
+    return opener
+
+
 def test_the_sync_fills_every_value(opener: Opener) -> None:
     assert opener.firmware.door_state() == CLOSED
     assert opener.shown("Openings") == 0x0102
@@ -232,19 +252,53 @@ def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
 
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
     opener.received.clear()
-    opener.wait(SYNC_TIMEOUT_MS)
+    opener.wait(SYNC_FAILS_MS)
     assert not set(opener.received) & set(ANSWERS)
     assert opener.shown("Sync failed") is None
 
 
-def test_the_sync_fails_after_30_seconds_without_an_answer(silent: Opener) -> None:
-    silent.wait(SYNC_TIMEOUT_MS)
+def test_the_sync_fails_without_an_answer(silent: Opener) -> None:
+    silent.wait(30_000)
     assert silent.shown("Sync failed") is None
     assert set(silent.received) >= SYNC_QUERIES
-    # Every 0.75 s at first, then the wait grows by half after every third try
-    assert silent.received.count(Packet(GET_STATUS)) == 15
-    silent.wait(SYNC_TIMEOUT_MS // 2)
+    silent.wait(15_000)
     assert silent.shown("Sync failed") == 1
+
+
+def sync_tries(start: int) -> list[int]:
+    """When a sync begun at start asks."""
+    return [start + ms for ms in SYNC_TRIES_MS]
+
+
+def test_the_sync_waits_longer_after_every_third_try(mute: Opener) -> None:
+    start = mute.now
+    mute.command("Sync").wait(2 * SYNC_FAILS_MS)
+    assert set(mute.received) == {Packet(GET_STATUS)}
+    assert mute.received_ms == pytest.approx(sync_tries(start), abs=SYNC_LATE_MS)
+
+
+def test_a_busy_line_does_not_shift_the_sync(mute: Opener) -> None:
+    start = mute.now
+    mute.line_busy().command("Sync").wait(5000)
+    assert not mute.received
+    mute.line_busy(False).wait(2 * SYNC_FAILS_MS)
+    # Those before 5 s went out as one, once the line was free
+    late = [start + 5000, *(ms for ms in sync_tries(start) if ms > start + 5000)]
+    assert mute.received_ms == pytest.approx(late, abs=SYNC_LATE_MS)
+
+
+def test_the_sync_fails_at_its_last_try(mute: Opener) -> None:
+    mute.command("Sync").wait(SYNC_FAILS_MS - SYNC_LATE_MS)
+    assert mute.shown("Sync failed") is None
+    assert mute.wait(2 * SYNC_LATE_MS).shown("Sync failed") == 1
+
+
+def test_a_sync_during_another_starts_the_waits_over(mute: Opener) -> None:
+    mute.command("Sync").wait(20_000)
+    mute.received_ms.clear()
+    start = mute.now
+    mute.command("Sync").wait(SYNC_FAILS_MS - SYNC_LATE_MS)
+    assert mute.received_ms == pytest.approx(sync_tries(start)[:-1], abs=SYNC_LATE_MS)
 
 
 @pytest.mark.parametrize(
@@ -547,6 +601,16 @@ def test_an_unknown_battery_report_replaces_the_last_one(opener: Opener) -> None
     assert opener.text("Battery") == "Unknown"
 
 
+@pytest.mark.parametrize(
+    ("value", "label"), [(FULL, "Full"), (0x55, "Unknown")], ids=["full", "unknown"]
+)
+def test_a_battery_report_is_logged_with_its_label(
+    opener: Opener, capfd: pytest.CaptureFixture[str], value: int, label: str
+) -> None:
+    opener.send(BATTERY_STATUS, 0, value)
+    assert f"Battery state={label}" in capfd.readouterr().out
+
+
 def test_every_packet_has_the_next_rolling_code(opener: Opener) -> None:
     first = opener.rolling_codes[0]
     count = len(opener.rolling_codes)
@@ -645,7 +709,7 @@ def test_a_command_reaches_the_opener(
 
 
 def test_the_sync_button_asks_for_everything_unknown_again(silent: Opener) -> None:
-    silent.wait(2 * SYNC_TIMEOUT_MS)
+    silent.wait(2 * SYNC_FAILS_MS)
     assert silent.shown("Sync failed") == 1
     silent.received.clear()
     silent.command("Sync").wait(SYNC_MS)
