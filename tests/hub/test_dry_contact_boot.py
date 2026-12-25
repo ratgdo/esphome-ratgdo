@@ -1,4 +1,5 @@
-"""A dry contact board whose limit switches report their first state during setup, before the cover's."""
+"""What a dry contact board with limit switches shows and keeps over a restart. The switches report their
+first state during setup, before the cover's."""
 
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ ratgdo:
   dry_contact_close_sensor: close_limit
 cover:
   - {platform: ratgdo, name: Door}
+number:
+  - {platform: ratgdo, type: opening_duration, name: Opening duration}
+  - {platform: ratgdo, type: closing_duration, name: Closing duration}
 binary_sensor:
   - {platform: gpio, id: open_limit, pin: 4, trigger_on_initial_state: true}
   - {platform: gpio, id: close_limit, pin: 5, trigger_on_initial_state: true}
@@ -62,3 +66,24 @@ def test_a_board_without_an_obstruction_pin_never_shows_the_beam_blocked(
 ) -> None:
     with boot(library, tmp_path) as firmware:
         assert Board(firmware).wait(10_000).shown("Obstruction") == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "limit", "target"),
+    [
+        pytest.param("Opening duration", CLOSED_PIN, 1, id="opening"),
+        pytest.param("Closing duration", OPEN_PIN, 0, id="closing"),
+    ],
+)
+def test_a_duration_set_by_hand_tells_the_position_after_a_restart(
+    library: Path, tmp_path: Path, name: str, limit: int, target: int
+) -> None:
+    with boot(library, tmp_path, high=[limit]) as firmware:
+        board = Board(firmware).wait(2000).command(name, 20)
+        assert board.wait(SAVED_MS + 2000).shown(name) == 20
+    with boot(library, tmp_path, high=[limit]) as firmware:
+        board = Board(firmware).wait(2000)
+        assert board.shown(name) == 20
+        board.command("Door", target).wait(600)
+        firmware.fw_set_pin(limit, 0)
+        assert board.wait(9_400).shown("Door") == pytest.approx(0.5, abs=0.1)
