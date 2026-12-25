@@ -907,3 +907,67 @@ def test_a_reversal_from_a_beam_already_blocked_holds_a_partial_blockage(
     dc.obstruction_checks(250, RATE)
     assert dc.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dc.trace(m)
     assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+
+
+def test_a_few_pulses_before_the_rate_is_learned_are_no_reversal(dry: Door) -> None:
+    """With no rate to say how much of the check they took, only checks without a pulse count: one of
+    those is too short for the opener to have reversed the door."""
+    leave_open(dry.open_limit(True))
+    m = dry.mark()
+    dry.obstruction_checks(250, 2).obstruction_checks(50, 0, line_high=True)
+    assert dry.obstructions(m) == ["OBSTRUCTED"], dry.trace(m)
+    assert dry.state == "CLOSING", dry.trace(m)
+
+
+def test_a_break_counted_at_rest_is_no_reversal_of_the_next_close(dry: Door) -> None:
+    """The beam is blocked while the door is open, and stays so as the door is closed from the wall:
+    one break counts once, and it did before the close."""
+    dry.open_limit(True)
+    dry.obstruction_checks(BLOCK * 50, RATE).obstruction_checks(500, 0, line_high=True)
+    m = dry.mark()
+    leave_open(dry).obstruction_checks(500, 0, line_high=True)
+    assert dry.states(m) == ["CLOSING"], dry.trace(m)
+
+
+def test_a_sensor_slower_in_two_checks_of_three_is_learned(dry: Door) -> None:
+    """The clear checks between them only spread the 20 slow ones over 30 checks."""
+    closing(dry)
+    learn(dry)
+    assert checks(dry, [10, 10, RATE] * 9) == [True, True, False] * 9
+    assert checks(dry, [10, 10]) == [True, False]
+    assert not dry.beam_break(8)
+
+
+def test_a_beam_break_long_ago_does_not_count_toward_a_slower_sensor(dry: Door) -> None:
+    """Five deep checks, then 30 clear ones: the sensor that slows to 12 is learned as 12, and not
+    lower, so 8 still reads as a beam break."""
+    closing(dry)
+    learn(dry)
+    assert checks(dry, [4] * 5 + [RATE] * 30) == [True] * 5 + [False] * 30
+    assert checks(dry, [12] * 20) == [True] * 19 + [False]
+    assert dry.beam_break(8)
+
+
+def test_a_check_without_pulses_starts_the_slower_run_again(dry: Door) -> None:
+    closing(dry)
+    learn(dry)
+    assert checks(dry, [10] * 10 + [0]) == [True] * 10 + [False]
+    assert checks(dry, [10] * 20) == [True] * 19 + [False]
+
+
+def test_a_check_on_the_threshold_keeps_a_reported_beam_break(dc: Door) -> None:
+    """13 is the threshold: it reads clear on its own, but not after the 10 that was reported."""
+    reported_while_closing(dc)
+    assert checks(dc, [10, 13]) == [True, True]
+
+
+def test_checks_before_a_report_do_not_count_toward_a_slower_sensor(dc: Door) -> None:
+    """Two deep checks report the break, whose 30 s hold ends with the door still closing: the sensor
+    is learned as 10 from the checks after it alone, so 6.7 still reads as a beam break."""
+    dc.calibrated(at=50).obstruction_sensor()
+    learn(dc)
+    dc.close().steps(4, -1, 300)
+    dc.obstruction_checks(100, 4)
+    assert all(dc.beam_break(10) for _ in range(HOLD_CHECKS))
+    assert [dc.beam_break(10) for _ in range(19)] == [True] * 18 + [False]
+    assert dc.beam_break(8, elapsed_ms=60)
