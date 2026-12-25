@@ -21,9 +21,6 @@ template<typename F> void for_each_paired_kind(PairedDevice kind, F f) {
 }
 
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
-  if (action == DoorAction::UNKNOWN) {
-    return;
-  }
   this->queue_command_(door_press(action));
 }
 
@@ -268,14 +265,15 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   this->sync_reply_received();  // asked for or not, the opener is listening
   const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
   ratgdo->received(door_state);
-  ratgdo->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-  ratgdo->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-  const ObstructionState obstruction = to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN);
+  ratgdo->received((cmd.byte2 & STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF);
+  ratgdo->received((cmd.byte2 & STATUS_LOCKED) != 0 ? LockState::LOCKED : LockState::UNLOCKED);
+  const ObstructionState obstruction =
+      (cmd.byte1 & STATUS_BEAM_CLEAR) != 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
   if (!this->door_flags_.beam_reported ||
       (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) {  // see beam_received_()
     ratgdo->received(obstruction);
   }
-  const LearnState learn_state = to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN);
+  const LearnState learn_state = (cmd.byte2 & STATUS_LEARNING) != 0 ? LearnState::ACTIVE : LearnState::INACTIVE;
   const bool learn_now_inactive = learn_state == LearnState::INACTIVE && *ratgdo->learn_state != LearnState::INACTIVE;
   ratgdo->received(learn_state);
   if (learn_now_inactive) {
@@ -326,7 +324,7 @@ template<typename Host> void Secplus2Door<Host>::battery_received_(uint8_t value
   // After a power cut a charge is expected, so it shows at once
   if (state == BatteryState::NO_BATTERY || (state == BatteryState::CHARGING && !on_battery(*ratgdo->battery_state))) {
     if (state != last) {  // on a repeat the wait goes on: wall controls ask whenever someone walks by
-      ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
+      ESP_LOGD(TAG, "Battery: %s, shown if it lasts", LOG_STR_ARG(BatteryStateLabels::get_log_str(state)));
       ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
                           [ratgdo, state] { ratgdo->received(state); });
     }

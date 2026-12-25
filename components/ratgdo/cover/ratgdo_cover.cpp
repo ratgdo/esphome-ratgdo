@@ -46,12 +46,9 @@ void RATGDOCover::on_door_state(DoorState state) {
       this->position = position;
       save_to_flash = false;
       break;
-    case DoorState::STOPPED:
-    case DoorState::UNKNOWN:
-    default:
+    default:  // STOPPED or UNKNOWN
       this->current_operation = COVER_OPERATION_IDLE;
       this->position = position;
-
       break;
   }
 

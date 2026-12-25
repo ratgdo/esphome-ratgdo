@@ -7,6 +7,8 @@ import ctypes
 
 import pytest
 
+from .door import PinInput
+
 # The levels of pins A and B through one full cycle, A first: one step up
 UP = ((1, 0), (1, 1), (0, 1), (0, 0))
 DOWN = ((0, 1), (1, 1), (1, 0), (0, 0))
@@ -15,16 +17,11 @@ WAYS = pytest.mark.parametrize(
 )
 
 
-class Input:
+class Input(PinInput):
     """The two pins; each take() looks 100 ms after the last one."""
 
-    def __init__(self, lib: ctypes.CDLL) -> None:
-        self.lib = lib
-        self.p = lib.ei_new()
-        self.now = 1000
-
-    def close(self) -> None:
-        self.lib.ei_free(self.p)
+    prefix = "ei"
+    now = 1000
 
     def pins(self, *levels: tuple[int, int]) -> Input:
         """The levels in turn, with an interrupt at each."""
@@ -47,8 +44,7 @@ def bare(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Input]:
 
 @pytest.fixture
 def pins(bare: Input) -> Input:
-    bare.lib.ei_setup(bare.p)
-    return bare
+    return bare.setup()
 
 
 @WAYS
@@ -108,5 +104,5 @@ def test_steps_wait_for_the_next_look(pins: Input) -> None:
 def test_the_first_edge_counts_from_the_levels_at_boot(bare: Input) -> None:
     """The door stopped mid-cycle before the restart."""
     bare.pins((1, 1))
-    bare.lib.ei_setup(bare.p)
+    bare.setup()
     assert bare.pins((0, 1), (0, 0), (1, 0), (1, 1)).take() == 1

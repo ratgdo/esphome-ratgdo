@@ -11,13 +11,11 @@ import pytest
 from .door import (
     BEAM_SENSOR_OR_NONE,
     CLOSE_PLAN_SETTLE_MS,
-    HELD_CLOSE_SENT,
     OBSTRUCTION_READ_MS,
     PRESS_MS,
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    known_bug,
     opener_presses,
 )
 
@@ -48,6 +46,34 @@ def test_limit_switches_set_the_end_states(dry: Door) -> None:
     assert dry.states(m) == ["OPENING", "OPEN"]
     dry.open_limit(False)
     assert dry.state == "CLOSING"
+
+
+@pytest.mark.parametrize(
+    ("switches", "states"),
+    [
+        pytest.param({"closed": True}, ["CLOSED"], id="closed"),
+        pytest.param({"opened": True}, ["OPEN"], id="open"),
+        pytest.param({}, [], id="between_the_limits"),
+        # One is stuck
+        pytest.param({"opened": True, "closed": True}, ["OPEN"], id="both"),
+    ],
+)
+def test_the_sync_after_boot_reads_the_limit_switches(
+    dry: Door, switches: dict[str, bool], states: list[str]
+) -> None:
+    dry.sync(**switches)
+    assert dry.states() == states, dry.trace()
+
+
+def test_a_limit_switch_on_since_boot_releases(dry: Door) -> None:
+    dry.sync(closed=True).wait(1000).close_limit(False)
+    assert dry.state == "OPENING", dry.trace()
+
+
+def test_a_sync_with_an_encoder_reads_no_limit_switch(dc: Door) -> None:
+    """The door was closed when it was last seen: the count says so, whatever a switch would."""
+    dc.calibrated().sync(opened=True)
+    assert dc.state == "CLOSED", dc.trace()
 
 
 def test_leaving_an_end_sets_the_direction(dry: Door) -> None:
@@ -521,7 +547,6 @@ def to_half(d: Door) -> Door:
     return d.position(0.5)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_close_is_dropped_once_the_door_closed(dry_delay: Door) -> None:
     """A press would open the door again."""
     m = held_back(dry_delay)
@@ -529,7 +554,6 @@ def test_held_back_close_is_dropped_once_the_door_closed(dry_delay: Door) -> Non
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 @BEAM_SENSOR_OR_NONE
 def test_held_back_close_is_dropped_while_the_door_closes(
     dry_delay: Door, fit: Callable[[Door], Door]
@@ -540,14 +564,12 @@ def test_held_back_close_is_dropped_while_the_door_closes(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_stop_still_works_after_a_held_back_close_was_dropped(dry_delay: Door) -> None:
     m = held_back(dry_delay)
     dry_delay.wait(6000).stop().wait(1000)
     assert dry_delay.actions(m) == ["STOP"], dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_move_down_is_dropped_while_the_door_closes(dry_delay: Door) -> None:
     """With the STOP it planned: the door goes on to the closed limit."""
     m = held_back(dry_delay, to_half)
@@ -555,7 +577,6 @@ def test_held_back_move_down_is_dropped_while_the_door_closes(dry_delay: Door) -
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@known_bug("A held back move to a position the closed door drops stops the next Open")
 def test_held_back_move_down_the_closed_door_dropped_leaves_no_stop(
     dry_delay: Door,
 ) -> None:
@@ -576,7 +597,6 @@ def test_held_back_close_goes_out_on_a_close_output_while_the_door_closes(
     assert dry_delay.state == "CLOSING", dry_delay.trace(m)
 
 
-@known_bug(HELD_CLOSE_SENT)
 def test_held_back_move_down_is_dropped_on_a_close_output_while_the_door_closes(
     dry_delay: Door,
 ) -> None:
@@ -699,7 +719,7 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     dry.stop().wait(3000)
     assert dry.state == "STOPPED"
     m = dry.mark()
-    dry.open_limit(False).close_limit(False)  # what sync() does
+    dry.sync()
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
@@ -1436,14 +1456,6 @@ def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> N
     assert dry.state == "OPEN", dry.trace()
 
 
-def test_a_sync_with_both_limit_switches_on_reads_open(dry: Door) -> None:
-    """A sync reads the open switch first, then the close switch."""
-    dry.close_limit(True).open_limit(True)
-    m = dry.mark()
-    dry.open_limit(True).close_limit(True)
-    assert (dry.state, dry.states(m)) == ("OPEN", []), dry.trace()
-
-
 def test_a_stuck_close_switch_does_not_hide_the_door_closing(dry: Door) -> None:
     """The close switch stays on: the open switch releasing still shows the door closing."""
     dry.close_limit(True).wait(1000).open_limit(True).wait(1000).open_limit(False)
@@ -1804,3 +1816,15 @@ def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
     m = dry.mark()
     dry.open().wait(1000)
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
+
+
+def test_a_held_back_close_goes_out_while_a_moves_stop_is_waiting(
+    dry_delay: Door,
+) -> None:
+    """The door leaves CLOSED late for a move to 10 %, during the closing delay of a Close: the move's
+    STOP goes out, and the Close while that STOP still waits for the door to rest."""
+    dry_delay.obstruction_sensor().closing_delay(2).durations(12, 12)
+    dry_delay.close_limit(True).position(0.1).wait(2000).close()
+    m = dry_delay.mark()
+    dry_delay.close_limit(False).wait(8000)
+    assert dry_delay.actions(m) == ["STOP", "CLOSE"], dry_delay.trace(m)
