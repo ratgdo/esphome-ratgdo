@@ -14,9 +14,9 @@ def test_constant_matches_the_build(sp2: Door, name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(DRY_CONSTANTS))
 def test_dry_contact_constant_matches_the_build(dry: Door, name: str) -> None:
-    assert dry.lib.dc_dry_const(name.encode()) == DRY_CONSTANTS[name]
+    assert dry.lib.dc_const(name.encode()) == DRY_CONSTANTS[name]
 
 
 @pytest.mark.parametrize("name", sorted(ENCODER_CONSTANTS))
 def test_encoder_constant_matches_the_build(dc: Door, name: str) -> None:
-    assert dc.lib.et_const(name.encode()) == ENCODER_CONSTANTS[name]
+    assert dc.lib.dc_const(name.encode()) == ENCODER_CONSTANTS[name]
