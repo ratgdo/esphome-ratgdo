@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Container
 import logging
 from pathlib import Path
 
@@ -544,18 +544,6 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
-
-    For final validation of a child entity that needs the encoder code compiled in.
-    """
-    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
-    if CONF_ENCODER_SENSOR not in hub:
-        raise cv.Invalid(
-            f"The {entity} requires an encoder to be configured on the main ratgdo component."
-        )
-
-
 def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> None:
     """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses one of ``protocols``."""
     hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
@@ -563,25 +551,45 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
         raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
 
 
-def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
-    """For final validation of a child entity that only Security+ 2.0 supports."""
-    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
-
-
 def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
 
 
-def validate_has_distance(entity: str) -> None:
-    """Raise cv.Invalid unless a ratgdo distance sensor is configured.
+def type_requirements(
+    platform: str,
+    *,
+    secplus: Container[str] = (),
+    secplusv2: Container[str] = (),
+    encoder: Container[str] = (),
+    distance: Container[str] = (),
+) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator for a platform whose types do not all work with every hub.
 
-    For final validation of a child entity that works from the distance.
+    Each argument names the types that need it: Security+ 1.0 or 2.0, Security+ 2.0, an encoder
+    on the hub, or a ratgdo distance sensor. A type that is not named works everywhere.
     """
-    if not fv.platform_entries(
-        domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
-    ):
-        raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+
+    def validator(config: ConfigType) -> ConfigType:
+        type_ = config[CONF_TYPE]
+        entity = f"{type_} {platform.replace('_', ' ')}"
+        if type_ in secplus:
+            validate_hub_is_secplus(config, entity)
+        if type_ in secplusv2:
+            _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
+        if type_ in encoder:
+            hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+            if CONF_ENCODER_SENSOR not in hub:
+                raise cv.Invalid(
+                    f"The {entity} requires an encoder to be configured on the main ratgdo component."
+                )
+        if type_ in distance and not fv.platform_entries(
+            domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
+        ):
+            raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+        return config
+
+    return validator
 
 
 # Child entities without a class of their own publish their first state from the hub's setup()

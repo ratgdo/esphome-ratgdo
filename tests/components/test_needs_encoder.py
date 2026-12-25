@@ -7,10 +7,12 @@ import esphome.config_validation as cv
 from esphome.types import ConfigType
 import pytest
 
-from components.ratgdo.binary_sensor import final_validate as binary_sensor_validate
-from components.ratgdo.button import final_validate as button_validate
-from components.ratgdo.sensor import final_validate as sensor_validate
-from components.ratgdo.switch import final_validate as switch_validate
+from components.ratgdo.binary_sensor import (
+    FINAL_VALIDATE_SCHEMA as binary_sensor_validate,
+)
+from components.ratgdo.button import FINAL_VALIDATE_SCHEMA as button_validate
+from components.ratgdo.sensor import FINAL_VALIDATE_SCHEMA as sensor_validate
+from components.ratgdo.switch import FINAL_VALIDATE_SCHEMA as switch_validate
 
 Validate = Callable[[ConfigType], Any]
 SetHub = Callable[[ConfigType], None]

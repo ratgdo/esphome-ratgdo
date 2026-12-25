@@ -15,8 +15,8 @@ from .. import (
     add_entity_dump,
     configured_types,
     ratgdo_ns,
+    type_requirements,
     unique_type_validator,
-    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -68,12 +68,10 @@ CONFIG_SCHEMA = cv.typed_schema(
     lower=True,
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} text sensor")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("text_sensor"), final_validate)
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("text_sensor"),
+    type_requirements("text_sensor", secplusv2={*STATE_SENSORS, CONF_TTC_CLOSE_AT}),
+)
 
 
 async def to_code(config: ConfigType) -> None:
