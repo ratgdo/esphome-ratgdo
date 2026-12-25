@@ -12,10 +12,6 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 
-namespace esphome::binary_sensor {
-class BinarySensor;
-}
-
 namespace esphome::ratgdo {
 class RATGDOComponent;
 }
@@ -41,9 +37,15 @@ class DryContact final : public DryContactDoor<DryContact> {
   // The door's state after boot: from the encoder's saved count, or from the limit switches
   void sync();
 
-  // The limit switches; both are set before setup() runs
-  void set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor);
-  void set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor);
+  // The limit switches, set before setup() runs. A switch can report before it too, so ratgdo_ is set here
+  void set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
+    this->ratgdo_ = ratgdo;
+    open_sensor_set(*ratgdo, sensor);
+  }
+  void set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
+    this->ratgdo_ = ratgdo;
+    close_sensor_set(*ratgdo, sensor);
+  }
 
   // Both start released, as the single button's pin does (setup_pins()): at its idle level, an inverted pin too
   void set_discrete_open_pin(InternalGPIOPin *pin) {
@@ -74,9 +76,6 @@ class DryContact final : public DryContactDoor<DryContact> {
   InternalGPIOPin *discrete_open_pin_{nullptr};
   InternalGPIOPin *discrete_close_pin_{nullptr};
   RATGDOComponent *ratgdo_;
-  // Null with an encoder, which shows the door without them
-  binary_sensor::BinarySensor *open_sensor_{nullptr};
-  binary_sensor::BinarySensor *close_sensor_{nullptr};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

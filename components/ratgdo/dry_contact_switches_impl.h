@@ -7,8 +7,51 @@
 #ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
 
 #include "dry_contact_door.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 
 namespace esphome::ratgdo::dry_contact {
+
+// The limit switches log as dry_contact.cpp does
+ESPHOME_LOG_TAG(LIMIT_TAG, "ratgdo_dry_contact");
+
+// The callbacks capture one pointer each, which ESPHome stores without a heap allocation
+template<typename Door> void DryContactSwitches::open_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
+  door.protocol_.open_sensor_ = sensor;
+  sensor->add_on_state_callback([&door](bool reached) { limit_read(door, DoorState::OPEN, reached); });
+}
+
+template<typename Door> void DryContactSwitches::close_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
+  door.protocol_.close_sensor_ = sensor;
+  sensor->add_on_state_callback([&door](bool reached) { limit_read(door, DoorState::CLOSED, reached); });
+}
+
+template<typename Door> void DryContactSwitches::read_limits(Door &door) {
+  limit_read(door, DoorState::OPEN, door.protocol_.open_sensor_->state);
+  limit_read(door, DoorState::CLOSED, door.protocol_.close_sensor_->state);
+}
+
+template<typename Door> void DryContactSwitches::limit_read(Door &door, DoorState end, bool reached) {
+  ESP_LOGD(LIMIT_TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
+           reached);
+  DoorState &at_limit = door.protocol_.at_limit_;
+  // With both switches on, one is stuck: OPEN counts, as a press at CLOSED goes out with the beam blocked too.
+  // A switch that was off already, as a sync can read it, says nothing: the door may have stopped since
+  if (reached ? at_limit == DoorState::OPEN && end == DoorState::CLOSED : at_limit != end) {
+    return;
+  }
+  at_limit = reached ? end : DoorState::UNKNOWN;
+  if (reached && door.protocol_.waiting_ == DoorAction::STOP) {
+    // The door is at rest there, and a Stop still waiting for the press before it would start it again. A
+    // command behind it stays: it runs from the limit
+    door.protocol_.waiting_ = DoorAction::UNKNOWN;
+  }
+  door.received(reached ? end : way_from(end));
+  // The switch can release after the press that stopped the door went out. That report has just started a
+  // position estimate, which is ended here
+  if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
+    door.cancel_position_sync_callbacks();
+  }
+}
 
 // Where a pulse sends the door: OPEN or CLOSE with an output of its own goes that way; otherwise it
 // is a press of the single button. A door stopped mid-travel reverses its last move, an opening

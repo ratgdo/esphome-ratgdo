@@ -50,6 +50,34 @@ def test_limit_switches_set_the_end_states(dry: Door) -> None:
     assert dry.state == "CLOSING"
 
 
+@pytest.mark.parametrize(
+    ("switches", "state"),
+    [
+        pytest.param({"closed": True}, "CLOSED", id="closed"),
+        pytest.param({"opened": True}, "OPEN", id="open"),
+        pytest.param({}, "UNKNOWN", id="between_the_limits"),
+        # One is stuck
+        pytest.param({"opened": True, "closed": True}, "OPEN", id="both"),
+    ],
+)
+def test_the_sync_after_boot_reads_the_limit_switches(
+    dry: Door, switches: dict[str, bool], state: str
+) -> None:
+    dry.boot(**switches)
+    assert dry.state == state, dry.trace()
+
+
+def test_a_limit_switch_on_since_boot_releases(dry: Door) -> None:
+    dry.boot(closed=True).wait(1000).close_limit(False)
+    assert dry.state == "OPENING", dry.trace()
+
+
+def test_a_sync_with_an_encoder_reads_no_limit_switch(dc: Door) -> None:
+    """The door was closed when it was last seen: the count says so, whatever a switch would."""
+    dc.calibrated().boot(opened=True)
+    assert dc.state == "CLOSED", dc.trace()
+
+
 def test_leaving_an_end_sets_the_direction(dry: Door) -> None:
     dry.open_limit(True)
     m = dry.mark()

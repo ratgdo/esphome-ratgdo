@@ -61,6 +61,10 @@ namespace esphome::ratgdo {
 template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent &, DoorAction);
 template bool dry_contact::DryContactDoor<ProtocolImpl>::press_ruled_out(RATGDOComponent &, DoorAction, bool);
 template void dry_contact::DryContactDoor<ProtocolImpl>::wall_button_pressed(RATGDOComponent &);
+// and its set_open_sensor(), set_close_sensor() and sync() call these
+template void dry_contact::DryContactSource::open_sensor_set(RATGDOComponent &, binary_sensor::BinarySensor *);
+template void dry_contact::DryContactSource::close_sensor_set(RATGDOComponent &, binary_sensor::BinarySensor *);
+template void dry_contact::DryContactSource::read_limits(RATGDOComponent &);
 }  // namespace esphome::ratgdo
 #endif
 

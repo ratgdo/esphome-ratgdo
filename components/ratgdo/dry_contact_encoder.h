@@ -8,6 +8,10 @@
 
 #include <cstdint>
 
+namespace esphome::binary_sensor {
+class BinarySensor;
+}
+
 namespace esphome::ratgdo::dry_contact {
 
 // What DryContactDoor knows of the door on a board with an encoder: its count is the source of the door's
@@ -71,7 +75,9 @@ class DryContactEncoder {
   // The calibrated state says so
   template<typename Door> static DoorState end_shown(Door &door) { return *door.door_state; }
   // The config allows no limit switches with an encoder
-  template<typename Door> static void limit_read(Door &, DoorState, bool) {}
+  template<typename Door> static void open_sensor_set(Door &, binary_sensor::BinarySensor *) {}
+  template<typename Door> static void close_sensor_set(Door &, binary_sensor::BinarySensor *) {}
+  template<typename Door> static void read_limits(Door &) {}
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // The press may start the door a STOP was stopping, so the next Stop must go out. The count shows where the
   // door goes
