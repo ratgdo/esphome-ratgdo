@@ -84,6 +84,26 @@ binary_sensor:
 """
 
 
+# Options of ratgdo: can follow
+HUB_YAML = f"""
+ratgdo:
+  id: hub
+  output_gdo_pin: 1
+  input_gdo_pin: {LINE_PIN}
+  input_obst_pin: {OBST_PIN}
+"""
+
+# Its readings come from Board.distance(), for a test whose .cpp includes distance.h
+DISTANCE_YAML = """\
+sensor:
+  - platform: vl53l4cx
+    id: tof
+  - platform: ratgdo
+    type: distance
+    distance_sensor_id: tof
+    name: Distance
+"""
+
 PIN_A, PIN_B = 7, 8
 # Follows the options of ratgdo:
 ENCODER_YAML = f"""\
@@ -258,6 +278,11 @@ class Board:
     def pin(self, number: int) -> bool:
         """The level of an output."""
         return self.firmware.fw_pin(number)
+
+    def distance(self, meters: float) -> Self:
+        """A reading of the distance sensor in DISTANCE_YAML."""
+        self.firmware.vehicle_distance(ctypes.c_float(meters))
+        return self
 
     def steps(self, gaps: Sequence[int], *, up: bool) -> Self:
         """One step of the encoder after each of the gaps. Which pin leads tells the direction."""

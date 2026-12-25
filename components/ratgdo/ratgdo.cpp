@@ -208,10 +208,6 @@ void RATGDOComponent::received(const BatteryState battery_state) {
 }
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-void RATGDOComponent::set_target_distance_measurement(int16_t distance) {
-  this->target_distance_measurement = distance;
-}
-
 void RATGDOComponent::set_distance_measurement(int16_t distance) {
   this->last_distance_measurement = distance;
   this->vehicle_distance_(distance);

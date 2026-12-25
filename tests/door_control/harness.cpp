@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
@@ -309,9 +310,9 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
   bool discrete_controls_{false};
-  // The limit switches as last read, for FakeHost::sync()
-  bool open_switch{false};
-  bool close_switch{false};
+  using dry_contact::DryContactSource::sync_door;
+  binary_sensor::BinarySensor open_switch;
+  binary_sensor::BinarySensor close_switch;
 };
 #elif defined(PROTOCOL_SECPLUSV2)
 // Secplus2 with the members its door commands, command queue and sync use. transmit_packet_()
@@ -447,15 +448,16 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   using Protocol = FakeProtocol;  // protocol_t (door_encoder.h)
   int stop_on_state{-1};          // dc_stop_on_state()
 #ifdef PROTOCOL_DRYCONTACT
-  // DryContact::sync() without an encoder
-  void sync() {
-    this->protocol_.set_open_limit(this->protocol_.open_switch);
-    this->protocol_.set_close_limit(this->protocol_.close_switch);
-  }
+  // DryContact::sync()
+  void sync() { this->protocol_.sync_door(*this); }
 #endif
   FakeHost() {
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
+#ifdef PROTOCOL_DRYCONTACT
+    this->protocol_.limit_sensor_set<DoorState::OPEN>(*this, &this->protocol_.open_switch);
+    this->protocol_.limit_sensor_set<DoorState::CLOSED>(*this, &this->protocol_.close_switch);
+#endif
     this->door_state.subscribe([this](DoorState s) {
       this->door_state_calls++;
       // A new position calls this too, with the state unchanged
@@ -1332,14 +1334,14 @@ void dc_sp2_command(FakeHost *h, int type, int nibble, int byte1, int byte2) {
 #endif
 
 #ifdef PROTOCOL_DRYCONTACT
-// The limit switch inputs, as RATGDOComponent passes them on
-void dc_dry_open_limit(FakeHost *h, int state) {
-  h->protocol_.open_switch = state != 0;
-  h->protocol_.set_open_limit(state);
-}
-void dc_dry_close_limit(FakeHost *h, int state) {
-  h->protocol_.close_switch = state != 0;
-  h->protocol_.set_close_limit(state);
+// The limit switches
+void dc_dry_open_limit(FakeHost *h, int state) { h->protocol_.open_switch.publish_state(state != 0); }
+void dc_dry_close_limit(FakeHost *h, int state) { h->protocol_.close_switch.publish_state(state != 0); }
+// A sync that finds them so. The states call no callback, as a switch's first does not
+void dc_dry_sync(FakeHost *h, int open, int closed) {
+  h->protocol_.open_switch.state = open != 0;
+  h->protocol_.close_switch.state = closed != 0;
+  h->sync();
 }
 void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
