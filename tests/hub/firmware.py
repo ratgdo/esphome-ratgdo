@@ -205,6 +205,7 @@ def boot(
             firmware.fw_sent.restype = ctypes.c_size_t
             firmware.fw_pin.restype = ctypes.c_bool
             firmware.fw_setup.restype = ctypes.c_bool
+            firmware.fw_line_released.restype = ctypes.c_bool
             for pin in high:
                 firmware.fw_set_pin(pin, 1)
             if not firmware.fw_setup():

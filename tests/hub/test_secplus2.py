@@ -77,6 +77,7 @@ text_sensor:
 """
 )
 
+LINE_PIN = 2  # high while another device sends
 PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
 SYNC_MS = 5000
@@ -577,3 +578,57 @@ def test_the_packets_received_are_logged_at_the_verbose_level(
     assert "Handle command" not in capfd.readouterr().out
     opener.command("Log level", 1).send(MOTION)
     assert "Handle command: MOTION" in capfd.readouterr().out
+
+
+def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
+    assert not opener.firmware.fw_line_released()
+    opener.firmware.fw_shut_down()
+    assert opener.firmware.fw_line_released()
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_junk_on_the_line_is_skipped(
+    opener: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    opener.command("Log level", level).send_bytes(b"\xff").send(STATUS, OPEN)
+    assert opener.firmware.door_state() == OPEN
+    assert ("Ignoring byte (0): FF" in capfd.readouterr().out) == logged
+
+
+def test_a_command_waits_while_the_line_is_busy(opener: Opener) -> None:
+    opener.received.clear()
+    opener.firmware.fw_set_pin(LINE_PIN, 1)
+    opener.command("Lock").wait(1000)
+    assert not opener.received
+    opener.firmware.fw_set_pin(LINE_PIN, 0)
+    assert opener.wait(1000).received == [Packet(LOCK, 1)]
+
+
+def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
+    opener.received.clear()
+    opener.firmware.fw_set_pin(LINE_PIN, 1)
+    opener.command("Lock").wait(11_000)
+    opener.firmware.fw_set_pin(LINE_PIN, 0)
+    assert LOCK not in opener.wait(1000).commands
+
+
+def test_the_openings_button_asks_for_the_openings(opener: Opener) -> None:
+    opener.received.clear()
+    opener.command("Ask for the openings").wait(1000)
+    assert opener.received == [Packet(GET_OPENINGS)]
+
+
+def test_the_light_toggle_of_a_lambda_turns_the_light_on(opener: Opener) -> None:
+    opener.received.clear()
+    opener.firmware.light_toggle()
+    assert opener.wait(1000).received == [Packet(LIGHT, 1)]
+    assert opener.shown("Light") == 1
+
+
+def test_the_lock_toggle_of_a_lambda_locks(opener: Opener) -> None:
+    opener.received.clear()
+    opener.firmware.lock_toggle()
+    assert opener.wait(1000).received == [Packet(LOCK, 1)]
+    assert opener.shown("Lock") == 1

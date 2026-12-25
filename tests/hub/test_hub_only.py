@@ -29,3 +29,11 @@ def test_a_subscriber_without_room_is_reported(
     firmware.subscribe_to_unobserved()
     firmware.fw_run(100)
     assert "has no room for a subscriber" in capfd.readouterr().out
+
+
+def test_a_second_subscriber_is_reported(
+    firmware: ctypes.CDLL, capfd: pytest.CaptureFixture[str]
+) -> None:
+    firmware.subscribe_twice()
+    firmware.fw_run(100)
+    assert "already has a subscriber" in capfd.readouterr().out

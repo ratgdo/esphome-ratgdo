@@ -178,3 +178,26 @@ def test_three_beam_pulses_are_too_few_for_a_clear_beam(new_door: EncoderDoor) -
     # No more than three fall into one check
     new_door.beam(pulses=1, every_ms=30)
     assert new_door.shown("Obstruction") == 1
+
+
+def test_the_covers_stop_presses_the_button_of_a_moving_door(door: EncoderDoor) -> None:
+    door.part_way(20, up=True)
+    assert not door.pin(BUTTON_PIN)
+    door.firmware.cover_stop()
+    assert door.wait(100).pin(BUTTON_PIN)
+
+
+def test_the_covers_stop_presses_nothing_at_rest(door: EncoderDoor) -> None:
+    door.firmware.cover_stop()
+    assert not door.wait(100).pin(BUTTON_PIN)
+
+
+def test_the_covers_toggle_opens_a_closed_door(door: EncoderDoor) -> None:
+    door.firmware.cover_toggle()
+    assert door.wait(100).pin(BUTTON_PIN)
+    assert door.steps([STEP_MS] * 5, up=True).cover[1] == COVER_OPENING
+
+
+def test_a_restart_presses_nothing(door: EncoderDoor) -> None:
+    door.firmware.fw_shut_down()
+    assert not door.pin(BUTTON_PIN)
