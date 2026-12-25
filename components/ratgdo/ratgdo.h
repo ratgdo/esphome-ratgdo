@@ -148,7 +148,7 @@ class RATGDOComponent : public Component,
 #endif
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-  SingleObservable<int16_t> target_distance_measurement{-1};
+  int16_t target_distance_measurement{-1};
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
 #endif
 
@@ -327,8 +327,8 @@ class RATGDOComponent : public Component,
     this->clear_paired_devices(device);
   }
 #else
-  // Only Security+ 2.0 sends these, but code every protocol compiles calls them: the hub, DoorControl
-  // and the numbers. The query_status button is accepted on Security+ 1.0 too
+  // Only Security+ 2.0 sends these. The hub and DoorControl call the queries on every protocol, and
+  // Security+ 1.0 accepts the query_status button and the client_id and rolling_code_counter numbers
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
