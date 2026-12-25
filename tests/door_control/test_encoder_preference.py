@@ -37,11 +37,10 @@ class Board:
         self.restart()
 
     def restart(self) -> None:
-        """A reset: no preference is made and no encoder sensor set yet."""
+        """A reset: no preference is made yet."""
         self.door.close_handle()
         self.lib.pr_reboot()
         self.door = Door(self.lib)
-        self.lib.de_remove_sensor(self.door.h)
 
     def set_encoder_sensor(self) -> None:
         self.lib.de_set_encoder_sensor(self.door.h)

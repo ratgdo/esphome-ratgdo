@@ -159,15 +159,14 @@ template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder
   // Only a step away from it: a door still settling after an early CLOSED has not left
   const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
   const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
-  if (mark == ClosedMark::LEFT || !away_from_closed || !Encoder::off_the_bottom(door)) {
-    return;
-  }
-  door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
-  // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
-  if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
-    // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
-    ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
-    door.received(DoorState::STOPPED, false);
+  if (mark != ClosedMark::LEFT && away_from_closed && Encoder::off_the_bottom(door)) {
+    door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
+    // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
+    if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
+      // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
+      ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
+      door.received(DoorState::STOPPED, false);
+    }
   }
 }
 

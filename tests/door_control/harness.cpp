@@ -1440,7 +1440,6 @@ int dc_enc_max_cal(FakeHost *h) { return h->encoder_.end_known(false); }
 // Whether the next stop is taken for one ratgdo sent, or for the end of a move to a position
 int de_take_stop_sent(FakeHost *h) { return h->encoder_.take_stop_sent(); }
 int de_take_position_stop(FakeHost *h) { return h->encoder_.take_position_stop(); }
-void de_remove_sensor(FakeHost *h) { h->encoder_sensor_ = nullptr; }
 int dc_manually_operated(FakeHost *h) { return static_cast<int>(*h->manually_operated_state); }
 
 // An EncoderInput on its own with two pins, for test_encoder_input.py

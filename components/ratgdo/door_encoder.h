@@ -52,6 +52,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void setup_encoder_sensor(esphome::sensor::Sensor *s);
   void encoder_received(DoorState door_state);
   void reset_encoder_calibration();
+  // The encoder's new count, which differs from the last one
   void on_encoder_update(int16_t raw);
   void check_encoder_stopped();
   void recalculate_encoder_state();
