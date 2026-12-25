@@ -1007,24 +1007,26 @@ def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.775
 
 
-def test_a_close_after_an_ignored_move_up_shows_the_position_falling(sp2: Door) -> None:
-    sp2.obstruction_sensor().durations(10, 10)
-    sp2.received("CLOSED").received("OPENING").wait(5000).received("STOPPED").wait(500)
-    assert sp2.door_position == pytest.approx(0.5, abs=0.02), sp2.trace()
-    sp2.position(0.9).wait(20_000)  # the opener ignores it
-    sp2.received("CLOSING").wait(2000)  # from the wall
-    assert sp2.door_position == pytest.approx(0.3, abs=0.06), sp2.trace()
-
-
-def test_an_open_after_an_ignored_move_down_shows_the_position_rising(
-    sp2: Door,
+@pytest.mark.parametrize(
+    ("ignored", "moves", "shown"),
+    [(0.9, "CLOSING", 0.3), (0.1, "OPENING", 0.7)],
+    ids=["up_then_close", "down_then_open"],
+)
+def test_a_move_after_an_ignored_one_shows_its_own_direction(
+    sp2: Door, ignored: float, moves: str, shown: float
 ) -> None:
-    sp2.obstruction_sensor().durations(10, 10)
-    sp2.received("CLOSED").received("OPENING").wait(5000).received("STOPPED").wait(500)
-    assert sp2.door_position == pytest.approx(0.5, abs=0.02), sp2.trace()
-    sp2.position(0.1).wait(20_000)  # the opener ignores it
-    sp2.received("OPENING").wait(2000)  # from the wall
-    assert sp2.door_position == pytest.approx(0.7, abs=0.06), sp2.trace()
+    sp2.durations(10, 10).received("STOPPED")  # position not known: guesses 0.5
+    sp2.position(ignored).wait(20_000)  # the opener ignores it
+    sp2.received(moves).wait(2000)  # from the wall
+    assert sp2.door_position == pytest.approx(shown), sp2.trace()
+
+
+def test_the_estimate_stops_at_the_end_the_door_moves_to(sp2: Door) -> None:
+    """The report of the end can come late or not at all."""
+    sp2.durations(10, 10).received("STOPPED")
+    sp2.received("OPENING").wait(5600)
+    assert sp2.door_position == 1.0, sp2.trace()
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
 
 
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
