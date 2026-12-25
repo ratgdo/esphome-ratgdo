@@ -240,26 +240,21 @@ void RATGDOComponent::obstruction_loop() {
   // If more than 3 low pulses are counted within 50ms, the door is awake, not
   // obstructed and we don't have to check anything else
 
-  if (current_millis - last_millis > OBSTRUCTION_CHECK_PERIOD) {
-    // ESP_LOGD(TAG, "%ld: Obstruction count: %d, expected: %d, since asleep:
-    // %ld",
-    //     current_millis, this->isr_store_.obstruction_low_count,
-    //     OBSTRUCTION_PULSES_LOWER_LIMIT, current_millis - last_asleep
-    // );
-
-    const uint32_t pulses = this->isr_store_.obstruction_low_count;  // read the ISR's count once
-    const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
-
-    // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
-    // steady line: low asleep, high obstructed. No pin (input_obst_pin: none) reads as asleep
-    if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() {
-          return this->input_obst_pin_ != nullptr && this->input_obst_pin_->digital_read();
-        })) {
-      last_asleep = current_millis;
-    }
-    last_millis = current_millis;
-    this->isr_store_.obstruction_low_count = 0;
+  if (current_millis - last_millis <= OBSTRUCTION_CHECK_PERIOD) {
+    return;
   }
+  const uint32_t pulses = this->isr_store_.obstruction_low_count;  // read the ISR's count once
+  const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
+
+  // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
+  // steady line: low asleep, high obstructed. No pin (input_obst_pin: none) reads as asleep
+  if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() {
+        return this->input_obst_pin_ != nullptr && this->input_obst_pin_->digital_read();
+      })) {
+    last_asleep = current_millis;
+  }
+  last_millis = current_millis;
+  this->isr_store_.obstruction_low_count = 0;
 }
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }

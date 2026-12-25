@@ -730,18 +730,19 @@ template<typename Host> void DoorControl<Host>::set_closing_duration(float durat
 }
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
-  if (this->host_()->door_start_moving != 0) {
-    ESP_LOGD(TAG, "Cancelling position callbacks");
-    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    this->host_()->cancel_interval(INTERVAL_POSITION_SYNC);
-
-    this->host_()->door_start_moving = 0;
-    this->host_()->door_start_position = DOOR_POSITION_UNKNOWN;
-    this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
-    // The encoder's intended direction is not cleared here: this also runs when a move turns
-    // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
-    // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
+  if (this->host_()->door_start_moving == 0) {
+    return;
   }
+  ESP_LOGD(TAG, "Cancelling position callbacks");
+  this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  this->host_()->cancel_interval(INTERVAL_POSITION_SYNC);
+
+  this->host_()->door_start_moving = 0;
+  this->host_()->door_start_position = DOOR_POSITION_UNKNOWN;
+  this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
+  // The encoder's intended direction is not cleared here: this also runs when a move turns
+  // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
+  // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
 }
 
 }  // namespace esphome::ratgdo
