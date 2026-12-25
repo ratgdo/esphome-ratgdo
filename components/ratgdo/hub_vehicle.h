@@ -9,8 +9,8 @@
 
 namespace esphome::ratgdo {
 
-// The vehicle sensors, a base of RATGDOComponent: whether a car is in view of the distance sensor, and whether it
-// arrives or leaves. Empty without a vehicle sensor configured
+// The vehicle sensors, a base of RATGDOComponent: whether a car is within the target distance of the
+// distance sensor, and whether it arrives or leaves. Empty without a vehicle sensor configured
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 
 class RATGDOComponent;
@@ -27,6 +27,9 @@ class HubVehicle {
   void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
   void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
 
+  // From the number
+  void set_target_distance_measurement(int16_t distance) { this->target_distance_ = distance; }
+
   // From the door_state publisher
   void door_changed(DoorState state);
 
@@ -41,11 +44,11 @@ class HubVehicle {
   // Call once per change of vehicle_detected_state
   void presence_change_(bool detected);
 
-  // The last readings: whether each was within the target distance. The length decides how many out of range
-  // readings it takes until the car is gone
+  // The last readings: whether each was within the target distance
   std::bitset<256> in_range_;
-  int last_presence_percent_{-1};
-  int presence_off_counter_{0};
+  int16_t presence_off_counter_{0};
+  int16_t target_distance_{-1};
+  int8_t last_presence_percent_{-1};
   DoorState last_door_state_{DoorState::UNKNOWN};
   bool window_active_{false};
 };
@@ -53,6 +56,10 @@ class HubVehicle {
 #else
 
 class HubVehicle {
+ public:
+  // The target distance number may be configured without a vehicle sensor
+  void set_target_distance_measurement(int16_t) {}
+
  protected:
   void vehicle_distance_(int16_t) {}
 };

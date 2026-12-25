@@ -5,7 +5,6 @@
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/optional.h"
-#include "ratgdo_uart.h"
 
 #include "common.h"
 #include "observable.h"
@@ -13,6 +12,7 @@
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
 #include "secplus2_ttc.h"
+#include "secplus_uart.h"
 
 namespace esphome::ratgdo {
 class RATGDOComponent;
@@ -22,18 +22,21 @@ namespace esphome::ratgdo::secplus2 {
 
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000;  // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per minute
-// sync() asks again and again for what is still unknown and gives up after SYNC_TIMEOUT_MS. The wait
-// between two tries starts from SYNC_DELAY_START_MS and grows by half before every SYNC_TRIES_PER_DELAY
-// tries, the first ones included
-static constexpr uint32_t SYNC_TIMEOUT_MS = 30000;
-static constexpr uint32_t SYNC_DELAY_START_MS = 500;
-static constexpr uint8_t SYNC_TRIES_PER_DELAY = 3;
+// sync() asks for what is still unknown, then again up to SYNC_RETRIES times; it gives up at the last one,
+// after 35 s. The first SYNC_RETRIES_PER_DELAY waits are SYNC_DELAY_START_MS; after as many retries the wait
+// grows by half each time
+static constexpr uint8_t SYNC_RETRIES = 16;
+static constexpr uint32_t SYNC_DELAY_START_MS = 750;
+static constexpr uint8_t SYNC_RETRIES_PER_DELAY = 3;
 // The line has to be quiet this long before a packet goes out, looked at every LINE_CHECK_US
 static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;
 static constexpr uint32_t ROLLING_CODE_MASK = 0xfffffff;  // 28 bits
 
-class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Secplus2>, public Secplus2Ttc<Secplus2> {
+class Secplus2 final : public Secplus2Door<Secplus2>,
+                       public Secplus2Receive<Secplus2>,
+                       public Secplus2Ttc<Secplus2>,
+                       public SecplusUart {
   friend class Secplus2Door<Secplus2>;
   friend class Secplus2Receive<Secplus2>;
   friend class Secplus2Ttc<Secplus2>;
@@ -58,18 +61,12 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
     }
   }
   void dump_config();
-  void on_shutdown();
 
   void sync();
 
   void set_rolling_code_counter(uint32_t counter);
   SingleObservable<uint32_t> &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);
-
-  // methods not used by secplus2
-  void set_discrete_open_pin(InternalGPIOPin *pin) {}
-  void set_discrete_close_pin(InternalGPIOPin *pin) {}
-  void set_discrete_controls(bool discrete) {}
 
  protected:
   // Secplus2Door's hooks
@@ -98,19 +95,15 @@ class Secplus2 final : public Secplus2Door<Secplus2>, public Secplus2Receive<Sec
   void start_status_watchdog_();
 
   // Pointers (4-byte aligned)
-  InternalGPIOPin *rx_pin_;
   RATGDOComponent *ratgdo_;
 
   // 4-byte members
   uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits, but for LIGHT
   uint32_t last_status_ms_{0};
-  uint32_t sync_start_{0};
-  uint32_t sync_delay_{0};
 
   // Larger structures
   SingleObservable<uint32_t> rolling_code_counter_{0};
-  RatgdoUART uart_;
-  uint8_t sync_tries_{0};
+  uint8_t sync_retries_{0};
 };
 }  // namespace esphome::ratgdo::secplus2
 

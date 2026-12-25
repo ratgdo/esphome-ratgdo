@@ -32,9 +32,6 @@ static constexpr float MIN_POSITION_MOVE_MS = 1000;
 static constexpr uint8_t POSITION_STOP_WAITS = 20;
 static constexpr uint32_t POSITION_STOP_WAIT_MS = 100;
 
-// Status read delay after an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
-static constexpr float AT_END_STATUS_READ_S = 2;
-
 template<typename Host> void DoorControl<Host>::received(const DoorState reported, bool from_opener) {
   if (from_opener && this->report_past_end_(reported)) {
     return;
@@ -70,10 +67,6 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
     this->move_started_(prev_door_state, door_state, now);
   } else if (at_rest) {
     this->move_ended_(door_state);
-  }
-
-  if (door_state == DoorState::CLOSED) {
-    this->host_()->query_openings();
   }
 
   this->host_()->door_state = door_state;
@@ -112,8 +105,7 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
   const bool opens = to == DoorState::OPENING;
   // Straight from the other direction is a reversal: rebase from the position reached. Never the same
   // direction, as set_resolved_door_state() returned for an unchanged state
-  const bool reversed = state_moving(from);
-  if (reversed) {
+  if (state_moving(from)) {
     this->freeze_estimate_();
     this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
   }
@@ -122,19 +114,8 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
   if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
     this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
   }
-  const float duration = this->duration_(opens);
-  if (duration == 0) {
-    return;
-  }
-  if (!this->position_measured_()) {
+  if (this->duration_(opens) != 0 && !this->position_measured_()) {
     this->host_()->schedule_door_position_sync();
-  }
-  // A move started from the wall or a remote has no command to arm this (#699); a
-  // reversal keeps the query its move armed.
-  // #298: a close from CLOSED keeps the read its CLOSE armed
-  if (protocol_t<Host>::QUERIES_STATUS && !reversed &&
-      (opens || from != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
-    this->query_status_unless_at_(opens ? DoorState::OPEN : DoorState::CLOSED, duration);
   }
 }
 
@@ -151,9 +132,6 @@ template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
     this->set_door_position(to == DoorState::OPEN ? 1.0f : 0.0f);
   }
   this->host_()->cancel_position_sync_callbacks();
-  if (protocol_t<Host>::QUERIES_STATUS && to == DoorState::STOPPED) {
-    this->cancel_status_read_();
-  }
   protocol_t<Host>::direction_intended(*this->host_(), 0);  // intent satisfied, or expired when the door stopped
   this->host_()->motor_state = MotorState::OFF;
 }
@@ -312,15 +290,16 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
     case DoorPending::RETRY_CLOSE: {
       const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
       const DoorAction action = open ? DoorAction::OPEN : DoorAction::CLOSE;
-      if (door_state != (open ? DoorState::OPEN : DoorState::CLOSED)) {
-        ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
-        if (pending == DoorPending::OPEN) {
-          this->door_open();
-        } else if (pending == DoorPending::CLOSE) {
-          this->door_close();  // with its TOGGLE fallback and direction tracking
-        } else {
-          this->door_action(action);  // the retry is sent once, with no direction to correct
-        }
+      if (door_state == (open ? DoorState::OPEN : DoorState::CLOSED)) {
+        break;  // already there
+      }
+      ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
+      if (pending == DoorPending::OPEN) {
+        this->door_open();
+      } else if (pending == DoorPending::CLOSE) {
+        this->door_close();  // with its TOGGLE fallback and direction tracking
+      } else {
+        this->door_action(action);  // the retry is sent once, with no direction to correct
       }
       break;
     }
@@ -353,8 +332,8 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
-// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
-// the delay holds back; true when there was one
+// Calls off the close or toggle the closing delay holds back, for a new door command or as the delay ends
+// with the door closing or closed; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   if (*this->host_()->door_action_delayed != DoorActionDelayed::YES) {
     return false;
@@ -368,6 +347,29 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
     protocol_t<Host>::direction_intended(*this->host_(), 0);
   }
   return true;
+}
+
+template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
+  if (*this->host_()->closing_delay != 0 &&
+      (closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
+    this->host_()->door_action_delayed = DoorActionDelayed::YES;
+    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
+      // The protocol says whether to drop the Close of a door that closes or has closed. A move to a position is
+      // always dropped then: its STOP, timed from the press, would come at the wrong place
+      if (closes && (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
+                     (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
+        this->cancel_delayed_action_();
+        if (*this->host_()->door_state != DoorState::CLOSED) {
+          this->drop_move_();  // at CLOSED a move up that has just started keeps its STOP, as in door_close()
+        }
+        return;
+      }
+      this->host_()->door_action_delayed = DoorActionDelayed::NO;
+      this->host_()->protocol_.door_action(action);
+    });
+    return;
+  }
+  this->host_()->protocol_.door_action(action);
 }
 #endif
 
@@ -433,49 +435,29 @@ template<typename Host> void DoorControl<Host>::door_close() {
   }
 
   const DoorAction close_action = this->close_action_();
-  const bool use_toggle = close_action == DoorAction::TOGGLE;
-  if (!use_toggle || *this->host_()->door_state == DoorState::OPEN ||
-      *this->host_()->door_state == DoorState::STOPPED) {
-    if (use_toggle) {
-      ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
+  if (close_action == DoorAction::TOGGLE) {
+    const DoorState shown = *this->host_()->door_state;
+    if (shown != DoorState::OPEN && shown != DoorState::STOPPED) {
+      return;  // a TOGGLE could open the door
     }
-    if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
-      return;
-    }
-    // Not when the door is already closed and nothing will move: a move to a position that has just
-    // started from there keeps its STOP
-    if (*this->host_()->door_state != DoorState::CLOSED) {
-      this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
-      protocol_t<Host>::direction_intended(*this->host_(), -1);
-    }
-    this->send_close_();
+    ESP_LOGD(TAG, "No obstruction sensors detected. Close using TOGGLE.");
   }
+  if (protocol_t<Host>::multi_press(*this->host_(), DoorAction::CLOSE, close_action)) {
+    return;
+  }
+  // Not when the door is already closed and nothing will move: a move to a position that has just
+  // started from there keeps its STOP
+  if (*this->host_()->door_state != DoorState::CLOSED) {
+    this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
+    protocol_t<Host>::direction_intended(*this->host_(), -1);
+  }
+  this->send_close_();
 }
 
 // A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
 // is given the CLOSE
 template<typename Host> void DoorControl<Host>::send_close_() {
-  if constexpr (protocol_t<Host>::CLOSE_FALLBACK_AS_SENT) {
-    this->door_action(DoorAction::CLOSE);
-  } else {
-    this->door_action(this->close_action_());
-  }
-}
-
-template<typename Host> void DoorControl<Host>::cancel_status_read_() {
-  this->host_()->cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
-  this->host_()->flags_.status_read_armed = false;
-}
-
-// Query the status END_REPORT_WAIT_S after the door should have reached `end`, in case its report was lost
-template<typename Host> void DoorControl<Host>::query_status_unless_at_(DoorState end, float after_s) {
-  this->host_()->flags_.status_read_armed = true;
-  this->host_()->set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [this, end]() {
-    this->host_()->flags_.status_read_armed = false;
-    if (*this->host_()->door_state != end) {
-      this->host_()->query_status();
-    }
-  });
+  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : this->close_action_(), true);
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
@@ -545,17 +527,6 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
     const float delta = this->host_()->door_pending_position_ - this->host_()->door_position;
     this->host_()->door_move_delta = delta;
     this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
-    return;
-  }
-  const bool opens = action == DoorAction::OPEN;
-  if (!protocol_t<Host>::QUERIES_STATUS || (!opens && action != DoorAction::CLOSE)) {
-    return;
-  }
-  const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
-  // With no duration learned there is no deadline: a long first move is not cut short (#194)
-  const float after_s = *this->host_()->door_state == end ? AT_END_STATUS_READ_S : this->duration_(opens);
-  if (after_s > 0) {
-    this->query_status_unless_at_(end, after_s);
   }
 }
 
@@ -574,19 +545,7 @@ template<typename Host> void DoorControl<Host>::door_toggle() {
 }
 
 template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
-#ifdef RATGDO_USE_CLOSING_DELAY
-  if (*this->host_()->closing_delay > 0 &&
-      (action == DoorAction::CLOSE ||
-       (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
-    this->host_()->door_action_delayed = DoorActionDelayed::YES;
-    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
-      this->host_()->door_action_delayed = DoorActionDelayed::NO;
-      this->host_()->protocol_.door_action(action);
-    });
-    return;
-  }
-#endif
-  this->host_()->protocol_.door_action(action);
+  this->send_or_hold_back_(action, action == DoorAction::CLOSE);
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it

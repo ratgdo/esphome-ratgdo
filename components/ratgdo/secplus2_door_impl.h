@@ -10,6 +10,16 @@
 
 namespace esphome::ratgdo::secplus2 {
 
+// Calls f with the kind, or with each one from REMOTE to ACCESSORY for ALL
+template<typename F> void for_each_paired_kind(PairedDevice kind, F f) {
+  const bool all = kind == PairedDevice::ALL;
+  const auto last = static_cast<unsigned>(all ? PairedDevice::ACCESSORY : kind);
+  auto k = static_cast<unsigned>(all ? PairedDevice::REMOTE : kind);
+  do {
+    f(static_cast<PairedDevice>(k));
+  } while (k++ < last);
+}
+
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
   this->queue_command_(door_press(action));
 }
@@ -28,16 +38,16 @@ template<typename Host> void Secplus2Door<Host>::read_status_in_(uint32_t delay_
   });
 }
 
-template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
+template<typename Host> void Secplus2Door<Host>::query_paired_(PairedDevice kind) {
   ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
   this->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
 }
 
-template<typename Host> void Secplus2Door<Host>::query_paired_devices() {
-  for (uint8_t kind = static_cast<uint8_t>(PairedDevice::ALL); kind <= static_cast<uint8_t>(PairedDevice::ACCESSORY);
-       kind++) {
-    this->query_paired_devices(static_cast<PairedDevice>(kind));
+template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
+  if (kind == PairedDevice::ALL) {
+    this->query_paired_(kind);  // the total
   }
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->query_paired_(k); });
 }
 
 // Wipes paired devices from the opener's memory, then reads back the status and the counts
@@ -50,17 +60,9 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   }
   ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
   // The opener has no clear for all of them: one clear per kind
-  const bool all = kind == PairedDevice::ALL;
-  for (uint8_t k = static_cast<uint8_t>(all ? PairedDevice::REMOTE : kind);
-       k <= static_cast<uint8_t>(all ? PairedDevice::ACCESSORY : kind); k++) {
-    this->queue_command_(clear_paired_command(static_cast<PairedDevice>(k)));
-  }
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
   this->query_status();
-  if (all) {
-    this->query_paired_devices();
-  } else {
-    this->query_paired_devices(kind);
-  }
+  this->query_paired_devices(kind);
 }
 
 template<typename Host> void Secplus2Door<Host>::learn_(uint8_t second_nibble) {
@@ -103,11 +105,8 @@ template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
     synced = false;
   }
   // &= rather than &&: && would stop at the first unknown count and skip the later queries
-  synced &= this->sync_paired_(*ratgdo->paired_total, PairedDevice::ALL);
-  synced &= this->sync_paired_(*ratgdo->paired_remotes, PairedDevice::REMOTE);
-  synced &= this->sync_paired_(*ratgdo->paired_keypads, PairedDevice::KEYPAD);
-  synced &= this->sync_paired_(*ratgdo->paired_wall_controls, PairedDevice::WALL_CONTROL);
-  synced &= this->sync_paired_(*ratgdo->paired_accessories, PairedDevice::ACCESSORY);
+  for_each_paired_count(*ratgdo, [this, &synced](PairedDevice kind, const auto &count)
+                                     ESPHOME_ALWAYS_INLINE { synced &= this->sync_paired_(*count, kind); });
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     if (synced) {
       this->query_battery();
@@ -120,7 +119,7 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
   if (count != PAIRED_DEVICES_UNKNOWN) {
     return true;
   }
-  this->query_paired_devices(kind);
+  this->query_paired_(kind);
   return false;
 }
 
@@ -274,7 +273,10 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
       (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) {  // see beam_received_()
     ratgdo->received(obstruction);
   }
-  ratgdo->received((cmd.byte2 & STATUS_LEARNING) != 0 ? LearnState::ACTIVE : LearnState::INACTIVE);
+  const LearnState learn_state = (cmd.byte2 & STATUS_LEARNING) != 0 ? LearnState::ACTIVE : LearnState::INACTIVE;
+  if (ratgdo->received(learn_state) && learn_state == LearnState::INACTIVE) {
+    ratgdo->query_paired_devices();  // after learning, one may be new or gone; also at the first STATUS
+  }
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     this->check_battery_(cmd.byte1);
   }
@@ -320,7 +322,7 @@ template<typename Host> void Secplus2Door<Host>::battery_received_(uint8_t value
   // After a power cut a charge is expected, so it shows at once
   if (state == BatteryState::NO_BATTERY || (state == BatteryState::CHARGING && !on_battery(*ratgdo->battery_state))) {
     if (state != last) {  // on a repeat the wait goes on: wall controls ask whenever someone walks by
-      ESP_LOGD(TAG, "Battery %s, shown if it lasts", LOG_STR_ARG(BatteryState_to_string(state)));
+      ESP_LOGD(TAG, "Battery: %s, shown if it lasts", LOG_STR_ARG(BatteryStateLabels::get_log_str(state)));
       ratgdo->set_timeout(scheduler_ids::TIMEOUT_BATTERY_SETTLED, BATTERY_SETTLED_MS,
                           [ratgdo, state] { ratgdo->received(state); });
     }

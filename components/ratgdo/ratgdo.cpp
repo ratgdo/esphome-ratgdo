@@ -14,6 +14,7 @@
 #include "ratgdo.h"
 #include "common.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
@@ -36,12 +37,7 @@ using namespace scheduler_ids;
 void RATGDOComponent::setup() {
   this->protocol_.setup_pins(this->input_gdo_pin_, this->output_gdo_pin_);
 
-  // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
-  if (this->input_obst_pin_ != nullptr) {
-    this->input_obst_pin_->setup();
-    this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction, &this->isr_store_,
-                                            gpio::INTERRUPT_FALLING_EDGE);
-  }
+  this->obstruction_input_.setup();
 
   this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
@@ -84,30 +80,20 @@ void RATGDOComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "Setting up RATGDO...");
   LOG_PIN("  Output GDO Pin: ", this->output_gdo_pin_);
   LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
-  LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
+  LOG_PIN("  Input Obstruction Pin: ", this->obstruction_input_.pin());
   this->protocol_.dump_config();
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   this->entity_dump_publisher_(TAG);  // never null: every entity that has a setup function logs its config too
 #endif
 }
 
-void RATGDOComponent::on_shutdown() { this->protocol_.on_shutdown(); }
-
-#ifdef PROTOCOL_SECPLUSV2
-void RATGDOComponent::received(const LearnState learn_state) {
-  ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
-
-  if (*this->learn_state == learn_state) {
-    return;
+void RATGDOComponent::on_shutdown() {
+  // Another component can restart the board before this one's setup(), as factory_reset does.
+  // This is is_ready() inline: the call takes more flash
+  if ((this->get_component_state() & COMPONENT_STATE_MASK) != COMPONENT_STATE_CONSTRUCTION) {
+    this->protocol_.on_shutdown(this->input_gdo_pin_, this->output_gdo_pin_);
   }
-
-  if (learn_state == LearnState::INACTIVE) {
-    this->query_paired_devices();
-  }
-
-  this->learn_state = learn_state;
 }
-#endif
 
 void RATGDOComponent::received(const LightState light_state) {
   if (*this->light_state == light_state) {
@@ -145,77 +131,7 @@ void RATGDOComponent::received(const MotionState motion_state) {
   }
 }
 
-void RATGDOComponent::received(const LightAction light_action) {
-  ESP_LOGD(TAG, "Light cmd=%s state=%s", LOG_STR_ARG(LightAction_to_string(light_action)),
-           LOG_STR_ARG(LightState_to_string(*this->light_state)));
-  if (light_action == LightAction::OFF) {
-    this->light_state = LightState::OFF;
-  } else if (light_action == LightAction::ON) {
-    this->light_state = LightState::ON;
-  } else if (light_action == LightAction::TOGGLE) {
-    this->light_state = light_state_toggle(*this->light_state);
-    // Only the button of a wall control sends this; when it sees motion it sends a MOTION packet
-    if constexpr (RATGDO_LIGHT_BUTTON_STATE_OBSERVED) {
-      this->light_button_state = ButtonState::PRESSED;
-      this->set_timeout(TIMEOUT_LIGHT_BUTTON_RELEASE, LIGHT_BUTTON_RELEASE_MS,
-                        [this] { this->light_button_state = ButtonState::RELEASED; });
-    }
-  }
-}
-
-void RATGDOComponent::received(const Openings openings) {
-  if (openings.flag == 0 || *this->openings != 0) {
-    this->openings = openings.count;
-    ESP_LOGD(TAG, "Openings: %d", *this->openings);
-  } else {
-    ESP_LOGD(TAG, "Ignoring openings, not from our request");
-  }
-}
-
-void RATGDOComponent::received(const PairedDeviceCount pdc) {
-  ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
-
-  if (pdc.kind == PairedDevice::ALL) {
-    this->paired_total = pdc.count;
-  } else if (pdc.kind == PairedDevice::REMOTE) {
-    this->paired_remotes = pdc.count;
-  } else if (pdc.kind == PairedDevice::KEYPAD) {
-    this->paired_keypads = pdc.count;
-  } else if (pdc.kind == PairedDevice::WALL_CONTROL) {
-    this->paired_wall_controls = pdc.count;
-  } else if (pdc.kind == PairedDevice::ACCESSORY) {
-    this->paired_accessories = pdc.count;
-  }
-}
-
-// The TTC state sensor follows the opener's TTC_STATE broadcasts
-void RATGDOComponent::received(const TtcState state) {
-  ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(ttc_state_log_str(state)));
-  this->ttc_state = state;
-}
-
-void RATGDOComponent::received(const TtcLimit limit) {
-  ESP_LOGD(TAG, "TTC limit=%us", limit.seconds);
-  this->ttc_limit = limit.seconds;
-}
-
-void RATGDOComponent::received(const TtcCountdown countdown) {
-  if (countdown.seconds != TTC_SECONDS_UNKNOWN) {
-    ESP_LOGD(TAG, "TTC countdown=%us", countdown.seconds);
-  }
-  this->ttc_countdown = countdown.seconds;
-}
-
-void RATGDOComponent::received(const BatteryState battery_state) {
-  ESP_LOGD(TAG, "Battery state=%s", LOG_STR_ARG(BatteryState_to_string(battery_state)));
-  this->battery_state = battery_state;
-}
-
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-void RATGDOComponent::set_target_distance_measurement(int16_t distance) {
-  this->target_distance_measurement = distance;
-}
-
 void RATGDOComponent::set_distance_measurement(int16_t distance) {
   this->last_distance_measurement = distance;
   this->vehicle_distance_(distance);
@@ -228,33 +144,7 @@ void RATGDOComponent::obstruction_loop() {
   // Safe to use cached loop timestamp here because obstruction_loop()
   // runs before protocol_.loop() which contains the 1.3ms blocking
   // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
-  const uint32_t current_millis = App.get_loop_component_start_time();
-  static uint32_t last_millis = 0;
-  static uint32_t last_asleep = 0;
-
-  // the obstruction sensor has 3 states: clear (HIGH with LOW pulse every 7ms),
-  // obstructed (HIGH), asleep (LOW) the transitions between awake and asleep
-  // are tricky because the voltage drops slowly when falling asleep and is high
-  // without pulses when waking up
-
-  // If more than 3 low pulses are counted within 50ms, the door is awake, not
-  // obstructed and we don't have to check anything else
-
-  if (current_millis - last_millis <= OBSTRUCTION_CHECK_PERIOD) {
-    return;
-  }
-  const uint32_t pulses = this->isr_store_.obstruction_low_count;  // read the ISR's count once
-  const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
-
-  // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
-  // steady line: low asleep, high obstructed. No pin (input_obst_pin: none) reads as asleep
-  if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() {
-        return this->input_obst_pin_ != nullptr && this->input_obst_pin_->digital_read();
-      })) {
-    last_asleep = current_millis;
-  }
-  last_millis = current_millis;
-  this->isr_store_.obstruction_low_count = 0;
+  this->obstruction_input_.loop(App.get_loop_component_start_time(), *this);
 }
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
@@ -275,11 +165,29 @@ void RATGDOComponent::set_lock(bool locked) {
 #endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
+void RATGDOComponent::received(const LightAction light_action) {
+  ESP_LOGD(TAG, "Light cmd=%s state=%s", LOG_STR_ARG(LightAction_to_string(light_action)),
+           LOG_STR_ARG(LightState_to_string(*this->light_state)));
+  if (light_action == LightAction::OFF) {
+    this->light_state = LightState::OFF;
+  } else if (light_action == LightAction::ON) {
+    this->light_state = LightState::ON;
+  } else if (light_action == LightAction::TOGGLE) {
+    this->light_state = light_state_toggle(*this->light_state);
+    // Only the button of a wall control sends this; when it sees motion it sends a MOTION packet
+    if constexpr (RATGDO_LIGHT_BUTTON_STATE_OBSERVED) {
+      this->light_button_state = ButtonState::PRESSED;
+      this->set_timeout(TIMEOUT_LIGHT_BUTTON_RELEASE, LIGHT_BUTTON_RELEASE_MS,
+                        [this] { this->light_button_state = ButtonState::RELEASED; });
+    }
+  }
+}
+
 void RATGDOComponent::query_status() { this->protocol_.query_status(); }
 
 void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
 
-void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(); }
+void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
 
 void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
 
