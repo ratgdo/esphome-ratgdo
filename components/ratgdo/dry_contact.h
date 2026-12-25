@@ -37,16 +37,6 @@ class DryContact final : public DryContactDoor<DryContact> {
   // The door's state after boot: from the encoder's saved count, or from the limit switches
   void sync();
 
-  // The limit switches, set before setup() runs. A switch can report before it too, so ratgdo_ is set here
-  void set_open_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
-    this->ratgdo_ = ratgdo;
-    open_sensor_set(*ratgdo, sensor);
-  }
-  void set_close_sensor(RATGDOComponent *ratgdo, binary_sensor::BinarySensor *sensor) {
-    this->ratgdo_ = ratgdo;
-    close_sensor_set(*ratgdo, sensor);
-  }
-
   // Both start released, as the single button's pin does (setup_pins()): at its idle level, an inverted pin too
   void set_discrete_open_pin(InternalGPIOPin *pin) {
     this->discrete_open_pin_ = pin;

@@ -321,10 +321,7 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
   bool discrete_controls_{false};
-  // DryContact's set_open_sensor() and set_close_sensor() use the first two, its sync() the third
-  using dry_contact::DryContactSource::close_sensor_set;
-  using dry_contact::DryContactSource::open_sensor_set;
-  using dry_contact::DryContactSource::read_limits;
+  using dry_contact::DryContactSource::sync_door;
   binary_sensor::BinarySensor open_switch;
   binary_sensor::BinarySensor close_switch;
 };
@@ -463,18 +460,14 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   int stop_on_state{-1};          // dc_stop_on_state()
 #ifdef PROTOCOL_DRYCONTACT
   // DryContact::sync()
-  void sync() {
-    if (!this->encoder_sync()) {
-      this->protocol_.read_limits(*this);
-    }
-  }
+  void sync() { this->protocol_.sync_door(*this); }
 #endif
   FakeHost() {
     this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
 #ifdef PROTOCOL_DRYCONTACT
-    this->protocol_.open_sensor_set(*this, &this->protocol_.open_switch);
-    this->protocol_.close_sensor_set(*this, &this->protocol_.close_switch);
+    this->protocol_.limit_sensor_set<DoorState::OPEN>(*this, &this->protocol_.open_switch);
+    this->protocol_.limit_sensor_set<DoorState::CLOSED>(*this, &this->protocol_.close_switch);
 #endif
     this->door_state.subscribe([this](DoorState s) {
       this->door_state_calls++;
@@ -1319,8 +1312,8 @@ void dc_sp2_command(FakeHost *h, int type, int nibble, int byte1, int byte2) {
 // The limit switches
 void dc_dry_open_limit(FakeHost *h, int state) { h->protocol_.open_switch.publish_state(state != 0); }
 void dc_dry_close_limit(FakeHost *h, int state) { h->protocol_.close_switch.publish_state(state != 0); }
-// Their first states, which call no callback, and the sync after boot that reads them
-void dc_dry_boot(FakeHost *h, int open, int closed) {
+// A sync that finds them so. The states call no callback, as a switch's first does not
+void dc_dry_sync(FakeHost *h, int open, int closed) {
   h->protocol_.open_switch.state = open != 0;
   h->protocol_.close_switch.state = closed != 0;
   h->sync();

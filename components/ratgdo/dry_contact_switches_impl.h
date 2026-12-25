@@ -11,27 +11,20 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-// The limit switches log as dry_contact.cpp does
-ESPHOME_LOG_TAG(LIMIT_TAG, "ratgdo_dry_contact");
-
-// The callbacks capture one pointer each, which ESPHome stores without a heap allocation
-template<typename Door> void DryContactSwitches::open_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
-  door.protocol_.open_sensor_ = sensor;
-  sensor->add_on_state_callback([&door](bool reached) { limit_read(door, DoorState::OPEN, reached); });
+// The callback captures one pointer, which ESPHome stores without a heap allocation
+template<DoorState END, typename Door>
+void DryContactSwitches::limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
+  (END == DoorState::OPEN ? door.protocol_.open_sensor_ : door.protocol_.close_sensor_) = sensor;
+  sensor->add_on_state_callback([&door](bool reached) { limit_reported(door, END, reached); });
 }
 
-template<typename Door> void DryContactSwitches::close_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
-  door.protocol_.close_sensor_ = sensor;
-  sensor->add_on_state_callback([&door](bool reached) { limit_read(door, DoorState::CLOSED, reached); });
+template<typename Door> void DryContactSwitches::sync_door(Door &door) {
+  limit_reported(door, DoorState::OPEN, door.protocol_.open_sensor_->state);
+  limit_reported(door, DoorState::CLOSED, door.protocol_.close_sensor_->state);
 }
 
-template<typename Door> void DryContactSwitches::read_limits(Door &door) {
-  limit_read(door, DoorState::OPEN, door.protocol_.open_sensor_->state);
-  limit_read(door, DoorState::CLOSED, door.protocol_.close_sensor_->state);
-}
-
-template<typename Door> void DryContactSwitches::limit_read(Door &door, DoorState end, bool reached) {
-  ESP_LOGD(LIMIT_TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
+template<typename Door> void DryContactSwitches::limit_reported(Door &door, DoorState end, bool reached) {
+  ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
            reached);
   DoorState &at_limit = door.protocol_.at_limit_;
   // With both switches on, one is stuck: OPEN counts, as a press at CLOSED goes out with the beam blocked too.

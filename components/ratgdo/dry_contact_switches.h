@@ -68,6 +68,8 @@ class DryContactSwitches {
       door.protocol_.stopped_from_ = from;
     }
   }
+  // The limit switch at END, set before setup() runs
+  template<DoorState END, typename Door> static void limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
 
  protected:
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
@@ -94,10 +96,8 @@ class DryContactSwitches {
   template<typename Door> static DoorState end_shown(Door &door) {
     return door.protocol_.leaving_ ? DoorState::UNKNOWN : door.protocol_.at_limit_;
   }
-  template<typename Door> static void open_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
-  template<typename Door> static void close_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
   // A switch's first state calls no callback, so the sync after boot reads both
-  template<typename Door> static void read_limits(Door &door);
+  template<typename Door> static void sync_door(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // Recorded as ratgdo's own Toggle would be. A control line that loses its voltage later on (the opener
   // without power, a loose wire) reads as a press too: a stopped door then shows moving until a limit switch
@@ -133,11 +133,11 @@ class DryContactSwitches {
   // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
   // no longer counts as leaving, and one shown OPENING has its limit switches read again
   template<typename Door> static void wait_for_limit(Door &door);
-  // The switch at end (OPEN or CLOSED) was read, also again by a sync
-  template<typename Door> static void limit_read(Door &door, DoorState end, bool reached);
+  // The switch at END reported, or a sync read it
+  template<typename Door> static void limit_reported(Door &door, DoorState end, bool reached);
 
  protected:
-  // The limit switches: the config requires both, and sets them before setup() runs
+  // The limit switches; the config requires both
   binary_sensor::BinarySensor *open_sensor_{nullptr};
   binary_sensor::BinarySensor *close_sensor_{nullptr};
   // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing

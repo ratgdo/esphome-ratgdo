@@ -51,30 +51,30 @@ def test_limit_switches_set_the_end_states(dry: Door) -> None:
 
 
 @pytest.mark.parametrize(
-    ("switches", "state"),
+    ("switches", "states"),
     [
-        pytest.param({"closed": True}, "CLOSED", id="closed"),
-        pytest.param({"opened": True}, "OPEN", id="open"),
-        pytest.param({}, "UNKNOWN", id="between_the_limits"),
+        pytest.param({"closed": True}, ["CLOSED"], id="closed"),
+        pytest.param({"opened": True}, ["OPEN"], id="open"),
+        pytest.param({}, [], id="between_the_limits"),
         # One is stuck
-        pytest.param({"opened": True, "closed": True}, "OPEN", id="both"),
+        pytest.param({"opened": True, "closed": True}, ["OPEN"], id="both"),
     ],
 )
 def test_the_sync_after_boot_reads_the_limit_switches(
-    dry: Door, switches: dict[str, bool], state: str
+    dry: Door, switches: dict[str, bool], states: list[str]
 ) -> None:
-    dry.boot(**switches)
-    assert dry.state == state, dry.trace()
+    dry.sync(**switches)
+    assert dry.states() == states, dry.trace()
 
 
 def test_a_limit_switch_on_since_boot_releases(dry: Door) -> None:
-    dry.boot(closed=True).wait(1000).close_limit(False)
+    dry.sync(closed=True).wait(1000).close_limit(False)
     assert dry.state == "OPENING", dry.trace()
 
 
 def test_a_sync_with_an_encoder_reads_no_limit_switch(dc: Door) -> None:
     """The door was closed when it was last seen: the count says so, whatever a switch would."""
-    dc.calibrated().boot(opened=True)
+    dc.calibrated().sync(opened=True)
     assert dc.state == "CLOSED", dc.trace()
 
 
@@ -727,7 +727,7 @@ def test_sync_after_a_stop_without_an_encoder_keeps_it_stopped(dry: Door) -> Non
     dry.stop().wait(3000)
     assert dry.state == "STOPPED"
     m = dry.mark()
-    dry.open_limit(False).close_limit(False)  # what sync() does
+    dry.sync()
     assert dry.state == "STOPPED", dry.trace(m)
     dry.stop().wait(3000)
     assert dry.actions(m) == [], dry.trace(m)
@@ -1462,14 +1462,6 @@ def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> N
     the beam blocked too, and could close the door."""
     dry.open_limit(True).wait(1000).close_limit(True)
     assert dry.state == "OPEN", dry.trace()
-
-
-def test_a_sync_with_both_limit_switches_on_reads_open(dry: Door) -> None:
-    """A sync reads the open switch first, then the close switch."""
-    dry.close_limit(True).open_limit(True)
-    m = dry.mark()
-    dry.open_limit(True).close_limit(True)
-    assert (dry.state, dry.states(m)) == ("OPEN", []), dry.trace()
 
 
 def test_a_stuck_close_switch_does_not_hide_the_door_closing(dry: Door) -> None:

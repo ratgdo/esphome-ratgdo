@@ -21,12 +21,7 @@ void DryContact::loop() { this->read_wall_button(App.get_loop_component_start_ti
 
 void DryContact::dump_config() { ESP_LOGCONFIG(TAG, "  Protocol: dry contact"); }
 
-void DryContact::sync() {
-  // With an encoder the count shows the door
-  if (!this->ratgdo_->encoder_sync()) {
-    read_limits(*this->ratgdo_);
-  }
-}
+void DryContact::sync() { sync_door(*this->ratgdo_); }
 
 }  // namespace esphome::ratgdo::dry_contact
 

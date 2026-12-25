@@ -36,9 +36,8 @@ static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time
 //   may_still_close()           it reads OPENING only because the opener is assumed to have reversed it
 //   end_shown()                 the end the door is at; any other state for none
 // and take what it tells them:
-//   open_sensor_set()           the config names the open limit switch
-//   close_sensor_set()          and the close limit switch
-//   read_limits()               a sync reads the limit switches
+//   limit_sensor_set()          the config names the limit switch at END (OPEN or CLOSED); the hub calls it
+//   sync_door()                 a sync: the door's state is read again
 //   press_going_out()           a press goes out (door_press_out())
 //   wall_press()                the wall button was pressed
 //   reversal_begins()           the opener reverses the door
