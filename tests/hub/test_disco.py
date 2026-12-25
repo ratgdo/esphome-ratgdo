@@ -196,6 +196,19 @@ def test_a_reading_at_the_target_is_in_range(garage: Garage) -> None:
     assert garage.detected
 
 
+def test_a_reading_beyond_the_target_is_out_of_range(garage: Garage) -> None:
+    garage.readings(2.001, READINGS_TO_DETECT)
+    assert not garage.detected
+
+
+def test_a_new_target_counts_from_the_next_reading(garage: Garage) -> None:
+    garage.readings(NO_CAR, READINGS_TO_DETECT).command("Target", 3000)
+    garage.readings(NO_CAR, READINGS_TO_DETECT - 1)
+    assert not garage.detected
+    garage.readings(NO_CAR, 1)
+    assert garage.detected
+
+
 def test_the_car_is_gone_after_long_enough_without_it(
     garage: Garage,
 ) -> None:

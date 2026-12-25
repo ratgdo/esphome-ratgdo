@@ -27,6 +27,9 @@ class HubVehicle {
   void set_vehicle_arriving_publisher(void (*fn)(VehicleArrivingState)) { this->vehicle_arriving_state.subscribe(fn); }
   void set_vehicle_leaving_publisher(void (*fn)(VehicleLeavingState)) { this->vehicle_leaving_state.subscribe(fn); }
 
+  // From the number: a car is in view at this distance or nearer
+  void set_target_distance_measurement(int16_t distance) { this->target_distance_ = distance; }
+
   // From the door_state publisher
   void door_changed(DoorState state);
 
@@ -48,11 +51,15 @@ class HubVehicle {
   int presence_off_counter_{0};
   DoorState last_door_state_{DoorState::UNKNOWN};
   bool window_active_{false};
+  int16_t target_distance_{-1};
 };
 
 #else
 
 class HubVehicle {
+ public:
+  void set_target_distance_measurement(int16_t) {}
+
  protected:
   void vehicle_distance_(int16_t) {}
 };
