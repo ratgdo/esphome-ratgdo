@@ -11,7 +11,7 @@ inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The run 
 with "END N verdicts, all PASS" (exit 0), "END FAIL" when a verdict is FAIL, or "END incomplete" when one is
 INVALID or the run was cut off (both exit 1). The learned closed end is kept
 in a JSON file next to OUT, so a later run starts from it. Boot cases read the boot over serial, with
-the ESPHome hardware test skill's serial_capture.py. `view` prints one case's timeline from OUT.
+the ESPHome hardware test skill's serial_capture.py; `restart` does too when it is given. `view` prints one case's timeline from OUT.
 
 Cases (recipes.md, "Security+ 2.0 with a fake opener and encoder", says what each checks):
   calib, calibrev       reset the calibration and learn both ends (count up / down while opening)
@@ -513,8 +513,11 @@ def boot_states(lines: list[str]) -> list[str]:
 
 
 def boot_capture_ok(returncode: int | None, lines: list[str]) -> bool:
-    """Did serial_capture.py exit cleanly and catch at least one of ratgdo's door states?"""
-    return returncode == 0 and bool(boot_states(lines))
+    """Did serial_capture.py exit cleanly and catch one boot, with at least one of ratgdo's door states?"""
+    boots = sum(
+        "Log initialized" in line for line in lines
+    )  # lost_replies.py needs the line
+    return returncode == 0 and boots == 1 and bool(boot_states(lines))
 
 
 def door_presses(events: list, since: int = 0) -> list[str]:
@@ -1887,7 +1890,7 @@ class Run:
                 name,
                 m,
                 None,
-                f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})",
+                f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})",
             )
             return
         own = None if saved else self.closed_end
@@ -2006,8 +2009,16 @@ class Run:
             await self.a.button("Query status")
             await asyncio.sleep(3)
         elif case == "restart":
-            await self.a.restart()
-            await asyncio.sleep(40)
+            if self.args.serial_port:
+                # lost_replies.py needs every boot over serial
+                returncode, lines = await self.capture_boot(case)
+                if not boot_capture_ok(returncode, lines):
+                    raise SetupError(
+                        f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})"
+                    )
+            else:
+                await self.a.restart()
+                await asyncio.sleep(40)
         elif case == "closed":
             m = self.mark("CASE closed")
             learned = self.closed_end is not None
@@ -2111,10 +2122,12 @@ def main() -> None:
         action="store_true",
         help="the DUT is a pre-#802 control: calib accepts its save without direction bits",
     )
-    p.add_argument("--serial-port", help="the DUT's serial port, for boot cases")
+    p.add_argument(
+        "--serial-port", help="the DUT's serial port, for boot cases and restart"
+    )
     p.add_argument(
         "--capture",
-        help="the ESPHome hardware test skill's scripts/serial_capture.py, for boot cases",
+        help="the ESPHome hardware test skill's scripts/serial_capture.py, for boot cases and restart",
     )
     v = sub.add_parser("view", help="print one case's timeline from OUT")
     v.add_argument("out")
@@ -2126,7 +2139,9 @@ def main() -> None:
         print(f"#### {os.path.basename(args.out)} {args.case}")
         print("\n".join(case_timeline(lines, args.case, args.last)))
         return
-    check_cases(args.cases, bool(args.serial_port and args.capture))
+    if bool(args.serial_port) != bool(args.capture):
+        p.error("--serial-port and --capture go together")
+    check_cases(args.cases, bool(args.serial_port))
     asyncio.run(run(args))
 
 
