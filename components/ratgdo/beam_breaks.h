@@ -45,12 +45,6 @@ class BeamBreaks {
   void hold() { this->hold_left_ms_ = HOLD_MS; }
   bool held() const { return this->hold_left_ms_ != 0; }
 
-  // The beam was missing for ms of a check; public for the tests
-  void blocked_for(uint32_t ms) {
-    if (this->blocked_ms_ != COUNTED) {
-      this->blocked_ms_ = std::min<uint32_t>(this->blocked_ms_ + ms, COUNTED - 1);
-    }
-  }
   // The pin read clear. Not part of check(): it also ends the time counted while the sensor slept
   void break_over() { this->blocked_ms_ = 0; }
   // Blocked, but not yet for REVERSAL_MS
@@ -73,6 +67,12 @@ class BeamBreaks {
   static constexpr uint8_t SLOWER_WINDOW = 30;
   static constexpr uint8_t COUNTED = 255;  // blocked_ms_: REVERSAL_MS was reached
 
+  // The beam was missing for ms of a check
+  void blocked_for_(uint32_t ms) {
+    if (this->blocked_ms_ != COUNTED) {
+      this->blocked_ms_ = std::min<uint32_t>(this->blocked_ms_ + ms, COUNTED - 1);
+    }
+  }
   // How much of a check the beam was missing, by the pulses counted
   uint32_t blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const;
   // Whether a check while the door closes, or while a beam break holds (held), is below the learned

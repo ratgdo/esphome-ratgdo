@@ -304,7 +304,6 @@ struct FakePin {
 // DryContact with the members its door handling uses
 struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   friend class dry_contact::DryContactDoor<FakeProtocol>;
-  using dry_contact::DryContactDoor<FakeProtocol>::beam_;
 #ifndef RATGDO_USE_ENCODER
   using dry_contact::DryContactDoor<FakeProtocol>::stop_reverses_while_closing_;
 #endif
@@ -1056,7 +1055,7 @@ void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(st
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
   if (obstructed) {
-    h->protocol_.beam_.blocked_for(esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS);
+    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, true);
   }
 #endif
   h->pin_obstruction(obstructed);

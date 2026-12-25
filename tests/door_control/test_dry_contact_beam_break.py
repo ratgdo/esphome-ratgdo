@@ -967,9 +967,9 @@ def test_a_check_without_pulses_starts_the_slower_run_again(dry: Door) -> None:
 
 
 def test_a_check_on_the_threshold_keeps_a_reported_beam_break(dc: Door) -> None:
-    """13 is the threshold: it reads clear on its own, but not after the 10 that was reported."""
+    """13 is the threshold: it reads clear on its own, but not after a check of 10."""
     reported_while_closing(dc)
-    assert checks(dc, [13]) == [True]
+    assert checks(dc, [10, 13]) == [True, True]
 
 
 def test_checks_before_a_report_do_not_count_toward_a_slower_sensor(dc: Door) -> None:

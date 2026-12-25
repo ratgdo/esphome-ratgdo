@@ -18,7 +18,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   }
   const bool held = this->held();
   this->hold_left_ms_ -= std::min<uint32_t>(this->hold_left_ms_, elapsed_ms);
-  this->blocked_for(this->blocked_ms_in_(pulses, elapsed_ms));
+  this->blocked_for_(this->blocked_ms_in_(pulses, elapsed_ms));
   if (!awake || pulses == 0) {
     // A sleeping or fully blocked sensor is left to the zero-pulse check
     this->clear_low_run_();
