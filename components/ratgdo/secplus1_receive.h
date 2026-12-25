@@ -27,7 +27,8 @@ template<typename Host> class Secplus1Receive {
   // These bytes come with no second byte; it is stored as 0
   static bool is_one_byte_packet(uint8_t byte) {
     return byte == static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) ||
-           byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE);
+           (byte >= static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS) &&
+            byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE));
   }
 #ifdef USE_ESP8266
   bool is_echo_(uint8_t ser_byte);

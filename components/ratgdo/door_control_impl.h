@@ -94,7 +94,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
     this->host_()->full_move_start = seen_from_end ? times.began_ms : -1.0f;
     return;
   }
-  const bool arrived = opens ? from == DoorState::OPENING : to == DoorState::CLOSED && from == DoorState::CLOSING;
+  const bool arrived = state_at_end(to) && from == (opens ? DoorState::OPENING : DoorState::CLOSING);
   if (!arrived || this->host_()->full_move_start <= 0 || this->duration_(opens) != 0) {
     return;
   }

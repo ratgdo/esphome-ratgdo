@@ -73,7 +73,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP) {
+      if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
         door.set_pending_(DoorPending::STOP);
       }
     }
@@ -90,11 +90,9 @@ template<typename Door> void DryContactSwitches::warn_press_reverses_move(Door &
   ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 
-// As many presses as state_after_press() needs: when one press does not
-// send the door the way asked, the press still goes out and the command runs again once the door
-// has answered it. A press that stops the door is answered once the door is at rest (a STOP with
-// the command pending, as a Close while opening already is); a press that reverses its last move,
-// once it moves
+// As many presses as state_after_press() needs: when one press reverses a stopped door's last move, the
+// press still goes out and the command runs again once the door moves. No press planned here stops the
+// door: door_close() sends a STOP to an opening one first, and door_open() lets it run
 template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAction command, DoorAction press) {
   const DoorState state = *door.door_state;
   if (state != DoorState::STOPPED && !door.moving_(state)) {
