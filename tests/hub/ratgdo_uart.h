@@ -3,6 +3,7 @@
 // the opener in and take out what ratgdo sends. A byte from the opener arrives once the time it takes at
 // the baud rate is over, and wakes the main loop, as the ESP32's driver does.
 
+#include "esphome/core/defines.h"
 #include "esphome/core/hal.h"
 
 #include <algorithm>
@@ -56,11 +57,7 @@ class RatgdoUART {
                         [now = micros_64()](const Byte &byte) { return byte.arrives_us > now; });
   }
 
-#ifdef PROTOCOL_SECPLUSV1
-  static constexpr uint32_t BYTE_US = 11 * 1000000 / 1200;  // with a parity bit
-#else
-  static constexpr uint32_t BYTE_US = 10 * 1000000 / 9600;
-#endif
+  static constexpr uint32_t BYTE_US = (10 + RATGDO_UART_PARITY_BITS) * 1000000 / RATGDO_UART_BAUD_RATE;
   static inline uint64_t line_free_us;
   static inline std::deque<Byte> received;
   static inline std::vector<uint8_t> sent;

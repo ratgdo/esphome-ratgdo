@@ -25,15 +25,6 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_uart");
 
 static constexpr size_t UART_RX_BUFFER_SIZE = 512;
 
-// The ESP8266's are in the board YAML
-#ifdef PROTOCOL_SECPLUSV1
-static constexpr int BAUD_RATE = 1200;
-static constexpr uart_parity_t PARITY = UART_PARITY_EVEN;
-#else
-static constexpr int BAUD_RATE = 9600;
-static constexpr uart_parity_t PARITY = UART_PARITY_DISABLE;
-#endif
-
 static constexpr uint8_t SIGNAL_SETTLE_US = 5;
 
 // RMT channel configuration
@@ -60,9 +51,9 @@ void RatgdoUART::begin(int rx_pin, int tx_pin) {
 #endif
 
   uart_config_t uart_config = {};
-  uart_config.baud_rate = BAUD_RATE;
+  uart_config.baud_rate = RATGDO_UART_BAUD_RATE;
   uart_config.data_bits = UART_DATA_8_BITS;
-  uart_config.parity = PARITY;
+  uart_config.parity = RATGDO_UART_PARITY_BITS ? UART_PARITY_EVEN : UART_PARITY_DISABLE;
   uart_config.stop_bits = UART_STOP_BITS_1;
   uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
   uart_config.source_clk = UART_SCLK_DEFAULT;
@@ -103,12 +94,12 @@ void RatgdoUART::begin(int rx_pin, int tx_pin) {
   ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
 #endif
 
-  // Both lines are inverted
+  // RX is inverted in the UART, TX in the GPIO matrix
   ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
-  // TX is inverted in the GPIO matrix, not in the UART: a crash or a watchdog resets the UART but not
-  // the matrix, and without the inversion the idle UART would hold the opener's line low until begin()
-  // runs again, about 0.8 s, which a Security+ 1.0 opener can take as a press of the wall button
+  // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
+  // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
+  // can take as a press of the wall button
   this->connect_tx_();
 
   this->is_initialized_ = true;

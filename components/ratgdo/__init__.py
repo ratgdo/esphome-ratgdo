@@ -324,7 +324,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
         if protocol != selected
         for source in sources
     ]
-    if not CORE.is_esp32:
+    if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
     # The encoder sensor sets RATGDO_USE_ENCODER
     if CONF_ENCODER not in configured_types("sensor"):
@@ -444,7 +444,8 @@ def validate_protocol(config):
     return config
 
 
-# Baud rate and parity of each serial protocol
+# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
+# uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
@@ -707,6 +708,11 @@ async def to_code(config):
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
+
+    if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
+        baud_rate, parity = settings
+        cg.add_define("RATGDO_UART_BAUD_RATE", baud_rate)
+        cg.add_define("RATGDO_UART_PARITY_BITS", int(parity != "NONE"))
 
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
         cg.add_build_flag("-DPROTOCOL_SECPLUSV1")
