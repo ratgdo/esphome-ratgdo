@@ -320,6 +320,24 @@ def test_a_delayed_close_while_the_wall_button_is_held_is_ignored(
     assert wired_delay.states(m) == [], wired_delay.trace(m)
 
 
+def test_a_close_that_waits_for_the_stop_is_ignored_while_the_wall_button_is_held(
+    dc_delay: Door,
+) -> None:
+    """The wall button goes down as the door coasts to its stop: the closing delay does not hold
+    the Close back until the button is released."""
+    read(dc_delay, False, 100)
+    dc_delay.closing_delay(5).calibrated(at=20)
+    dc_delay.open().steps(6, +1, 300)
+    dc_delay.close()
+    read(dc_delay, False, PRESS_MS + PRESS_RELEASE_MS + LOOP_MS)
+    m = dc_delay.mark()
+    read(dc_delay, True, 3000)
+    assert dc_delay.state == "STOPPED", dc_delay.trace(m)
+    read(dc_delay, False, 200)
+    dc_delay.wait(10_000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+
+
 def test_a_rejected_close_cannot_correct_a_wall_button_move_with_an_encoder(
     wired_dc: Door,
 ) -> None:
