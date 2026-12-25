@@ -199,8 +199,10 @@ def esptool(port: str, *arguments: str) -> list[str]:
 
 def restart_board(port: str, log: Path) -> None:
     """Out of the bootloader and back into its image, which reading the MAC does on the way out."""
-    with contextlib.suppress(RuntimeError):
+    try:
         call(esptool(port, "read-mac"), log, 60, "restart")
+    except RuntimeError as err:
+        say(f"{err}; the board on {port} may still be in its bootloader")
 
 
 def check_board(args: argparse.Namespace, log: Path) -> None:

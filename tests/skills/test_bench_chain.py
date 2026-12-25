@@ -234,6 +234,18 @@ def test_a_later_step_that_fails_before_its_flash_restarts_the_board(
     assert esptool_calls(bench)[-1] == "read-mac"
 
 
+def test_a_failed_restart_is_reported(bench, monkeypatch):
+    def unplugged(*_):
+        monkeypatch.setenv("BOARD_MAC", "none")
+        raise RuntimeError("no image")
+
+    monkeypatch.setattr(chain, "wait_for_image", unplugged)
+    code, out = bench.chain("image:1")
+    assert (
+        code == 1 and "may still be in its bootloader" in out and "DONE 0 of 1" in out
+    )
+
+
 def test_the_mac_may_be_typed_in_capitals(bench):
     bench.build(image="good")
     assert bench.chain("image:1", mac=MAC.upper())[0] == 0
