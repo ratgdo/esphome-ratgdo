@@ -37,7 +37,7 @@ class TxQueue {
   // False when there is no room, which the size rules out
   bool add(TxCommand added);
   bool empty() const { return this->count_ == 0; }
-  const TxCommand &front() const { return this->entries_[this->count_ - 1]; }
+  TxCommand front() const { return {this->requests_[this->count_ - 1], this->times_[this->count_ - 1]}; }
   void pop() { this->count_--; }
 
  protected:
@@ -46,7 +46,9 @@ class TxQueue {
   static constexpr uint8_t SIZE = 3 + 1 + LIGHT_RELEASES + LOCK_RELEASES + 2;
   static_assert(STATUS_AFTER_PRESS_MS <= 2 * DOOR_HOLD_MS, "a door press's query must go out before the next release");
 
-  TxCommand entries_[SIZE];  // the front is the last one
+  // Two arrays, as a TxCommand has three bytes of padding. The front is the last entry
+  uint32_t times_[SIZE];
+  CommandType requests_[SIZE];
   uint8_t count_{0};
 };
 
