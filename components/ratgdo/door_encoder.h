@@ -112,6 +112,12 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // The door makes a move's first steps, and does not read moving yet
   inline bool ESPHOME_ALWAYS_INLINE move_starting_();
 
+  // The door stopped (check_encoder_stopped()). decreasing: the count went down; boundary_state: the end the
+  // move was towards. While calibrating, it stopped by itself: that end is learned
+  inline void ESPHOME_ALWAYS_INLINE learn_end_at_stop_(bool decreasing, DoorState boundary_state);
+  // The same with both ends known: shows whether the door is at one, and corrects the end if it is off
+  inline void ESPHOME_ALWAYS_INLINE check_ends_at_stop_(bool decreasing, DoorState boundary_state, bool stop_commanded);
+
   void encoder_save_();
 };
 #else
