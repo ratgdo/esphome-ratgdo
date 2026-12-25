@@ -36,12 +36,7 @@ using namespace scheduler_ids;
 void RATGDOComponent::setup() {
   this->protocol_.setup_pins(this->input_gdo_pin_, this->output_gdo_pin_);
 
-  // Pull-up and inversion come from the pin config, so the interrupt edge follows it too
-  if (this->input_obst_pin_ != nullptr) {
-    this->input_obst_pin_->setup();
-    this->input_obst_pin_->attach_interrupt(RATGDOStore::isr_obstruction, &this->isr_store_,
-                                            gpio::INTERRUPT_FALLING_EDGE);
-  }
+  this->obstruction_input_.setup();
 
   this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
@@ -84,7 +79,7 @@ void RATGDOComponent::dump_config() {
   ESP_LOGCONFIG(TAG, "Setting up RATGDO...");
   LOG_PIN("  Output GDO Pin: ", this->output_gdo_pin_);
   LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
-  LOG_PIN("  Input Obstruction Pin: ", this->input_obst_pin_);
+  LOG_PIN("  Input Obstruction Pin: ", this->obstruction_input_.pin());
   this->protocol_.dump_config();
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_dump_publisher_ != nullptr)
@@ -230,33 +225,10 @@ void RATGDOComponent::obstruction_loop() {
   // Safe to use cached loop timestamp here because obstruction_loop()
   // runs before protocol_.loop() which contains the 1.3ms blocking
   // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
-  const uint32_t current_millis = App.get_loop_component_start_time();
-  static uint32_t last_millis = 0;
-  static uint32_t last_asleep = 0;
-
-  // the obstruction sensor has 3 states: clear (HIGH with LOW pulse every 7ms),
-  // obstructed (HIGH), asleep (LOW) the transitions between awake and asleep
-  // are tricky because the voltage drops slowly when falling asleep and is high
-  // without pulses when waking up
-
-  // If more than 3 low pulses are counted within 50ms, the door is awake, not
-  // obstructed and we don't have to check anything else
-
-  if (current_millis - last_millis <= OBSTRUCTION_CHECK_PERIOD) {
-    return;
-  }
-  const uint32_t pulses = this->isr_store_.obstruction_low_count;  // read the ISR's count once
-  const bool awake = current_millis - last_asleep > ASLEEP_SETTLE_MS;
-
-  // a beam break first, then more than OBSTRUCTION_PULSES_LOWER_LIMIT pulses (clear), then a
-  // steady line: low asleep, high obstructed. No pin (input_obst_pin: none) reads as asleep
-  if (this->obstruction_check(pulses, current_millis - last_millis, awake, current_millis, [this]() {
-        return this->input_obst_pin_ != nullptr && this->input_obst_pin_->digital_read();
-      })) {
-    last_asleep = current_millis;
-  }
-  last_millis = current_millis;
-  this->isr_store_.obstruction_low_count = 0;
+  const uint32_t now = App.get_loop_component_start_time();
+  this->obstruction_input_.loop(now, [this, now](uint32_t pulses, uint32_t elapsed_ms, bool awake, auto &&line_high) {
+    return this->obstruction_check(pulses, elapsed_ms, awake, now, line_high);
+  });
 }
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }

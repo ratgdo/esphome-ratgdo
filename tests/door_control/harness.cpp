@@ -45,6 +45,7 @@
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #include "hub_encoder.h"
 #include "observable.h"
+#include "obstruction_input.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
@@ -910,6 +911,31 @@ int de_sync(FakeHost *h) { return h->encoder_sync(); }
 void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
+
+// An ObstructionInput on its own with a pin, for test_obstruction_input.py
+struct BeamPin {
+  esphome::InternalGPIOPin pin;
+  esphome::ratgdo::ObstructionInput input;
+};
+BeamPin *oi_new() { return new BeamPin(); }
+void oi_free(BeamPin *p) { delete p; }
+// Without it the board has input_obst_pin: none
+void oi_wire(BeamPin *p) { p->input.set_pin(&p->pin); }
+void oi_setup(BeamPin *p) { p->input.setup(); }
+void oi_line(BeamPin *p, int high) { p->pin.change(high); }
+// loop() at now, the check answering asleep: whether it made one, with what it passed in out
+int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
+  bool checked = false;
+  p->input.loop(now, [&](uint32_t pulses, uint32_t elapsed_ms, bool awake, auto &&line_high) {
+    checked = true;
+    out[0] = pulses;
+    out[1] = elapsed_ms;
+    out[2] = awake;
+    out[3] = line_high();
+    return asleep != 0;
+  });
+  return checked;
+}
 
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost *h, uint32_t ms) { h->advance(ms); }
