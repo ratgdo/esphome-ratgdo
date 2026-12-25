@@ -172,7 +172,9 @@ def test_the_wrong_board_ends_the_chain_and_runs_its_own_image_again(bench):
     assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
 
 
-def test_a_board_swapped_during_the_chain_is_not_written(bench, monkeypatch):
+def test_a_board_swapped_during_the_chain_is_not_written_and_ends_it(
+    bench, monkeypatch
+):
     bench.build(image="good")
     step = chain.run_step
 
@@ -181,9 +183,24 @@ def test_a_board_swapped_during_the_chain_is_not_written(bench, monkeypatch):
         step(*arguments)
 
     monkeypatch.setattr(chain, "run_step", swapped)
-    code, out = bench.chain("erase:image:1")
-    assert code == 1 and "wrong board" in out and flashed(bench) == []
-    assert "erase-flash" not in esptool_calls(bench)
+    code, _ = bench.chain("erase:image:1", "image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    # Restarted once, not once for every step left
+    assert esptool_calls(bench) == ["--after no-reset read-mac"] * 2 + ["read-mac"]
+
+
+def test_a_board_swapped_after_the_erase_is_not_flashed(bench, monkeypatch):
+    bench.build(image="good")
+    call = chain.call
+
+    def swapped(command, log, timeout, what):
+        call(command, log, timeout, what)
+        if what == "erase":
+            monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+
+    monkeypatch.setattr(chain, "call", swapped)
+    code, _ = bench.chain("erase:image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
 
 
 def test_a_board_that_does_not_answer_ends_the_chain(bench, monkeypatch):
@@ -237,16 +254,16 @@ def test_a_chain_stopped_while_it_waits_restarts_the_board(bench, monkeypatch):
     assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
 
 
-@pytest.mark.parametrize("fails", ["erase", "flash"])
+@pytest.mark.parametrize(("fails", "at"), [("erase", 1), ("flash", 2)])
 def test_a_later_step_that_fails_before_its_flash_restarts_the_board(
-    bench, monkeypatch, fails
+    bench, monkeypatch, fails, at
 ):
     bench.build(image="good")
     call, done = chain.call, []
 
     def second_fails(command, log, timeout, what):
         done.append(what)
-        if what == fails and done.count("MAC") == 3:
+        if what == fails and done.count(what) == at:
             raise RuntimeError(f"{what} failed")
         call(command, log, timeout, what)
 

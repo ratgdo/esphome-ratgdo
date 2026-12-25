@@ -10,7 +10,7 @@ A build that starts to download a library is stopped and counts as failed: seed 
 
 run takes STEPs as NAME:SECONDS, or erase:NAME:SECONDS to erase the flash first. Each step waits for its own
 image's result, up to --wait seconds, so start `build` first: it clears the old results at once. A board on
-PORT that does not have --mac fails the step before anything is written. The step then flashes that image
+PORT that does not have --mac ends the chain before anything is written. The step then flashes that image
 over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt (NAME-2.txt for its second
 step) with the ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a
 capture without a line matching --end, fails that step only. A second chain on the same port is refused.
@@ -193,6 +193,10 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
         raise RuntimeError(f"{what} failed (rc={code}, see {log})")
 
 
+class WrongBoard(RuntimeError):
+    """Ends the chain: every further step would restart a board that is not ours."""
+
+
 def esptool(port: str, *arguments: str) -> list[str]:
     return [sys.executable, "-m", "esptool", "--port", port, *arguments]
 
@@ -216,7 +220,7 @@ def check_board(args: argparse.Namespace, log: Path) -> None:
     if args.mac.lower() not in found:
         restart_board(port, log)
         args.in_bootloader = False
-        raise RuntimeError(
+        raise WrongBoard(
             f"wrong board on {port}: it has {', '.join(set(found)) or 'none'}, not {args.mac}"
         )
 
@@ -235,6 +239,7 @@ def run_step(
     check_board(args, log)
     if erase:
         call(esptool(args.port, "erase-flash"), log, 300, "erase")
+        check_board(args, log.with_name(f"board-{label}.log"))  # keeps the erase's log
     upload = [*shlex.split(args.esphome), "upload", result["config"]]
     call([*upload, "--device", args.port], log, 600, "flash")
     args.in_bootloader = False  # the upload ends with a restart
@@ -279,6 +284,10 @@ def run(args: argparse.Namespace) -> list[str]:
                 try:
                     run_step(args, erase, name, seconds, label)
                     say(f"step {label} finished")
+                except WrongBoard as err:
+                    raise SystemExit(
+                        f"step {label}: {err}; the chain ends here"
+                    ) from None
                 except (OSError, RuntimeError) as err:
                     say(f"step {label} FAILED: {err}")
                     failed.append(label)
