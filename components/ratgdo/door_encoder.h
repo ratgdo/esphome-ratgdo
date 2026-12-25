@@ -68,17 +68,11 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
 
  protected:
   // From the hub's setup() and loop(): the pins, and the steps they counted
-  void encoder_setup_() {
-    if (this->host_()->encoder_sensor_ != nullptr) {
-      this->host_()->encoder_input_.setup();
-    }
-  }
+  void encoder_setup_() { this->host_()->encoder_input_.setup(); }
   void encoder_loop_() {
-    if (this->host_()->encoder_sensor_ != nullptr) {
-      const int16_t steps = this->host_()->encoder_input_.take_steps();
-      if (steps != 0) {
-        this->on_encoder_update(this->host_()->encoder_.count() + steps);
-      }
+    const int16_t steps = this->host_()->encoder_input_.take_steps();
+    if (steps != 0) {
+      this->on_encoder_update(this->host_()->encoder_.count() + steps);
     }
   }
 
@@ -97,7 +91,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // For a door state taken at now
   inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
   // The count gives the door's position: none is estimated from the time a move takes
-  bool position_measured_() { return this->host_()->encoder_sensor_ != nullptr; }
+  constexpr bool position_measured_() const { return true; }
   // How long what waits behind a STOP waits for the door to stop, given the time the opener has to
   // answer it. STOP_WAIT_ENDS_WITH_MOVE while the door moves: the stopped watchdog
   // (check_encoder_stopped()) ends the wait
