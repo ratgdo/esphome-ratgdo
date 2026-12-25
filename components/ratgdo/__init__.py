@@ -718,7 +718,11 @@ async def to_code(config):
     # Emit the observables' defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
-    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
-    if config[CONF_DISCRETE_CONTROLS]:
-        cg.add(var.set_discrete_controls(True))
+    # The options are accepted on Security+ too, which has no use for them
+    if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
+        await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+        await cg.add_pin(
+            var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN)
+        )
+        if config[CONF_DISCRETE_CONTROLS]:
+            cg.add(var.set_discrete_controls(True))
