@@ -48,6 +48,9 @@ external_components:
 """
 
 
+LINE_PIN = 2  # what ratgdo receives; high while another device sends
+
+
 def secplus_yaml(protocol: str, more: str = "") -> str:
     """A Security+ board, with more after the options of ratgdo:. It ends inside binary_sensor:, where a
     test can add more."""
@@ -56,7 +59,7 @@ ratgdo:
   id: hub
   protocol: {protocol}
   output_gdo_pin: 1
-  input_gdo_pin: 2
+  input_gdo_pin: {LINE_PIN}
   input_obst_pin: 3
   on_sync_failed:
     - binary_sensor.template.publish:

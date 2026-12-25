@@ -1,12 +1,13 @@
 #include "firmware.h"
 
-// What a wrong codegen would do: a subscriber for a value no entity shows
+// What a wrong codegen would do
 extern "C" {
 
+// A subscriber for a value no entity shows
 void subscribe_to_unobserved() {
   hub->set_motion_publisher([](esphome::ratgdo::MotionState) {});
 }
-// and a second one for a value that has one
+// Two subscribers for one value
 void subscribe_twice() {
   hub->set_opening_duration_publisher([](float) {});
   hub->set_opening_duration_publisher([](float) {});

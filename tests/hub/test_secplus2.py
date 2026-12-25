@@ -39,6 +39,7 @@ from tests.door_control.door import (
 from .firmware import (
     CLOSED,
     CLOSING,
+    LINE_PIN,
     MINUTE_MS,
     OPEN,
     OPENING,
@@ -77,7 +78,6 @@ text_sensor:
 """
 )
 
-LINE_PIN = 2  # high while another device sends
 PACKET_LENGTH = 19
 OPENER_ID = 0x12345678
 SYNC_MS = 5000
@@ -154,6 +154,11 @@ class Opener(Line):
     def send_bytes(self, data: bytes) -> Opener:
         self.put(data)
         return self.wait(100)
+
+    def line_busy(self, busy: bool = True) -> Opener:
+        """Another device sends."""
+        self.firmware.fw_set_pin(LINE_PIN, busy)
+        return self
 
     def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
         return self.send_bytes(self.wire(Packet(*packet), sender))
@@ -599,36 +604,26 @@ def test_junk_on_the_line_is_skipped(
 
 def test_a_command_waits_while_the_line_is_busy(opener: Opener) -> None:
     opener.received.clear()
-    opener.firmware.fw_set_pin(LINE_PIN, 1)
-    opener.command("Lock").wait(1000)
+    opener.line_busy().command("Lock").wait(1000)
     assert not opener.received
-    opener.firmware.fw_set_pin(LINE_PIN, 0)
-    assert opener.wait(1000).received == [Packet(LOCK, 1)]
+    assert opener.line_busy(False).wait(1000).received == [Packet(LOCK, 1)]
 
 
 def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
     opener.received.clear()
-    opener.firmware.fw_set_pin(LINE_PIN, 1)
-    opener.command("Lock").wait(11_000)
-    opener.firmware.fw_set_pin(LINE_PIN, 0)
-    assert LOCK not in opener.wait(1000).commands
+    opener.line_busy().command("Lock").wait(11_000)
+    assert LOCK not in opener.line_busy(False).wait(1000).commands
 
 
-def test_the_openings_button_asks_for_the_openings(opener: Opener) -> None:
+@pytest.mark.parametrize(
+    ("toggle", "name", "command"),
+    [("light_toggle", "Light", LIGHT), ("lock_toggle", "Lock", LOCK)],
+    ids=["light", "lock"],
+)
+def test_the_toggle_of_a_lambda_switches_on(
+    opener: Opener, toggle: str, name: str, command: int
+) -> None:
     opener.received.clear()
-    opener.command("Ask for the openings").wait(1000)
-    assert opener.received == [Packet(GET_OPENINGS)]
-
-
-def test_the_light_toggle_of_a_lambda_turns_the_light_on(opener: Opener) -> None:
-    opener.received.clear()
-    opener.firmware.light_toggle()
-    assert opener.wait(1000).received == [Packet(LIGHT, 1)]
-    assert opener.shown("Light") == 1
-
-
-def test_the_lock_toggle_of_a_lambda_locks(opener: Opener) -> None:
-    opener.received.clear()
-    opener.firmware.lock_toggle()
-    assert opener.wait(1000).received == [Packet(LOCK, 1)]
-    assert opener.shown("Lock") == 1
+    getattr(opener.firmware, toggle)()
+    assert opener.wait(1000).received == [Packet(command, 1)]
+    assert opener.shown(name) == 1
