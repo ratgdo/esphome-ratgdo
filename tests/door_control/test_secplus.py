@@ -1175,7 +1175,10 @@ def test_encoder_two_lone_steps_from_an_end_are_manual_operation(
     assert d.states(m) == [leaving], d.trace(m)
 
 
-def test_security_plus_never_blocks_a_door_command(sp1: Door, sp2: Door) -> None:
+@pytest.mark.parametrize("protocol", ["sp1", "sp2"])
+def test_security_plus_never_blocks_a_door_command(
+    protocol: str, request: pytest.FixtureRequest
+) -> None:
     """Only dry contact has a wall button that keeps ratgdo from sending one."""
-    doors = (sp1, sp2)
-    assert [d.lib.dc_door_command_blocked(d.h) for d in doors] == [False, False]
+    door = request.getfixturevalue(protocol)
+    assert not door.lib.dc_door_command_blocked(door.h)
