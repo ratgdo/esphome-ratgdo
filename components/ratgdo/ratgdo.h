@@ -332,7 +332,7 @@ class RATGDOComponent : public Component,
 #endif
   } flags_{0};
 
-  // What DoorControl waits for after it sent a STOP (door_control.h)
+  // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_SECPLUSV1
   uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came (here to fill padding)
