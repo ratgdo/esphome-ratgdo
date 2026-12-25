@@ -140,6 +140,7 @@ DRYCONTACT_ONLY = {
     "et_last_opening",
     "dc_dry_open_limit",
     "dc_dry_close_limit",
+    "dc_dry_sync",
     "dc_dry_wall_button",
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
@@ -361,6 +362,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp2_sync_ttc": ([h], None),
         "dc_dry_open_limit": ([h, ctypes.c_int], None),
         "dc_dry_close_limit": ([h, ctypes.c_int], None),
+        "dc_dry_sync": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
@@ -929,6 +931,11 @@ class Door:
     def close_limit(self, reached: bool) -> Door:
         """The dry contact close limit switch input."""
         return self._call(self.lib.dc_dry_close_limit, int(reached))
+
+    def sync(self, *, opened: bool = False, closed: bool = False) -> Door:
+        """Dry contact: a sync, as after boot, that finds these limit switches on. They have not
+        reported it."""
+        return self._call(self.lib.dc_dry_sync, int(opened), int(closed))
 
     def wall_button(self, pressed: bool) -> Door:
         """One read of the dry contact control line: shorted by a button or not."""

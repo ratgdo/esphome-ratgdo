@@ -190,10 +190,10 @@ class RATGDOComponent : public Component,
   // dry contact methods
 #ifdef PROTOCOL_DRYCONTACT
   void set_dry_contact_open_sensor(binary_sensor::BinarySensor *sensor) {
-    this->protocol_.set_open_sensor(this, sensor);
+    ProtocolImpl::limit_sensor_set<DoorState::OPEN>(*this, sensor);
   }
   void set_dry_contact_close_sensor(binary_sensor::BinarySensor *sensor) {
-    this->protocol_.set_close_sensor(this, sensor);
+    ProtocolImpl::limit_sensor_set<DoorState::CLOSED>(*this, sensor);
   }
 #endif
   void set_discrete_open_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_open_pin(pin); }
