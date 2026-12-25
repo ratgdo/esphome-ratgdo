@@ -53,10 +53,6 @@ static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
 }  // namespace esphome::ratgdo
 
-namespace esphome::uart {
-class UARTComponent;
-}
-
 namespace esphome::ratgdo {
 
 class RATGDOComponent;
