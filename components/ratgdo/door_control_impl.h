@@ -429,13 +429,9 @@ template<typename Host> void DoorControl<Host>::door_close() {
     this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
     protocol_t<Host>::direction_intended(*this->host_(), -1);
   }
-  this->send_close_();
-}
-
-// A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
-// is given the CLOSE
-template<typename Host> void DoorControl<Host>::send_close_() {
-  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : this->close_action_(), true);
+  // A protocol that picks the TOGGLE fallback as the press goes out (Security+ 2.0, door_press_due()) is
+  // given the CLOSE
+  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : close_action, true);
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {

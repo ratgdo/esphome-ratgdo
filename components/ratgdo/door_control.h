@@ -127,7 +127,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   CalledOff supersede_unsent_();
   // A press that sends nothing: the protocol drops what an earlier press left under way
   void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
-  void send_close_();
   DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
   bool cancel_delayed_action_();
