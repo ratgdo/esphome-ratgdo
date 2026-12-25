@@ -84,19 +84,10 @@ optional<RxCommand> Secplus1::decode_packet_(const RxPacket &packet) const {
 
 void Secplus1::transmit_byte_(uint32_t value) {
 #ifdef USE_ESP8266
-  // Bytes already waiting are read before the echo
-  int waiting = this->uart_.available();
-  this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+  this->expect_echo_(static_cast<uint8_t>(value));
 #endif
   this->uart_.write(value);
   this->last_tx_ = millis();
-#ifdef USE_ESP8266
-  // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
-  // their echo was never read; drop it here the same way.
-  bool query = value >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS) &&
-               value <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
-  this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
-#endif
   uint8_t byte_val = static_cast<uint8_t>(value);
   char hex[format_hex_pretty_size(1)];
   ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));

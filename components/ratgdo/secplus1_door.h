@@ -39,6 +39,12 @@ ENUM_SPARSE(CommandType, uint8_t,
 // A press is even, and its release the next number
 inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
+// A byte that asks the opener for its state, from a wall panel or ratgdo
+inline constexpr bool is_poll(uint8_t byte) {
+  return byte >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) &&
+         byte <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+}
+
 // The range read_command_() takes as the first byte of a packet
 static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
 static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);

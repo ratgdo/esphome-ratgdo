@@ -261,8 +261,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   using Receive::last_rx_;
   using Transmit::last_tx_;
 #ifdef ECHO_HANDLING
-  using Receive::echo_byte_;
-  using Receive::echo_after_;
+  using Receive::expect_echo_;
 #endif
 
   // A byte written to the bus
@@ -1052,13 +1051,8 @@ void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 
 #ifdef PROTOCOL_SECPLUSV1
 #ifdef ECHO_HANDLING
-// What Secplus1::transmit_byte_() leaves behind: byte was sent, with the bytes now unread ahead of its echo
-void dc_sp1_expect_echo(FakeHost *h, int byte) {
-  const int waiting = h->protocol_.uart_.available();
-  h->protocol_.echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
-  const bool query = byte == 0x38 || byte == 0x39 || byte == 0x3A;
-  h->protocol_.echo_byte_ = query ? 0 : static_cast<uint8_t>(byte);
-}
+// byte is sent, with the bytes now unread ahead of its echo
+void dc_sp1_expect_echo(FakeHost *h, int byte) { h->protocol_.expect_echo_(static_cast<uint8_t>(byte)); }
 #endif
 // A QUERY_DOOR_STATUS response from a Security+ 1.0 opener
 void dc_sp1_status(FakeHost *h, int resp) { h->protocol_.door_status_received_(static_cast<uint8_t>(resp)); }

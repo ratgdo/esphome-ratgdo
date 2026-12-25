@@ -30,6 +30,8 @@ template<typename Host> class Secplus1Receive {
            byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE);
   }
 #ifdef USE_ESP8266
+  // byte is about to be sent, and the line echoes it
+  inline void ESPHOME_ALWAYS_INLINE expect_echo_(uint8_t byte);
   bool is_echo_(uint8_t ser_byte);
 #endif
 
@@ -38,7 +40,6 @@ template<typename Host> class Secplus1Receive {
   uint32_t last_rx_{0};
   uint8_t rx_first_byte_{0};  // of the packet being read, 0 for none
 #ifdef USE_ESP8266
-  // Set by transmit_byte_()
   uint8_t echo_byte_{0};   // last sent byte whose echo is dropped, 0 for none
   uint8_t echo_after_{0};  // unread bytes received before that send, read before the echo
 #endif

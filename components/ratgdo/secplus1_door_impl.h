@@ -17,12 +17,6 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-// A byte that asks the opener for its state, from a wall panel or ratgdo
-static constexpr bool is_poll(uint8_t byte) {
-  return byte >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) &&
-         byte <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
-}
-
 template<typename Host> void Secplus1Door<Host>::set_door_state_expiry() {
   this->parent_()->set_timeout(TIMEOUT_DOOR_STATE_EXPIRY, PRESS_ANSWER_WAIT_MS, [this]() {
     ESP_LOGW(TAG, "Door state callback expired, clearing");

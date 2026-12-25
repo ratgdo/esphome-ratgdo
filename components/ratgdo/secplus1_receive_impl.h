@@ -59,6 +59,15 @@ template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_
 }
 
 #ifdef USE_ESP8266
+template<typename Host> void Secplus1Receive<Host>::expect_echo_(uint8_t byte) {
+  // Bytes already waiting are read before the echo
+  const int waiting = this->host_()->uart_.available();
+  this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+  // EspSoftwareSerial kept receive off while sending all but the polls, so their echo was never read;
+  // drop it here the same way
+  this->echo_byte_ = is_poll(byte) ? 0 : byte;
+}
+
 template<typename Host> bool Secplus1Receive<Host>::is_echo_(uint8_t ser_byte) {
   // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
   // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
