@@ -136,8 +136,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
     this->door_flags_.sync_probe_unanswered = false;
   }
 
-  void query_status() { this->queue_command_(CommandType::GET_STATUS); }
-  void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
+  void query_status();
+  void query_openings();
   void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
   // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
