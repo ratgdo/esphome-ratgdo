@@ -1007,6 +1007,26 @@ def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.775
 
 
+def test_a_close_after_an_ignored_move_up_shows_the_position_falling(sp2: Door) -> None:
+    sp2.obstruction_sensor().durations(10, 10)
+    sp2.received("CLOSED").received("OPENING").wait(5000).received("STOPPED").wait(500)
+    assert sp2.door_position == pytest.approx(0.5, abs=0.02), sp2.trace()
+    sp2.position(0.9).wait(20_000)  # the opener ignores it
+    sp2.received("CLOSING").wait(2000)  # from the wall
+    assert sp2.door_position == pytest.approx(0.3, abs=0.06), sp2.trace()
+
+
+def test_an_open_after_an_ignored_move_down_shows_the_position_rising(
+    sp2: Door,
+) -> None:
+    sp2.obstruction_sensor().durations(10, 10)
+    sp2.received("CLOSED").received("OPENING").wait(5000).received("STOPPED").wait(500)
+    assert sp2.door_position == pytest.approx(0.5, abs=0.02), sp2.trace()
+    sp2.position(0.1).wait(20_000)  # the opener ignores it
+    sp2.received("OPENING").wait(2000)  # from the wall
+    assert sp2.door_position == pytest.approx(0.7, abs=0.06), sp2.trace()
+
+
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
     """#61: a STOPPED report with no position known publishes the best guess, 0.5."""
     sp2.received("STOPPED")

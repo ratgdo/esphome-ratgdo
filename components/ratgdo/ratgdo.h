@@ -126,7 +126,6 @@ class RATGDOComponent : public Component,
 
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
-  float door_move_delta{DOOR_DELTA_UNKNOWN};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
