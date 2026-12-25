@@ -107,7 +107,6 @@ SECPLUS2_ONLY = {
     "dc_set_clock",
     "dc_ttc_countdown_shown",
     "dc_sp2_rx_flood",
-    "dc_const",
     "dc_sp2_transmit",
     "dc_sp2_query_status",
     "dc_sp2_command",
@@ -145,10 +144,8 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
-    "dc_dry_const",
 }
 ENCODER_ONLY = {
-    "et_const",
     "de_sync",
     "dc_load_calibration",
     "de_set_encoder_sensor",
@@ -371,8 +368,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
-        "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
-        "et_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
@@ -1241,7 +1236,7 @@ SP2_CONSTANTS = {
     "ON": ON,
 }
 
-# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_dry_const())
+# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_const())
 PULSE_AVERAGE_CHECKS = (
     40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
 )

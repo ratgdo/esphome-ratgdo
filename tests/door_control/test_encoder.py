@@ -1457,14 +1457,6 @@ def test_close_after_the_correction_stop_was_queued_keeps_the_door_closing(
     assert dc.state == "CLOSED", dc.trace(m)
 
 
-def _soft_stop_move(d: Door, steps: int, direction: int) -> None:
-    """A full move: 150 ms steps, the soft-stop slowdown into the end, then past the watchdog."""
-    d.steps(steps - len(SOFT_STOP_GAPS), direction, 150)
-    for gap in SOFT_STOP_GAPS:
-        d.wait(gap).steps(1, direction)
-    d.wait(6000)
-
-
 def _calibrate_this_boot(d: Door, first: int, reverse: bool, end: str) -> None:
     """Boot uncalibrated and learn both ends with two full moves, `first` the first move's step,
     to rest at `end`. A setup that goes wrong raises RuntimeError, not AssertionError, so a strict
@@ -1569,8 +1561,7 @@ def test_stop_then_open_in_the_release_gap_keeps_the_door_opening(
     dc.wait(50).steps(2, +1, 200)
     dc.wait(open_at - 400).open()
     dc.wait(600 - open_at).steps(41, +1, 200)
-    for gap in SOFT_STOP_GAPS:
-        dc.wait(gap).steps(1, +1)
+    dc.soft_stop(+1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
@@ -1592,8 +1583,7 @@ def test_stop_then_close_in_the_release_gap_keeps_the_door_closing(
     dc.wait(50).steps(2, -1, 200)
     dc.wait(close_at - 400).close()
     dc.wait(600 - close_at).steps(41, -1, 200)
-    for gap in SOFT_STOP_GAPS:
-        dc.wait(gap).steps(1, -1)
+    dc.soft_stop(-1)
     # Past the stopped watchdog, which waits longer after the slowdown's long gaps
     dc.wait(6000)
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
