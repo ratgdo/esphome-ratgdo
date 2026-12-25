@@ -264,6 +264,7 @@ void RATGDOComponent::obstruction_loop() {
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
 
+#ifndef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_light(bool on) {
   this->light_state = on ? LightState::ON : LightState::OFF;
   this->protocol_.light_action(on ? LightAction::ON : LightAction::OFF);
@@ -286,6 +287,7 @@ void RATGDOComponent::lock_toggle() {
   this->lock_state = lock_state_toggle(*this->lock_state);
   this->protocol_.lock_action(LockAction::TOGGLE);
 }
+#endif  // PROTOCOL_DRYCONTACT
 
 #ifdef PROTOCOL_SECPLUSV2
 void RATGDOComponent::query_status() { this->protocol_.query_status(); }
