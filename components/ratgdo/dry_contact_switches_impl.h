@@ -66,7 +66,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       door.set_resolved_door_state(after);
       if (await_limit) {                        // the open limit's switch has not released yet, and may never do
         door.cancel_position_sync_callbacks();  // the position is still 100%: nothing to count
-        door.protocol_.limits_.open = {};       // a late release is no new close
+        door.protocol_.at_limit_ = DoorState::UNKNOWN;  // a late release is no new close
       }
     } else {
       // The press stops the moving door: freeze the estimate where it stops, so a move

@@ -74,13 +74,9 @@ class DryContactEncoder {
   // The count shows a reversal: an OPENING is never only assumed
   template<typename Door> static constexpr bool may_still_close(Door &, DoorState) { return false; }
   // The calibrated state says so
-  template<typename Door> static bool at_end(Door &door, DoorAction action) {
-    const DoorState state = *door.door_state;
-    return (action == DoorAction::OPEN && state == DoorState::OPEN) ||
-           (action == DoorAction::CLOSE && state == DoorState::CLOSED);
-  }
-  // No estimate runs that a late release would have to end
-  template<typename Door> static void limit_reported(Door &) {}
+  template<typename Door> static DoorState end_shown(Door &door) { return *door.door_state; }
+  // The config allows no limit switches with an encoder
+  template<typename Door> static void limit_read(Door &, DoorState, bool) {}
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // The press may start the door a STOP was stopping, so the next Stop must go out. The count shows where the
   // door goes

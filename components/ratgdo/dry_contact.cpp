@@ -52,7 +52,7 @@ void DryContact::lock_action(LockAction action) { ESP_LOG1(TAG, "Ignoring lock a
 
 }  // namespace esphome::ratgdo::dry_contact
 
-// DryContact's limit switch and door action handling (dry_contact_door.h); it uses TAG above
+// DryContact's door action, wall button and beam break handling (dry_contact_door.h); it uses TAG above
 #define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
 

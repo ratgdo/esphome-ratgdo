@@ -1283,19 +1283,33 @@ def test_obstruction_read_after_the_release_still_calls_off_a_waiting_stop(
     assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
 
 
-def test_a_position_stop_dropped_at_the_close_limit_leaves_the_end_closed(
-    dc: Door,
-) -> None:
-    """A move to 5 % asked while the Close press holds goes out after it; its STOP waits for that
-    press, and the close limit turns on first. The STOP is dropped (the door rests at the end),
-    so it marks no position stop either: the encoder's stop there reads CLOSED."""
-    dc.discrete_pins().durations(5, 5).calibrated(at=25)
+def test_a_limit_switch_says_nothing_with_an_encoder(dc: Door) -> None:
+    """The config allows none there: the encoder shows the door."""
+    dc.calibrated(at=50)
     m = dc.mark()
-    dc.close().wait(50).position(0.05)
-    dc.wait(50).steps(25, -1, 40)  # the position STOP waits for the release
-    dc.wait(80).close_limit(True).wait(6000)
-    assert dc.actions(m) == ["CLOSE", "CLOSE"], dc.trace(m)
-    assert dc.states(m) == ["CLOSING", "CLOSED"], dc.trace(m)
+    dc.close_limit(True)
+    assert dc.states(m) == [], dc.trace(m)
+
+
+def test_a_close_switch_that_turns_on_at_the_open_end_is_ignored(dry: Door) -> None:
+    """Both switches on: one is stuck. The door reads OPEN, as a press at CLOSED would go out with
+    the beam blocked too, and could close the door."""
+    dry.open_limit(True).wait(1000).close_limit(True)
+    assert dry.state == "OPEN", dry.trace()
+
+
+def test_a_sync_with_both_limit_switches_on_reads_open(dry: Door) -> None:
+    """A sync reads the open switch first, then the close switch."""
+    dry.close_limit(True).open_limit(True)
+    m = dry.mark()
+    dry.open_limit(True).close_limit(True)
+    assert (dry.state, dry.states(m)) == ("OPEN", []), dry.trace()
+
+
+def test_a_stuck_close_switch_does_not_hide_the_door_closing(dry: Door) -> None:
+    """The close switch stays on: the open switch releasing still shows the door closing."""
+    dry.close_limit(True).wait(1000).open_limit(True).wait(1000).open_limit(False)
+    assert dry.state == "CLOSING", dry.trace()
 
 
 def opening_near_the_open_end(dry: Door) -> int:
