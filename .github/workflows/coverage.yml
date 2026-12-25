@@ -51,8 +51,9 @@ jobs:
         # --merge-lines: a line built several times (protocols, boards, templates) counts once, with the
         # branches all of them took together. --fail-under-line: fails an empty report
         run: |
+          llvm_cov=$(clang++ -print-prog-name=llvm-cov)
           gcovr --root . --filter components/ratgdo/ \
-            --gcov-executable "$(clang++ -print-prog-name=llvm-cov) gcov" -j 0 \
+            --gcov-executable "$llvm_cov gcov" -j 0 \
             --merge-mode-functions separate --merge-lines --fail-under-line 1 --txt - \
             --cobertura coverage-cpp.xml "$RUNNER_TEMP/tests"
 

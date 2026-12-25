@@ -469,6 +469,9 @@ gcovr --root . --filter components/ratgdo/ --gcov-executable "$(clang++ -print-p
 
 The report lists only files a host test builds. The UART drivers and some
 entities are not among them, so a high percentage says nothing about those.
+A line built for several protocols or boards counts as covered when their
+tests together take its branches; without `--merge-lines` the report shows
+each build's function on its own.
 
 `tests/hub/` runs the whole firmware on the host: `firmware.py` has ESPHome
 generate the code for a config, builds it with ESPHome's own core and
