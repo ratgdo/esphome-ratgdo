@@ -20,6 +20,7 @@ namespace esphome::ratgdo {
 // states every flag, so a new one cannot pick up another's behaviour by leaving one out. A new hook in DoorControl is
 // added here as well. Door is the host DoorControl runs in (RATGDOComponent, the harness's
 // FakeHost), which some hooks are given.
+// Not checked here: the protocol also calls DoorControl's door_sent_() for each press as it goes out.
 template<typename T, typename Door>
 concept DoorProtocolContract =
     requires(T protocol, Door &door, const DoorAction action, const DoorAction command, const DoorAction press,
