@@ -43,7 +43,7 @@ void HubVehicle::door_changed(DoorState state) {
 
 void HubVehicle::vehicle_distance_(int16_t distance) {
   this->in_range_ <<= 1;
-  this->in_range_.set(0, distance <= *this->hub_()->target_distance_measurement);
+  this->in_range_.set(0, distance <= this->hub_()->target_distance_measurement);
   int percent = this->in_range_.count() * 100 / this->in_range_.size();
 
   if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
