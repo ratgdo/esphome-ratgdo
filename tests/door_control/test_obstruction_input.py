@@ -127,6 +127,14 @@ def test_checks_go_on_when_millis_rolls_over(beam: Input) -> None:
     )
 
 
+def test_checks_go_on_past_65_s_of_uptime(beam: Input) -> None:
+    """The time of the last check is kept in 16 bits."""
+    beam.now = 2**16 - 20
+    beam.loop(0)
+    assert beam.pulses(7).loop(DUE_MS - 1) is None
+    assert beam.loop(1) == Check(7, DUE_MS, awake=True, line_high=True)
+
+
 def test_without_a_pin_the_line_reads_low(no_pin: Input) -> None:
     no_pin.setup()
     assert no_pin.line(1).loop() == Check(0, DUE_MS, awake=False, line_high=False)
