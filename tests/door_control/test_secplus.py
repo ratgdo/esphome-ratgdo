@@ -16,6 +16,7 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
+    known_bug,
     press_packet,
     pressed,
     saved_calibration,
@@ -1005,6 +1006,21 @@ def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.575
     sp2.wait(2000)
     assert sp2.door_position == 0.775
+
+
+@known_bug("the ignored move's direction is kept for the next move")
+@pytest.mark.parametrize(
+    ("ignored", "moves", "shown"),
+    [(0.9, "CLOSING", 0.3), (0.1, "OPENING", 0.7)],
+    ids=["up_then_close", "down_then_open"],
+)
+def test_a_move_after_an_ignored_one_shows_its_own_direction(
+    sp2: Door, ignored: float, moves: str, shown: float
+) -> None:
+    sp2.durations(10, 10).received("STOPPED")  # position not known: guesses 0.5
+    sp2.position(ignored).wait(20_000)  # the opener ignores it
+    sp2.received(moves).wait(2000)  # from the wall
+    assert sp2.door_position == pytest.approx(shown), sp2.trace()
 
 
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
