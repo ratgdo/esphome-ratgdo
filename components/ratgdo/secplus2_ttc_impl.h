@@ -14,7 +14,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_send_due_(const Command &cmd
   switch (cmd.type()) {
     case CommandType::TTC_SET_LIMIT:
     case CommandType::TTC_ACTION: {
-      if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED || !is_ttc_limit_packet(cmd)) {
+      if (this->ttc_flags_.phase != TtcPhase::LIMIT_QUEUED) {
         return true;
       }
       const char *detail = "";
@@ -26,13 +26,6 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_send_due_(const Command &cmd
       this->end_ttc_request_();
       return false;
     }
-    case CommandType::TTC_STATE:
-      // ratgdo's answer: only while still counting
-      if (*this->parent_()->ttc_state == TtcState::TTC_ENABLED_COUNTING) {
-        return true;
-      }
-      ESP_LOGD(TAG, "Auto close check answer dropped: no longer needed");
-      return false;
     default:
       return true;
   }
@@ -169,10 +162,8 @@ template<typename Host> void Secplus2Ttc<Host>::query_ttc_(CommandType type, uin
       break;
     case TtcPhase::QUERYING:
     case TtcPhase::AWAITING_STATE:
-    case TtcPhase::TOGGLE_QUEUED:
+    default:  // TOGGLE_QUEUED stopped the timer, and ttc_limit_phase_() covers the limit's
       warn_not_sent(LOG_STR("hold"), LOG_STR("no TTC state reply"));
-      break;
-    default:
       break;
   }
   this->end_ttc_request_();

@@ -11,9 +11,6 @@
 namespace esphome::ratgdo::secplus2 {
 
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
-  if (action == DoorAction::UNKNOWN) {
-    return;
-  }
   this->queue_command_(door_press(action));
 }
 
@@ -286,14 +283,14 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   this->sync_reply_received();  // asked for or not, the opener is listening
   const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
   ratgdo->received(door_state);
-  ratgdo->received(to_LightState((cmd.byte2 >> 1) & 1, LightState::UNKNOWN));
-  ratgdo->received(to_LockState((cmd.byte2 & 1), LockState::UNKNOWN));
-  const ObstructionState obstruction = to_ObstructionState((cmd.byte1 >> 6) & 1, ObstructionState::UNKNOWN);
+  ratgdo->received((cmd.byte2 & 0x02) != 0 ? LightState::ON : LightState::OFF);
+  ratgdo->received((cmd.byte2 & 0x01) != 0 ? LockState::LOCKED : LockState::UNLOCKED);
+  const ObstructionState obstruction = (cmd.byte1 & 0x40) != 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
   if (!this->door_flags_.beam_reported ||
       (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) {  // see beam_received_()
     ratgdo->received(obstruction);
   }
-  ratgdo->received(to_LearnState((cmd.byte2 >> 5) & 1, LearnState::UNKNOWN));
+  ratgdo->received((cmd.byte2 & 0x20) != 0 ? LearnState::ACTIVE : LearnState::INACTIVE);
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     this->check_battery_(cmd.byte1);
   }

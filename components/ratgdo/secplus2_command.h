@@ -59,9 +59,7 @@ struct Command {
   void set_nibble(uint8_t nibble) { this->type_nibble_ = pack(this->type(), nibble); }
   // A door button press, not its release
   bool is_door_press() const;
-  bool operator==(const Command &other) const {
-    return this->type_nibble_ == other.type_nibble_ && this->byte1 == other.byte1 && this->byte2 == other.byte2;
-  }
+  bool operator==(const Command &other) const = default;
 
  private:
   static constexpr uint16_t TYPE_MASK = 0x0fff;

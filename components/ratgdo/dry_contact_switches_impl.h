@@ -73,7 +73,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
+      if (action != DoorAction::STOP) {
         door.set_pending_(DoorPending::STOP);
       }
     }
@@ -111,10 +111,6 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
       ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
     }
     return false;
-  }
-  if (after == DoorState::STOPPED) {
-    door.stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
-    return true;
   }
   if (protocol_t<Door>::press_ruled_out(door, press)) {
     return true;  // the command is dropped: this press alone would send the door the other way
