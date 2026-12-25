@@ -28,9 +28,9 @@ def dc(dc: Door, request: pytest.FixtureRequest) -> Door:
     return dc.reverse_counting() if request.param else dc
 
 
-def learn(d: Door, rate: int = RATE, checks: int = BLOCK) -> None:
+def learn(d: Door, rate: int = RATE, checks: int = BLOCK, elapsed_ms: int = 50) -> None:
     for _ in range(checks):
-        assert not d.beam_break(rate)
+        assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
 
 
 def closing(d: Door) -> Door:
@@ -204,6 +204,33 @@ def test_a_late_check_is_normalized(dry: Door) -> None:
     assert not dry.beam_break(16, elapsed_ms=51)
     assert not dry.beam_break(19, elapsed_ms=60)
     assert dry.beam_break(12, elapsed_ms=60)
+
+
+@pytest.mark.parametrize(
+    ("elapsed_ms", "low"), [(59, False), (60, True)], ids=["12.71", "12.50"]
+)
+def test_parts_of_a_pulse_count_in_the_rate(
+    dry: Door, elapsed_ms: int, low: bool
+) -> None:
+    """16 pulses in 51 ms are 15.69 per check, so the threshold is 12.69."""
+    closing(dry)
+    learn(dry, rate=16, elapsed_ms=51)
+    assert dry.beam_break(15, elapsed_ms=elapsed_ms) == low
+
+
+def test_a_rate_below_the_margin_leaves_no_beam_break(dry: Door) -> None:
+    """4 pulses per 150 ms are 1.3 per check, below the margin of 3: no check can be a beam break."""
+    closing(dry)
+    learn(dry, rate=4, elapsed_ms=150)
+    assert not dry.beam_break(1)
+
+
+def test_a_noisy_pin_does_not_overflow_the_rate(dry: Door) -> None:
+    """2 MHz, more than the board can count."""
+    closing(dry)
+    learn(dry, rate=100000)
+    assert not dry.beam_break(100000)
+    assert dry.beam_break(99996)
 
 
 def test_the_rate_follows_a_slower_sensor_while_the_door_is_at_rest(dry: Door) -> None:
@@ -953,6 +980,14 @@ def test_twenty_slow_checks_out_of_thirty_are_learned(dry: Door) -> None:
     learn(dry)
     assert checks(dry, [10] + [RATE] * 10) == [True] + [False] * 10
     assert checks(dry, [10] * 19) == [True] * 18 + [False]
+
+
+def test_the_log_shows_a_slower_sensors_rate(dry: Door) -> None:
+    closing(dry)
+    learn(dry)
+    m = dry.mark()
+    assert checks(dry, [12] * 20) == [True] * 19 + [False]
+    assert dry.logs("slower than learned, 12 per check", m), dry.trace(m)
 
 
 def test_a_beam_break_long_ago_does_not_count_toward_a_slower_sensor(dry: Door) -> None:

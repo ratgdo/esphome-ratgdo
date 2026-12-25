@@ -12,31 +12,6 @@ namespace esphome::ratgdo {
 const float DOOR_POSITION_UNKNOWN = -1.0;
 const float DOOR_DELTA_UNKNOWN = -2.0;
 
-// What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
-// its next state (on encoder builds, when the stopped watchdog fires); until then:
-//   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
-//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
-//   CLOSE     door_close() once the door is at rest (Close while closing behind a STOP or a
-//             position move), with its TOGGLE fallback when no obstruction sensor is detected
-//   CLOSE_AFTER_STOP  Close while opening: at STOPPED the action a Close from STOPPED sends (an
-//             explicit CLOSE on dry contact encoder builds), door_close() if the door opened
-//             all the way instead
-//   POSITION  move to door_pending_position_ once the door is at rest
-//   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
-//             intent so a second wrong-way start is not corrected again
-// Any other command replaces it. A STOP that the door never answers expires; on dry contact
-// encoder builds the others wait for the stopped watchdog, which always ends a move.
-enum class DoorPending : uint8_t {
-  NONE,
-  STOP,
-  OPEN,
-  CLOSE,
-  POSITION,
-  CLOSE_AFTER_STOP,
-  RETRY_OPEN,
-  RETRY_CLOSE,
-};
-
 // The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still
@@ -128,7 +103,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // the door has not left its end
   inline void ESPHOME_ALWAYS_INLINE arm_position_stop_(uint32_t after_ms, uint8_t waits);
   // Drops what waits behind a STOP, a move's timer and the direction to correct to
-  inline void ESPHOME_ALWAYS_INLINE drop_move_();
+  void drop_move_();
   // Calls off what ratgdo had planned and sends nothing
   void call_off_planned_();
   // The protocol cannot send a door command now (door_command_blocked()): the newest command still
@@ -152,17 +127,17 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   CalledOff supersede_unsent_();
   // A press that sends nothing: the protocol drops what an earlier press left under way
   void sends_nothing_() { this->host_()->protocol_.door_press_skipped(); }
-  // How long after the door should have reached its end query_status_unless_at_() waits for the report
-  static constexpr int END_REPORT_WAIT_S = 2;
-  void query_status_unless_at_(DoorState end, float after_s);
-  // Calls off query_status_unless_at_()'s read
-  void cancel_status_read_();
   void send_close_();
   DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
   bool cancel_delayed_action_();
+  // Sends a press, after the closing delay if it closes or may close the door. closes: it is a Close, also as
+  // its TOGGLE fallback, and may be dropped as the delay ends
+  void send_or_hold_back_(DoorAction action, bool closes);
 #else
-  bool cancel_delayed_action_() { return false; }  // nothing is ever held back
+  // nothing is ever held back
+  bool cancel_delayed_action_() { return false; }
+  void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
   bool moving_(DoorState state);
   // How long a full move that way takes, in seconds; 0 for unknown
