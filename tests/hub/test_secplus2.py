@@ -498,10 +498,9 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
         first = Board(firmware).wait(SAVED_MS).shown("Client ID")
     (saved,) = tmp_path.glob("*.prefs")
     data = saved.read_bytes()
-    assert data.count(struct.pack("<f", first)) == 1
-    saved.write_bytes(
-        data.replace(struct.pack("<f", first), struct.pack("<f", 0x7FF538))
-    )
+    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
+    assert data.count(old) == 1
+    saved.write_bytes(data.replace(old, off_step))
     with boot(library, tmp_path) as firmware:
         replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
     with boot(library, tmp_path) as firmware:
