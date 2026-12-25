@@ -89,6 +89,7 @@ static constexpr uint32_t EMULATION_SLOT_MS = 250;  // between two of them
 // How long ratgdo looks for a wall panel before it emulates one, checking every PANEL_CHECK_MS
 static constexpr uint32_t PANEL_SEARCH_MS = 35000;
 static constexpr uint32_t PANEL_CHECK_MS = 2000;
+static_assert(PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS < UINT16_MAX, "its start is kept in 16 bits");
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
 // LATE_PANEL_WINDOW slots of EMULATION_SLOT_MS, end the emulation; a panel sends about 12 in that time
@@ -340,8 +341,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_status_query_{0};
+  // In 16 bits: an age wraps after 65 s, and is looked at several times before that
+  uint16_t wall_panel_emulation_start_{0};
+  uint16_t last_status_query_{0};
   QueuedPress door_press_{QueuedPress::NONE};
   DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
   DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
