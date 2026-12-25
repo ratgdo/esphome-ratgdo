@@ -174,7 +174,7 @@ def test_countdown_before_counting_is_counting_starting(sp2: Door) -> None:
     m = sp2.mark()
     sp2.ttc_countdown(300).wait(200).ttc_state(COUNTING).wait(1000)
     assert sp2.published(m) == ["ttc Counting", "countdown 300"]
-    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.ttc_log_texts(mark=m) == []
     assert sp2.transmits(m) == []
 
 
@@ -190,7 +190,7 @@ def test_countdown_while_holding_is_counting_starting(sp2: Door) -> None:
     ttc_report(sp2, HOLDING)
     m = sp2.mark()
     sp2.ttc_countdown(240).wait(COUNTING_CHECK_MS - 1)
-    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.ttc_log_texts(mark=m) == []
     assert sp2.transmits(m) == []
     assert sp2.published(m) == ["ttc Counting", "countdown 240"]
 
@@ -200,7 +200,7 @@ def test_countdown_zero_while_ready_is_ignored(sp2: Door) -> None:
     ttc_report(sp2, READY)
     m = sp2.mark()
     sp2.ttc_countdown(0).wait(1000)
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "D TTC countdown 0s ignored: the state is Ready"
     ]
     assert sp2.transmits(m) == []
