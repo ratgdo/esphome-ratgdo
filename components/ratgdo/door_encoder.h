@@ -68,8 +68,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings &saved);
 
  protected:
-  // From the hub's setup() and loop(): the pins, and the steps they counted
-  void encoder_setup_() { this->host_()->encoder_input_.setup(); }
+  // From the hub's loop(): the steps the pins counted
   void encoder_loop_() {
     const int16_t steps = this->host_()->encoder_input_.take_steps();
     if (steps != 0) {
@@ -128,7 +127,6 @@ inline constexpr bool ENCODER_FITTED = false;
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  protected:
-  constexpr void encoder_setup_() const {}
   constexpr void encoder_loop_() const {}
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }

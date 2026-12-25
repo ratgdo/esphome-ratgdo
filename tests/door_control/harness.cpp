@@ -683,7 +683,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   using DoorEncoder<FakeHost>::stop_called_off_;
   using DoorEncoder<FakeHost>::move_starting_;
   using DoorEncoder<FakeHost>::show_arrived_;
-  using DoorEncoder<FakeHost>::encoder_setup_;
   using DoorEncoder<FakeHost>::encoder_loop_;
 
   // The other states a Security+ 2.0 STATUS packet carries
@@ -879,8 +878,7 @@ void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 #ifdef RATGDO_USE_ENCODER
 void de_sync(FakeHost *h) { h->encoder_sync(); }
 #endif
-// The hub's setup() and loop()
-void de_setup(FakeHost *h) { h->encoder_setup_(); }
+// The hub's loop()
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
@@ -1415,14 +1413,10 @@ struct EncoderPins {
   esphome::InternalGPIOPin a;
   esphome::InternalGPIOPin b;
   esphome::ratgdo::EncoderInput input;
-  EncoderPins() {
-    this->input.set_pin_a(&this->a);
-    this->input.set_pin_b(&this->b);
-  }
 };
 EncoderPins *ei_new() { return new EncoderPins(); }
 void ei_free(EncoderPins *p) { delete p; }
-void ei_setup(EncoderPins *p) { p->input.setup(); }
+void ei_setup(EncoderPins *p) { p->input.setup(&p->a, &p->b); }
 // The pin that changed interrupts. Where both do, the levels change before the one interrupt runs, as
 // when it comes too late for one edge
 void ei_pins(EncoderPins *p, int a, int b) {
@@ -1438,10 +1432,7 @@ int ei_take_steps(EncoderPins *p, uint32_t now) {
   return p->input.take_steps();
 }
 
-void de_wire(FakeHost *h, EncoderPins *p) {
-  h->set_encoder_pin_a(&p->a);
-  h->set_encoder_pin_b(&p->b);
-}
+void de_wire(FakeHost *h, EncoderPins *p) { h->setup_encoder_pins(&p->a, &p->b); }
 
 // An EncoderTracker on its own, for test_encoder_tracker.py
 using esphome::ratgdo::EncoderTracker;

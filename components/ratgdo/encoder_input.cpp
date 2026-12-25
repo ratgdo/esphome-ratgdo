@@ -4,17 +4,17 @@
 
 namespace esphome::ratgdo {
 
-void EncoderInput::setup() {
-  this->pin_a_->setup();
-  this->pin_b_->setup();
-  this->isr_pin_a_ = this->pin_a_->to_isr();
-  this->isr_pin_b_ = this->pin_b_->to_isr();
-  this->pin_a_->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
-  this->pin_b_->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
+void EncoderInput::setup(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b) {
+  pin_a->setup();
+  pin_b->setup();
+  this->isr_pin_a_ = pin_a->to_isr();
+  this->isr_pin_b_ = pin_b->to_isr();
+  pin_a->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
+  pin_b->attach_interrupt(EncoderInput::isr, this, gpio::INTERRUPT_ANY_EDGE);
   // Initialise prev_state_ from the actual pin levels so the first ISR fire
   // gets a valid transition rather than always-from-00.
-  bool pa = this->pin_a_->digital_read();
-  bool pb = this->pin_b_->digital_read();
+  bool pa = pin_a->digital_read();
+  bool pb = pin_b->digital_read();
   {
     InterruptLock lock;
     this->prev_state_ = (static_cast<uint8_t>(pa) << 1) | static_cast<uint8_t>(pb);

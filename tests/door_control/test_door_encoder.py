@@ -104,7 +104,6 @@ def test_without_encoder_presses_and_stops_leave_no_trace(door: Door) -> None:
 def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
     door.received("OPEN")
     m = door.mark()
-    door.lib.de_setup(door.h)
     door.wait(100)
     door.lib.de_loop(door.h)
     assert not door.since(m), door.trace(m)
@@ -115,10 +114,9 @@ def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
 
 @pytest.fixture
 def pins(door: Door) -> Iterator[ctypes.c_void_p]:
-    """Pins wired to the door, set up by the hub."""
+    """Pins wired to the door."""
     p = door.lib.ei_new()
     door.lib.de_wire(door.h, p)
-    door.lib.de_setup(door.h)
     yield p
     door.lib.ei_free(p)
 
