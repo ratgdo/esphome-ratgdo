@@ -1,0 +1,55 @@
+#include "hub_secplus2.h"
+
+#include "common.h"
+#include "paired_devices.h"
+
+#include "esphome/core/log.h"
+
+namespace esphome::ratgdo {
+
+ESPHOME_LOG_TAG(TAG, "ratgdo");
+
+void HubSecplus2::received(const LearnState learn_state) {
+  ESP_LOGD(TAG, "Learn state=%s", LOG_STR_ARG(LearnState_to_string(learn_state)));
+  this->learn_state = learn_state;
+}
+
+void HubSecplus2::received(const Openings openings) {
+  if (openings.flag == 0 || *this->openings != 0) {
+    this->openings = openings.count;
+    ESP_LOGD(TAG, "Openings: %d", *this->openings);
+  } else {
+    ESP_LOGD(TAG, "Ignoring openings, not from our request");
+  }
+}
+
+void HubSecplus2::received(const PairedDeviceCount pdc) {
+  ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
+
+  store_paired_count(*this, pdc);
+}
+
+// The TTC state sensor follows the opener's TTC_STATE broadcasts
+void HubSecplus2::received(const TtcState state) {
+  ESP_LOGD(TAG, "TTC state=%s", LOG_STR_ARG(ttc_state_log_str(state)));
+  this->ttc_state = state;
+}
+
+void HubSecplus2::received(const TtcLimit limit) {
+  ESP_LOGD(TAG, "TTC limit=%us", limit.seconds);
+  this->ttc_limit = limit.seconds;
+}
+
+void HubSecplus2::received(const TtcCountdown countdown) {
+  if (countdown.seconds != TTC_SECONDS_UNKNOWN) {
+    ESP_LOGD(TAG, "TTC countdown=%us", countdown.seconds);
+  }
+  this->ttc_countdown = countdown.seconds;
+}
+
+void HubSecplus2::received(const BatteryState battery_state) {
+  ESP_LOGD(TAG, "Battery state=%s", LOG_STR_ARG(BatteryState_to_string(battery_state)));
+  this->battery_state = battery_state;
+}
+
+}  // namespace esphome::ratgdo
