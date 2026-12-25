@@ -224,7 +224,7 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
 
   const bool calibrated = this->host_()->encoder_.calibrated();
   if (calibrated) {
-    this->host_()->door_position = this->host_()->encoder_.moving_position();
+    this->host_()->set_door_position(this->host_()->encoder_.moving_position());
   }
 
   // As the only source, a calibration move reports motion too, so a Stop is accepted
@@ -357,7 +357,7 @@ template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   if (!this->host_()->encoder_.calibrated()) {
     return;
   }
-  this->host_()->door_position = this->host_()->encoder_.position();
+  this->host_()->set_door_position(this->host_()->encoder_.position());
 
   ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d",
            this->host_()->encoder_.count(), this->host_()->encoder_.min_count(), this->host_()->encoder_.max_count(),

@@ -93,6 +93,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_emulating",
     "dc_sp1_to_command_type",
     "dc_sp1_lock",
+    "dc_sp1_enqueue",
     "dc_sp1_run",
 }
 SECPLUS2_ONLY = {
@@ -276,15 +277,8 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_beam_rules_out": ([ctypes.c_int] * 6, ctypes.c_int),
         "dc_state": ([h], ctypes.c_int),
         "dc_position": ([h], ctypes.c_float),
-        "dc_position_subscribers": (
-            [
-                ctypes.POINTER(ctypes.c_float),
-                ctypes.c_int,
-                ctypes.POINTER(ctypes.c_int),
-                ctypes.POINTER(ctypes.c_float),
-            ],
-            None,
-        ),
+        "dc_door_state_calls": ([h], ctypes.c_int),
+        "dc_set_position": ([h, ctypes.c_float], None),
         "dc_subscribe_twice": ([ctypes.c_int], None),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
@@ -322,6 +316,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_start_wall_panel_search": ([h], None),
         "dc_sp1_emulating": ([h], ctypes.c_int),
         "dc_sp1_lock": ([h, ctypes.c_int], None),
+        "dc_sp1_enqueue": ([h, ctypes.c_int], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
@@ -731,6 +726,10 @@ class Door:
         actions = ("UNLOCK", "LOCK", "TOGGLE")
         return self._call(self.lib.dc_sp1_lock, actions.index(action))
 
+    def enqueue(self, byte: int) -> Door:
+        """Security+ 1.0: a byte put straight into the transmit queue."""
+        return self._call(self.lib.dc_sp1_enqueue, byte)
+
     def run(self, ms: int, *, busy: bool = False) -> Door:
         """Security+ 1.0: ms of Secplus1::loop() with nothing read, which sends the queued bytes
         as they come due (see sent()); busy: other traffic keeps the bus busy, so nothing goes
@@ -975,14 +974,13 @@ class Door:
     def manually_operated(self) -> bool:
         return bool(self.lib.dc_manually_operated(self.h))
 
-    def position_subscribers(self, *positions: float) -> list[tuple[int, float]]:
-        """Two door_state subscribers while the door goes through positions, as in the firmware:
-        how often each ran and the position it read last.
-        """
-        calls, seen = (ctypes.c_int * 2)(), (ctypes.c_float * 2)()
-        values = (ctypes.c_float * len(positions))(*positions)
-        self.lib.dc_position_subscribers(values, len(positions), calls, seen)
-        return list(zip(calls, seen, strict=True))
+    def set_position(self, position: float) -> Door:
+        return self._call(self.lib.dc_set_position, position)
+
+    @property
+    def door_state_calls(self) -> int:
+        """How often the subscriber of the door state has run; it hears of a new position too."""
+        return self.lib.dc_door_state_calls(self.h)
 
     def subscribe_twice(self, value: int) -> Door:
         """Two functions subscribe to a value with room for one, then it changes to value."""

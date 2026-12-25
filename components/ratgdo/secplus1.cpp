@@ -62,7 +62,7 @@ void Secplus1::sync() {
   this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
-      this->ratgdo_->sync_failed = true;
+      this->ratgdo_->sync_failed();
     }
   });
 }
