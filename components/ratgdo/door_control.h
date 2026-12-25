@@ -119,6 +119,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void door_at_rest_(DoorState door_state);
   void arm_pending_expiry_();
   inline void ESPHOME_ALWAYS_INLINE pending_expired_();
+  // The protocol calls this for each press as it goes out, not when DoorControl asks for it: a press can wait
+  // for the line or for the press before it. Security+ 1.0 also calls it, with pressed false, for a command
+  // that needs no press
   void door_sent_(DoorAction action, bool pressed = true);
   void stop_then_(DoorPending next, bool asked = false);
   // The STOP that ends a move to a position goes out after_ms from now; up to waits times later while
@@ -154,7 +157,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void query_status_unless_at_(DoorState end, float after_s);
   // Calls off query_status_unless_at_()'s read
   void cancel_status_read_();
-  void send_action_(DoorAction action);
   void send_close_();
   DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY

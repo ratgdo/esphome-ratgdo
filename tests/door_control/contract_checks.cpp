@@ -17,8 +17,8 @@ struct ProbeDoor {};
 template<typename T> constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 
 // A valid protocol for this build: every hook and flag. Each check below derives from it and declares
-// one member again, which hides the valid one; two flags the contract ties together are arguments
-template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
+// one member again, which hides the valid one
+struct Probe {
   void door_press_skipped() {}
   static constexpr bool BLOCKS_DOOR_COMMANDS = false;
   static bool door_command_blocked(auto &) { return false; }
@@ -48,8 +48,7 @@ template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
   static bool beam_break(uint32_t, uint32_t, bool) { return false; }
   static ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  static constexpr bool REPORTS_PRESS_SENT = REPORTS_SENT;
-  static constexpr bool STOP_WAIT_FROM_SEND = STOP_FROM_SEND;
+  static constexpr bool STOP_WAIT_FROM_SEND = false;
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   static constexpr bool REPORTS_STOPS = true;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
@@ -57,7 +56,7 @@ template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
 
 // A protocol valid but for the members given, which must fail the contract; why is the rule it breaks
 #define REJECTS(name, why, ...) \
-  struct name : Probe<> { \
+  struct name : Probe { \
     __VA_ARGS__ \
   }; \
   static_assert(!valid<name>, why)
@@ -66,15 +65,18 @@ template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
   REJECTS(Missing_##member, "a missing " #member " must fail the contract", static void member() = delete;)
 // The same with a flag that converts to the valid one's value as a constant, but is not a bool
 #define REJECTS_NOT_BOOL(flag) \
-  REJECTS(NotBool_##flag, #flag " must be a bool", static constexpr std::bool_constant<Probe<>::flag> flag{};)
+  REJECTS(NotBool_##flag, #flag " must be a bool", static constexpr std::bool_constant<Probe::flag> flag{};)
 // The same with a flag that is a const bool, but whose value if constexpr cannot read
 #define REJECTS_NOT_CONSTANT(flag) \
   REJECTS(NotConstant_##flag, #flag " must be a constant expression", static const bool flag;)
+// Each way to get a flag wrong
+#define REJECTS_BAD_FLAG(flag) \
+  REJECTS_MISSING(flag); \
+  REJECTS_NOT_BOOL(flag); \
+  REJECTS_NOT_CONSTANT(flag)
 
-// The positive controls: the baseline passes, so each check below fails for its own reason
-static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the contract");
-// Waiting from the send, with the presses reported, is valid
-static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
+// The positive control: the baseline passes, so each check below fails for its own reason
+static_assert(valid<Probe>, "a protocol with every hook and flag satisfies the contract");
 // A hook function left out
 REJECTS_MISSING(door_press_skipped);
 REJECTS_MISSING(door_command_blocked);
@@ -346,29 +348,11 @@ REJECTS(
     PinObstructionStateNotStatic, "pin_obstruction_state() must be static",
     ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; });
 
-// A flag left out
-REJECTS_MISSING(CLOSE_FALLBACK_AS_SENT);
-REJECTS_MISSING(REPORTS_PRESS_SENT);
-REJECTS_MISSING(STOP_WAIT_FROM_SEND);
-REJECTS_MISSING(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_MISSING(REPORTS_STOPS);
-REJECTS_MISSING(BLOCKS_DOOR_COMMANDS);
-
-// A flag of the wrong type
-REJECTS_NOT_BOOL(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_BOOL(REPORTS_PRESS_SENT);
-REJECTS_NOT_BOOL(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_BOOL(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_BOOL(REPORTS_STOPS);
-REJECTS_NOT_BOOL(BLOCKS_DOOR_COMMANDS);
-
-// A flag that is not a constant
-REJECTS_NOT_CONSTANT(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_CONSTANT(REPORTS_PRESS_SENT);
-REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_CONSTANT(REPORTS_STOPS);
-REJECTS_NOT_CONSTANT(BLOCKS_DOOR_COMMANDS);
+REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
+REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
+REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_BAD_FLAG(REPORTS_STOPS);
+REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 
 // How long the wait behind a STOP runs
 REJECTS_MISSING(STOP_ANSWER_WAIT_MS);
@@ -376,9 +360,5 @@ REJECTS(StopAnswerWaitNotUint32, "STOP_ANSWER_WAIT_MS must be a uint32_t",
         static constexpr float STOP_ANSWER_WAIT_MS = 3000;);
 REJECTS(StopAnswerWaitNotConstant, "STOP_ANSWER_WAIT_MS must be a constant expression",
         static const uint32_t STOP_ANSWER_WAIT_MS;);
-
-// The dependencies between hooks:
-// Waiting from the send needs the presses reported
-static_assert(!valid<Probe<true, false>>, "waiting from the send without REPORTS_PRESS_SENT must fail the contract");
 
 }  // namespace esphome::ratgdo::contract_checks

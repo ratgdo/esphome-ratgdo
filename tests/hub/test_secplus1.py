@@ -242,3 +242,9 @@ def test_a_number_of_security_plus_2_is_kept_and_sends_nothing(
     with_panel.command(name, value).panel(5000)
     assert with_panel.shown(name) == value
     assert not with_panel.sent
+
+
+def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
+    assert not emulating.firmware.fw_line_released()
+    emulating.firmware.fw_shut_down()
+    assert emulating.firmware.fw_line_released()
