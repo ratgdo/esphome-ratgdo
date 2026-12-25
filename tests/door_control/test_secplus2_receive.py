@@ -56,8 +56,8 @@ def test_junk_alone_reads_nothing(sp2: Door) -> None:
     assert sp2.uart(0xFF, 0x12).read() is None
     assert sp2.unread == 0
     assert sp2.log_texts("Ignoring") == [
-        "1 Ignoring byte (0): FF",
-        "1 Ignoring byte (0): 12",
+        "D Ignoring byte (0): FF",
+        "D Ignoring byte (0): 12",
     ]
 
 
