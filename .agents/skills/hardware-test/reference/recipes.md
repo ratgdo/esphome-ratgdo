@@ -105,6 +105,10 @@ not replace the wobble row: with no step back the encoder's last direction point
   for any change that holds a Stop back; a build can pass every other row and still let the door run on here. Then
   let the door run to its real end without a Stop, and check that the end is learned and the next full move the
   other way ends right.
+- **A door that starts the wrong way** (dry contact encoder, calibrated, from mid travel; ratgdo/esphome-ratgdo#1076):
+  first step the wrong way 0.6 s after the Open or Close. Expect `Wrong direction detected` at 0.7 s, the STOP 0.5 s
+  later and the command again about 2.3 s after the STOP, once the door rests. A Close with the beam blocked before the
+  door goes up gets no STOP and no second Close, also not after the beam clears.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
