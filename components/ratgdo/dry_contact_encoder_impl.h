@@ -81,8 +81,6 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
   // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
   door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
                    [&door] { door.door_action(DoorAction::STOP); });
-  // The status read due at the end of the move would show an OPEN or CLOSED the door never reached
-  door.cancel_status_read_();
   // Retry once the encoder reports the door stopped
   door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
 }
