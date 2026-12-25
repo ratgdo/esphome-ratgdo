@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes
 from pathlib import Path
+import struct
 from typing import NamedTuple
 
 import pytest
@@ -486,6 +487,27 @@ def test_the_client_id_and_the_rolling_code_survive_a_restart(
         after = Opener(firmware, ANSWERS).wait(SYNC_MS)
     assert after.client_ids[0] == before.client_ids[0]
     assert after.rolling_codes[0] > before.rolling_codes[-1]
+
+
+def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
+    library: Path, tmp_path: Path
+) -> None:
+    """An ID that does not end in 0x539 gives way to a random one. Rounded up, this one would be
+    0x7FF539, which is never picked at random."""
+    with boot(library, tmp_path) as firmware:
+        first = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    (saved,) = tmp_path.glob("*.prefs")
+    data = saved.read_bytes()
+    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
+    assert data.count(old) == 1
+    saved.write_bytes(data.replace(old, off_step))
+    with boot(library, tmp_path) as firmware:
+        replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    with boot(library, tmp_path) as firmware:
+        after = Board(firmware).shown("Client ID")
+    assert int(replaced) & 0xFFF == 0x539
+    assert replaced != 0x7FF539
+    assert after == replaced
 
 
 @pytest.mark.parametrize(
