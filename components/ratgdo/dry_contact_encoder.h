@@ -56,7 +56,7 @@ class DryContactEncoder {
     const DoorState state = *door.door_state;
     // One step is enough behind an Open or a Close: a STOP or a Toggle must reach a door that closes
     if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
-      return door.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
+      return way_for(door.encoder_.opening());
     }
     return state;
   }

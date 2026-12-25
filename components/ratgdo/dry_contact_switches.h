@@ -27,7 +27,7 @@ class DryContactSwitches {
   // One button reverses a door stopped mid-travel
   template<typename Door>
   static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door &door, float delta, float position) {
-    if (press_reverses(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
+    if (press_reverses(door, action_for(delta > 0))) {
       warn_press_reverses_move(door, position);
       return true;
     }
@@ -130,13 +130,9 @@ class DryContactSwitches {
   static constexpr uint32_t LEAVING_MS = 2000;
 
   // The way an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) asks the door to go
-  static constexpr DoorState way_asked(DoorAction action) {
-    return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
-  }
+  static constexpr DoorState way_asked(DoorAction action) { return way_for(action == DoorAction::OPEN); }
   // The way a door leaves an end
-  static constexpr DoorState way_from(DoorState end) {
-    return end == DoorState::OPEN ? DoorState::CLOSING : DoorState::OPENING;
-  }
+  static constexpr DoorState way_from(DoorState end) { return way_for(end != DoorState::OPEN); }
   // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
   template<typename Door> static DoorState state_after_press(Door &door, DoorAction action);
   template<typename Door> static bool press_reverses(Door &door, DoorAction action);

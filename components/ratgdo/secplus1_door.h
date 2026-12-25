@@ -267,9 +267,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // it can only have turned around by itself
   bool went_wrong_way_(DoorAction action, DoorState s) const {
     const bool opens = action == DoorAction::OPEN;
-    const DoorState other_end = opens ? DoorState::CLOSED : DoorState::OPEN;
-    return this->press_out_.before() != other_end &&
-           (s == other_end || s == (opens ? DoorState::CLOSING : DoorState::OPENING));
+    const DoorState other_end = end_for(!opens);
+    return this->press_out_.before() != other_end && (s == other_end || s == way_for(!opens));
   }
   // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
   // which turns it on some openers, and sent back
@@ -284,7 +283,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // way. Send it if no report came (the opener ignored that press), or if a stopped door goes the
   // other way (a move from the wall was missed). From OPEN or CLOSED it can only have turned around
   static void send_if_wrong_way(Secplus1Door &door, DoorState s) {
-    const DoorAction action = door.press_out_.direction() == DoorState::CLOSING ? DoorAction::CLOSE : DoorAction::OPEN;
+    const DoorAction action = action_for(door.press_out_.direction() != DoorState::CLOSING);
     if (s == DoorState::UNKNOWN || door.went_wrong_way_(action, s)) {
       door.parent_()->door_action(action);  // through DoorControl: a Close has its closing delay
       door.correcting_ = true;

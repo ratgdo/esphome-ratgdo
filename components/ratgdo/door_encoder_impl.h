@@ -73,7 +73,7 @@ template<typename Host> bool DoorEncoder<Host>::report_past_end_(DoorState repor
     auto &host = *this->host_();
     const auto &encoder = host.encoder_;
     const bool closing = reported == DoorState::CLOSING;
-    const DoorState end = closing ? DoorState::CLOSED : DoorState::OPEN;
+    const DoorState end = end_for(!closing);
     if (state_moving(reported) && encoder.calibrated() &&
         (host.dropped_past_end_ == end ||
          (*host.door_state == end && (closing ? encoder.steps_to_closed() : encoder.steps_to_open()) <= 1))) {
@@ -236,7 +236,7 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   if (report_motion) {
     // The way of the move, not of the latest step, so that oscillation noise does not flip the
     // reported door state or cancel the move-to-position timer
-    const DoorState in_motion = host.encoder_.opening() ? DoorState::OPENING : DoorState::CLOSING;
+    const DoorState in_motion = way_for(host.encoder_.opening());
 
     // Check if the door moved in the opposite direction from what was commanded
     protocol_t<Host>::correct_direction(host, in_motion);
@@ -308,7 +308,7 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
   // Use the direction of the move rather than of its last step, so that
   // magnet-hover oscillations at a limit do not corrupt boundary classification.
   const bool decreasing = host.encoder_.direction() < 0;
-  const DoorState boundary_state = host.encoder_.opening() ? DoorState::OPEN : DoorState::CLOSED;
+  const DoorState boundary_state = end_for(host.encoder_.opening());
 
   // A stop ratgdo sent (Stop, a pulse while the door moves, a position timer, a correction) is
   // mid-travel

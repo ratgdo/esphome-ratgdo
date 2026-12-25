@@ -89,12 +89,11 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
 template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, DoorState to, const MoveTimes &times) {
   const bool opens = opening_or_open(to);
   if (state_moving(to)) {
-    const bool seen_from_end =
-        this->host_()->full_move_start != 0 && from == (opens ? DoorState::CLOSED : DoorState::OPEN);
+    const bool seen_from_end = this->host_()->full_move_start != 0 && from == end_for(!opens);
     this->host_()->full_move_start = seen_from_end ? times.began_ms : -1.0f;
     return;
   }
-  const bool arrived = state_at_end(to) && from == (opens ? DoorState::OPENING : DoorState::CLOSING);
+  const bool arrived = state_at_end(to) && from == way_for(opens);
   if (!arrived || this->host_()->full_move_start <= 0 || this->duration_(opens) != 0) {
     return;
   }
@@ -134,7 +133,7 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
   // #298: a close from CLOSED keeps the read its CLOSE armed
   if (protocol_t<Host>::QUERIES_STATUS && !reversed &&
       (opens || from != DoorState::CLOSED || !this->host_()->flags_.status_read_armed)) {
-    this->query_status_unless_at_(opens ? DoorState::OPEN : DoorState::CLOSED, duration);
+    this->query_status_unless_at_(end_for(opens), duration);
   }
 }
 
@@ -311,8 +310,8 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
     case DoorPending::CLOSE:
     case DoorPending::RETRY_CLOSE: {
       const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
-      const DoorAction action = open ? DoorAction::OPEN : DoorAction::CLOSE;
-      if (door_state != (open ? DoorState::OPEN : DoorState::CLOSED)) {
+      const DoorAction action = action_for(open);
+      if (door_state != end_for(open)) {
         ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
         if (pending == DoorPending::OPEN) {
           this->door_open();
@@ -551,7 +550,7 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
   if (!protocol_t<Host>::QUERIES_STATUS || (!opens && action != DoorAction::CLOSE)) {
     return;
   }
-  const DoorState end = opens ? DoorState::OPEN : DoorState::CLOSED;
+  const DoorState end = end_for(opens);
   // With no duration learned there is no deadline: a long first move is not cut short (#194)
   const float after_s = *this->host_()->door_state == end ? AT_END_STATUS_READ_S : this->duration_(opens);
   if (after_s > 0) {
@@ -621,8 +620,8 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, on a board where a report would have answered it
-  const bool again = protocol_t<Host>::REPORTS_STOPS && !there && state != *this->host_()->door_state &&
-                     state == (delta > 0 ? DoorState::OPENING : DoorState::CLOSING);
+  const bool again =
+      protocol_t<Host>::REPORTS_STOPS && !there && state != *this->host_()->door_state && state == way_for(delta > 0);
   if ((this->moving_(state) && !again) || this->host_()->door_pending_ != DoorPending::NONE) {
     this->host_()->door_pending_position_ = position;
     this->stop_then_(DoorPending::POSITION);
@@ -652,7 +651,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
   this->host_()->door_pending_position_ = position;
   this->host_()->flags_.move_to_position = true;
-  this->door_action(delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE);
+  this->door_action(action_for(delta > 0));
 }
 
 template<typename Host> void DoorControl<Host>::received(const ObstructionState obstruction_state) {

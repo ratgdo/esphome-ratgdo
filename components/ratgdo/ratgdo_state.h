@@ -32,6 +32,9 @@ inline bool state_at_end(DoorState state) { return state == DoorState::OPEN || s
 inline bool state_at_rest(DoorState state) {
   return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED;
 }
+// The end a move opens or closes to, and the way it goes
+inline constexpr DoorState end_for(bool opens) { return opens ? DoorState::OPEN : DoorState::CLOSED; }
+inline constexpr DoorState way_for(bool opens) { return opens ? DoorState::OPENING : DoorState::CLOSING; }
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
@@ -84,6 +87,8 @@ ENUM(PairedDevice, uint8_t, (ALL, 0), (REMOTE, 1), (KEYPAD, 2), (WALL_CONTROL, 3
 ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
 
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))
+// The action that opens or closes the door
+inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::OPEN : DoorAction::CLOSE; }
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t, (NO, 0), (YES, 1))
