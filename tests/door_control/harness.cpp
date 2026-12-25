@@ -207,7 +207,9 @@ template<typename T> class EventValue {
   std::function<void(T)> fn_;
 };
 
-class FakeHost;
+// It has the hub's name, as Secplus1Door keeps a pointer to that
+class RATGDOComponent;
+using FakeHost = RATGDOComponent;
 
 #ifndef PROTOCOL_DRYCONTACT
 // What the packet reader uses of RatgdoUART: the bytes received and not read yet
@@ -228,8 +230,8 @@ template<size_t N> void packet_event(const uint8_t (&packet)[N]) {
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
-// Secplus1 with the members its door sequencing, command handling, wall panel emulation and
-// transmit queue use, and its packet reader; bytes sent are recorded
+// Secplus1 with its real door sequencing, command handling, wall panel emulation, transmit queue
+// and packet reader; bytes sent are recorded
 struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
                       public secplus1::Secplus1Receive<FakeProtocol>,
                       public secplus1::Secplus1Transmit<FakeProtocol> {
@@ -244,20 +246,6 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   using Door::door_status_received_;
   using Door::handle_command_;
 
-  FakeHost *ratgdo_{nullptr};
-  DoorState door_state_{DoorState::UNKNOWN};
-  DoorState maybe_door_state_{DoorState::UNKNOWN};
-  LightState light_state_{LightState::UNKNOWN};
-  LightState maybe_light_state_{LightState::UNKNOWN};
-  LockState lock_state_{LockState::UNKNOWN};
-  LockState maybe_lock_state_{LockState::UNKNOWN};
-  secplus1::WallPanelEmulationState wall_panel_emulation_state_{secplus1::EMULATION_AT_BOOT};
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_status_query_{0};
-  struct {
-    uint8_t door_moving : 1;
-    uint8_t is_0x37_panel : 1;
-  } flags_{};
   FakeUart uart_;
   void print_rx_packet_(const secplus1::RxPacket &) const {}
   optional<secplus1::RxCommand> decode_packet_(const secplus1::RxPacket &packet) const {
@@ -265,7 +253,11 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
     return secplus1::RxCommand{secplus1::to_CommandType(packet[0], secplus1::CommandType::UNKNOWN), packet[1]};
   }
 
-  // Set by the tests
+  // Read or set by the tests
+  using Door::flags_;
+  using Door::light_state_;
+  using Door::lock_state_;
+  using Door::ratgdo_;
   using Receive::last_rx_;
   using Transmit::last_tx_;
 #ifdef ECHO_HANDLING
@@ -427,7 +419,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
+class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -456,7 +448,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->protocol_.set_close_limit(this->protocol_.close_switch);
   }
 #endif
-  FakeHost() {
+  RATGDOComponent() {
     this->protocol_.ratgdo_ = this;
     this->door_state.subscribe([this](DoorState s) {
       this->door_state_calls++;
@@ -1089,9 +1081,7 @@ int dc_sp1_to_command_type(int value, int def) {
 }
 // What sync() does after boot
 void dc_sp1_start_wall_panel_search(FakeHost *h) { h->protocol_.start_wall_panel_search(); }
-int dc_sp1_emulating(FakeHost *h) {
-  return h->protocol_.wall_panel_emulation_state_ == esphome::ratgdo::secplus1::WallPanelEmulationState::RUNNING;
-}
+int dc_sp1_emulating(FakeHost *h) { return h->protocol_.emulating(); }
 // The light and lock states asked for, or reported last: 2 while unknown
 int dc_sp1_light_state(FakeHost *h) { return static_cast<int>(h->protocol_.light_state_); }
 int dc_sp1_lock_state(FakeHost *h) { return static_cast<int>(h->protocol_.lock_state_); }

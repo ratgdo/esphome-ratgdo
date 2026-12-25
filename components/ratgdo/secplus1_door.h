@@ -15,6 +15,10 @@
 #include <type_traits>
 #include <utility>
 
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
+
 namespace esphome::ratgdo::secplus1 {
 
 // clang-format off: one value per line
@@ -112,9 +116,8 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
 // The door command sequencing, door status, received command and wall panel emulation handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The door, light and lock states live in Host; the state of the
-// door, light and lock presses and of the wall panel is here. The definitions are in secplus1_door_impl.h, compiled
-// once in secplus1.cpp; the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
+// Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template<typename Host> class Secplus1Door : public SecplusSharedHooks {
  public:
   void door_action(DoorAction action);
@@ -195,7 +198,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
 
   bool emulating() {
     return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER &&
-           this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING;
+           this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING;
   }
   void set_door_moving(bool moving);
   void set_door_state_expiry();
@@ -299,8 +302,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   void panel_seen_();
 
   Host *host_() { return static_cast<Host *>(this); }
-  // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
-  auto *parent_() { return this->host_()->ratgdo_; }
+  // The hub the protocol reports to. auto: its members are looked up only where it is complete
+  auto *parent_() { return this->ratgdo_; }
 
   // The light's or lock's presses, for one of their bytes in the transmit queue; else nullptr
   ButtonPresses *presses_for_(CommandType cmd) {
@@ -312,8 +315,11 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     return pair == static_cast<uint8_t>(CommandType::TOGGLE_LOCK_PRESS) >> 1 ? &this->lock_presses_ : nullptr;
   }
 
+  RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
+  uint32_t wall_panel_emulation_start_{0};
+  uint32_t last_status_query_{0};
   QueuedPress door_press_{QueuedPress::NONE};
   DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
   DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
@@ -328,6 +334,19 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   bool to_position_{false};  // press_for_ is a move to a position
   bool move_seen_{false};    // a report showed the last move: moved_down_ is not a guess
   bool moved_down_{false};   // the last move was down: from STOPPED a press opens the door
+  // The state confirmed by the opener's reports (for the light and lock, the one asked for until they
+  // settle), and in maybe_ the last report
+  DoorState door_state_{DoorState::UNKNOWN};
+  DoorState maybe_door_state_{DoorState::UNKNOWN};
+  LightState light_state_{LightState::UNKNOWN};
+  LightState maybe_light_state_{LightState::UNKNOWN};
+  LockState lock_state_{LockState::UNKNOWN};
+  LockState maybe_lock_state_{LockState::UNKNOWN};
+  WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
+  struct {
+    uint8_t door_moving : 1;
+    uint8_t is_0x37_panel : 1;
+  } flags_{};
 };
 
 }  // namespace esphome::ratgdo::secplus1
