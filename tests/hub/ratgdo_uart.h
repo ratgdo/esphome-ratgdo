@@ -46,7 +46,7 @@ class RatgdoUART {
     return data;
   }
   void transmit_secplus2_preamble() {}
-  void on_shutdown() {}
+  void on_shutdown() { released = true; }
 
   // Puts a byte on the line, behind those still on it
   static void receive(uint8_t data) {
@@ -68,6 +68,7 @@ class RatgdoUART {
   static inline uint64_t line_free_us;
   static inline std::deque<Byte> received;
   static inline std::vector<uint8_t> sent;
+  static inline bool released = false;  // the driver holds the line released through a restart
 };
 
 }  // namespace esphome::ratgdo
