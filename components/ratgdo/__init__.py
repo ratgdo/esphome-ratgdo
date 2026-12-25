@@ -596,8 +596,8 @@ def type_requirements(
     return validator
 
 
-# Child entities without a class of their own publish their first state from the hub's setup()
-# and log their config from its dump_config(); both hooks are declared under one define.
+# Child entities can publish their first state from the hub's setup() and log their config from its
+# dump_config(); both hooks are declared under one define.
 ENTITY_SETUP = cg.HubFunction(
     "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
 )
@@ -621,6 +621,11 @@ def add_entity_dump(hub, log_fn, label: str, var) -> None:
             automation.parent_ref(var),
         ),
     )
+
+
+def type_label(config: ConfigType) -> str:
+    """An entity's type as its name in the config dump."""
+    return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
 
 
 RATGDO_CLIENT_SCHMEA = cv.Schema(

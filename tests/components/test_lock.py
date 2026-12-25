@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, defines, dump_call, generate_cpp
 
 LOCK_YAML = """
 lock:
@@ -19,10 +19,7 @@ def test_lock_calls(tmp_path: Path) -> None:
     main = generate_cpp(tmp_path, HUB_YAML + LOCK_YAML)
     assert "hub->set_lock_publisher(esphome__hub__lock_fn);" in main
     assert "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);" in main
-    assert (
-        'log_entity_header(esphome__arg_log_tag, "  ", '
-        'LOG_STR_LITERAL("RATGDO Lock"), ::door_lock);'
-    ) in main
+    assert dump_call("log_entity_header", "Lock", "door_lock") in main
 
 
 @pytest.mark.parametrize(
