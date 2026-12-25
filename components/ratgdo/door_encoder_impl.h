@@ -261,13 +261,9 @@ inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::learn_end_at_stop_(bool dec
   const bool first = !host.encoder_.end_known(decreasing);
   host.encoder_.learn_end(decreasing);
   this->encoder_received(boundary_state);
-  if (first) {
-    ESP_LOGD(TAG, "Encoder: initial %s boundary set to %d",
-             LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), host.encoder_.count());
-  } else {
-    ESP_LOGD(TAG, "Encoder: re-set %s boundary to %d",
-             LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")), host.encoder_.count());
-  }
+  ESP_LOGD(TAG, "Encoder: %s %s boundary %s %d", LOG_STR_ARG(first ? LOG_STR("initial") : LOG_STR("re-set")),
+           LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")),
+           LOG_STR_ARG(first ? LOG_STR("set to") : LOG_STR("to")), host.encoder_.count());
 }
 
 template<typename Host>
