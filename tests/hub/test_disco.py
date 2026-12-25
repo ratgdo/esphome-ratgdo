@@ -10,27 +10,28 @@ from pathlib import Path
 
 import pytest
 
-from .firmware import HERE, SAVED_MS, Board, boot, build_firmware
+from .firmware import (
+    DISTANCE_YAML,
+    HERE,
+    HUB_YAML,
+    SAVED_MS,
+    Board,
+    boot,
+    build_firmware,
+)
 
-WITHOUT_DETECTED_YAML = """
-ratgdo:
-  id: hub
+WITHOUT_DETECTED_YAML = (
+    HUB_YAML
+    + """\
   protocol: drycontact
-  output_gdo_pin: 1
-  input_gdo_pin: 2
-  input_obst_pin: 3
   discrete_open_pin: 4
   discrete_close_pin: 5
   discrete_controls: true
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
-sensor:
-  - platform: vl53l4cx
-    id: tof
-  - platform: ratgdo
-    type: distance
-    distance_sensor_id: tof
-    name: Distance
+"""
+    + DISTANCE_YAML
+    + """
 number:
   - platform: ratgdo
     type: target_distance_measurement
@@ -64,6 +65,7 @@ binary_sensor:
     type: vehicle_leaving
     name: Leaving
 """
+)
 YAML = (
     WITHOUT_DETECTED_YAML
     + """
@@ -95,7 +97,6 @@ class Garage(Board):
     def __init__(self, firmware: ctypes.CDLL, *, door_open: bool = False) -> None:
         super().__init__(firmware)
         firmware.beeping.restype = ctypes.c_bool
-        firmware.vehicle_distance.argtypes = [ctypes.c_float]
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
         self.command("Target", TARGET_MM)
         firmware.vehicle_door(door_open, not door_open)
@@ -103,8 +104,7 @@ class Garage(Board):
 
     def readings(self, meters: float, count: int, every_ms: int = READING_MS) -> Garage:
         for _ in range(count):
-            self.firmware.vehicle_distance(meters)
-            self.wait(every_ms)
+            self.distance(meters).wait(every_ms)
         return self
 
     def closed(self) -> Garage:

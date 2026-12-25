@@ -20,8 +20,8 @@ static constexpr uint32_t PRESENCE_DETECT_WINDOW_AFTER_CLOSE = 15000;
 // time
 static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5;  // Minimum percentage of valid in_range_ samples
                                                            // required to detect vehicle
-// The car is gone after this many more readings at 0%, once in_range_ has dropped to 0%. Rounded down, up to two
-// of its 256 readings may still be in range then
+// How many more readings at 0% until the car is gone, once in_range_ has dropped to 0%. That is rounded down: up to
+// two of its 256 readings may still be in range
 static constexpr int OFF_READINGS = 512;
 
 RATGDOComponent *HubVehicle::hub_() { return static_cast<RATGDOComponent *>(this); }
