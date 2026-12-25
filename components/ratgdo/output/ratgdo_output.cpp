@@ -29,7 +29,7 @@ void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state) {
     this->cancel_timeout(TIMEOUT_REPEAT);
     this->play();
     this->repeat_ = true;
-  } else if (state == DoorActionDelayed::NO) {
+  } else {
     this->repeat_ = false;
     this->cancel_timeout(TIMEOUT_REPEAT);
     // stop() calls finished_playback(), which does not replay with repeat_ cleared

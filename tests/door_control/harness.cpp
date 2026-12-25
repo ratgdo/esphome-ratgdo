@@ -45,6 +45,7 @@
 #define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #include "hub_encoder.h"
 #include "observable.h"
+#include "obstruction_input.h"
 #include "ratgdo_state.h"
 #include "text_sensor/ttc_close_at.h"
 #ifdef PROTOCOL_SECPLUSV1
@@ -749,7 +750,7 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
     this->ttc_state = s;
   }
   void received(BatteryState s) {
-    event("received battery %s", BatteryState_to_string(s));
+    event("received battery %s", LOG_STR_ARG(BatteryStateLabels::get_log_str(s)));
     this->battery_state = s;
   }
   void received(TtcLimit l) { this->ttc_limit = l.seconds; }
@@ -911,6 +912,40 @@ void de_setup(FakeHost *h) { h->encoder_setup_(); }
 void de_loop(FakeHost *h) { h->encoder_loop_(); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
+// An ObstructionInput on its own with a pin, for test_obstruction_input.py
+struct BeamPin {
+  esphome::InternalGPIOPin pin;
+  esphome::ratgdo::ObstructionInput input;
+};
+// Stands in for the door: the check it is asked for
+struct BeamCheck {
+  bool asleep;
+  uint32_t *out;
+  bool made{false};
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
+                         const std::function<bool()> &line_high) {
+    this->made = true;
+    this->out[0] = pulses;
+    this->out[1] = elapsed_ms;
+    this->out[2] = awake;
+    this->out[3] = line_high();
+    this->out[4] = now;
+    return this->asleep;
+  }
+};
+BeamPin *oi_new() { return new BeamPin(); }
+void oi_free(BeamPin *p) { delete p; }
+// Without it the board has input_obst_pin: none
+void oi_wire(BeamPin *p) { p->input.set_pin(&p->pin); }
+void oi_setup(BeamPin *p) { p->input.setup(); }
+void oi_line(BeamPin *p, int high) { p->pin.change(high); }
+// loop() at now, the check answering asleep: whether it made one, with what it passed in out
+int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
+  BeamCheck check{.asleep = asleep != 0, .out = out};
+  p->input.loop(now, check);
+  return check.made;
+}
+
 uint32_t dc_now() { return esphome::g_now; }
 void dc_advance(FakeHost *h, uint32_t ms) { h->advance(ms); }
 void dc_stall(FakeHost *h, uint32_t ms) { h->stall(ms); }
@@ -924,6 +959,8 @@ void dc_set_now(FakeHost *h, uint32_t now) {
   h->protocol_.last_tx_ = now - 1000;
 #endif
 }
+// Whether the protocol cannot send a door command now
+int dc_door_command_blocked(FakeHost *h) { return esphome::ratgdo::FakeProtocol::door_command_blocked(*h); }
 int dc_timer_pending(FakeHost *h, const char *name) { return h->timer_pending(name); }
 
 // The value of a DoorPending, which has no names of its own in the firmware; -1 for an unknown name
@@ -1425,10 +1462,12 @@ void ei_setup(EncoderPins *p) { p->input.setup(); }
 // The pin that changed interrupts. Where both do, the levels change before the one interrupt runs, as
 // when it comes too late for one edge
 void ei_pins(EncoderPins *p, int a, int b) {
-  esphome::InternalGPIOPin &changed = p->a.digital_read() != (a != 0) ? p->a : p->b;
-  p->a.set_level(a);
-  p->b.set_level(b);
-  changed.interrupt();
+  if (p->a.digital_read() != (a != 0)) {
+    p->b.set_level(b);
+    p->a.change(a);
+  } else {
+    p->b.change(b);
+  }
 }
 int ei_take_steps(EncoderPins *p, uint32_t now) {
   esphome::g_now = now;

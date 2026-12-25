@@ -94,8 +94,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
     this->host_()->full_move_start = seen_from_end ? times.began_ms : -1.0f;
     return;
   }
-  const bool arrived = opens ? to == DoorState::OPEN && from == DoorState::OPENING
-                             : to == DoorState::CLOSED && from == DoorState::CLOSING;
+  const bool arrived = state_at_end(to) && from == (opens ? DoorState::OPENING : DoorState::CLOSING);
   if (!arrived || this->host_()->full_move_start <= 0 || this->duration_(opens) != 0) {
     return;
   }
@@ -354,8 +353,8 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
-// A Stop, Open, Toggle or position move during the closing delay calls off the close or toggle
-// the delay holds back; true when there was one
+// Calls off the close or toggle the closing delay holds back, for a new door command or as the delay ends
+// with the door closing or closed; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   if (*this->host_()->door_action_delayed != DoorActionDelayed::YES) {
     return false;
@@ -369,6 +368,29 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
     protocol_t<Host>::direction_intended(*this->host_(), 0);
   }
   return true;
+}
+
+template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
+  if (*this->host_()->closing_delay != 0 &&
+      (closes || (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
+    this->host_()->door_action_delayed = DoorActionDelayed::YES;
+    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action, closes] {
+      // The protocol says whether to drop the Close of a door that closes or has closed. A move to a position is
+      // always dropped then: its STOP, timed from the press, would come at the wrong place
+      if (closes && (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
+                     (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
+        this->cancel_delayed_action_();
+        if (*this->host_()->door_state != DoorState::CLOSED) {
+          this->drop_move_();  // at CLOSED a move up that has just started keeps its STOP, as in door_close()
+        }
+        return;
+      }
+      this->host_()->door_action_delayed = DoorActionDelayed::NO;
+      this->host_()->protocol_.door_action(action);
+    });
+    return;
+  }
+  this->host_()->protocol_.door_action(action);
 }
 #endif
 
@@ -456,11 +478,7 @@ template<typename Host> void DoorControl<Host>::door_close() {
 // A protocol that picks a Close's TOGGLE fallback as it goes out (Security+ 2.0, door_press_due())
 // is given the CLOSE
 template<typename Host> void DoorControl<Host>::send_close_() {
-  if constexpr (protocol_t<Host>::CLOSE_FALLBACK_AS_SENT) {
-    this->door_action(DoorAction::CLOSE);
-  } else {
-    this->door_action(this->close_action_());
-  }
+  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : this->close_action_(), true);
 }
 
 template<typename Host> void DoorControl<Host>::cancel_status_read_() {
@@ -575,19 +593,7 @@ template<typename Host> void DoorControl<Host>::door_toggle() {
 }
 
 template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
-#ifdef RATGDO_USE_CLOSING_DELAY
-  if (*this->host_()->closing_delay > 0 &&
-      (action == DoorAction::CLOSE ||
-       (action == DoorAction::TOGGLE && *this->host_()->door_state != DoorState::CLOSED))) {
-    this->host_()->door_action_delayed = DoorActionDelayed::YES;
-    this->host_()->set_timeout(TIMEOUT_DOOR_ACTION, *this->host_()->closing_delay * 1000, [this, action] {
-      this->host_()->door_action_delayed = DoorActionDelayed::NO;
-      this->host_()->protocol_.door_action(action);
-    });
-    return;
-  }
-#endif
-  this->host_()->protocol_.door_action(action);
+  this->send_or_hold_back_(action, action == DoorAction::CLOSE);
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
@@ -691,7 +697,6 @@ template<typename Host> void DoorControl<Host>::schedule_door_position_sync() {
 
 template<typename Host> void DoorControl<Host>::door_position_update() {
   if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN ||
-      this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN ||
       this->host_()->door_move_delta == 0) {  // at the end it moves to: nothing to count
     return;
   }

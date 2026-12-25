@@ -41,7 +41,7 @@ class ButtonPresses {
     if (releases != 0) {
       this->press_ = QueuedPress::NONE;
       this->stage_ = TIMING + releases;
-    } else if (this->stage_ > TIMING) {
+    } else {
       this->stage_--;
     }
     this->byte_at_ = now;
