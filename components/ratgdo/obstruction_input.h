@@ -30,16 +30,15 @@ class ObstructionInput {
   }
 
   // Once more than OBSTRUCTION_CHECK_PERIOD has passed since the last check, calls
-  // check(pulses, elapsed_ms, awake, line_high), which returns whether the sensor read asleep. awake: it
-  // has not for the last ASLEEP_SETTLE_MS; line_high() reads the line
-  template<typename Check> void loop(uint32_t now, Check &&check) {
+  // the door's obstruction_check() (door_control.h), which returns whether the sensor read asleep
+  template<typename Door> void loop(uint32_t now, Door &door) {
     const uint32_t elapsed_ms = now - this->last_check_ms_;
     if (elapsed_ms <= OBSTRUCTION_CHECK_PERIOD) {
       return;
     }
     const uint32_t pulses = this->low_pulses_;  // read the ISR's count once
     const bool awake = now - this->last_asleep_ms_ > ASLEEP_SETTLE_MS;
-    if (check(pulses, elapsed_ms, awake, [this] { return this->line_high_(); })) {
+    if (door.obstruction_check(pulses, elapsed_ms, awake, now, [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
     this->last_check_ms_ = now;
@@ -49,7 +48,7 @@ class ObstructionInput {
  private:
   static void isr(ObstructionInput *arg);
 
-  // No pin (input_obst_pin: none) reads low, as asleep
+  // No pin reads low, as asleep
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
   volatile uint32_t low_pulses_{0};  // since the last check

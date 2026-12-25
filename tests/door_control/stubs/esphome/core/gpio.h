@@ -33,19 +33,14 @@ class InternalGPIOPin {
   }
   // The level changes without an interrupt: before one is attached, or an edge too fast to see
   void set_level(bool level) { this->level_ = level; }
-  void interrupt() {
-    if (this->isr_ != nullptr) {
-      this->isr_(this->arg_);
-    }
-  }
   // The level changes, with an interrupt if one is attached for that edge
   void change(bool level) {
-    const bool wanted = this->type_ == gpio::INTERRUPT_ANY_EDGE || !level;
-    if (level != this->level_) {
-      this->level_ = level;
-      if (wanted) {
-        this->interrupt();
-      }
+    if (level == this->level_) {
+      return;
+    }
+    this->level_ = level;
+    if (this->isr_ != nullptr && (this->type_ == gpio::INTERRUPT_ANY_EDGE || !level)) {
+      this->isr_(this->arg_);
     }
   }
 

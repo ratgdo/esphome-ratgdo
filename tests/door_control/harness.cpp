@@ -917,6 +917,22 @@ struct BeamPin {
   esphome::InternalGPIOPin pin;
   esphome::ratgdo::ObstructionInput input;
 };
+// Stands in for the door: the check it is asked for
+struct BeamCheck {
+  bool asleep;
+  uint32_t *out;
+  bool made{false};
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
+                         const std::function<bool()> &line_high) {
+    this->made = true;
+    this->out[0] = pulses;
+    this->out[1] = elapsed_ms;
+    this->out[2] = awake;
+    this->out[3] = line_high();
+    this->out[4] = now;
+    return this->asleep;
+  }
+};
 BeamPin *oi_new() { return new BeamPin(); }
 void oi_free(BeamPin *p) { delete p; }
 // Without it the board has input_obst_pin: none
@@ -925,16 +941,9 @@ void oi_setup(BeamPin *p) { p->input.setup(); }
 void oi_line(BeamPin *p, int high) { p->pin.change(high); }
 // loop() at now, the check answering asleep: whether it made one, with what it passed in out
 int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
-  bool checked = false;
-  p->input.loop(now, [&](uint32_t pulses, uint32_t elapsed_ms, bool awake, auto &&line_high) {
-    checked = true;
-    out[0] = pulses;
-    out[1] = elapsed_ms;
-    out[2] = awake;
-    out[3] = line_high();
-    return asleep != 0;
-  });
-  return checked;
+  BeamCheck check{.asleep = asleep != 0, .out = out};
+  p->input.loop(now, check);
+  return check.made;
 }
 
 uint32_t dc_now() { return esphome::g_now; }
@@ -1451,10 +1460,12 @@ void ei_setup(EncoderPins *p) { p->input.setup(); }
 // The pin that changed interrupts. Where both do, the levels change before the one interrupt runs, as
 // when it comes too late for one edge
 void ei_pins(EncoderPins *p, int a, int b) {
-  esphome::InternalGPIOPin &changed = p->a.digital_read() != (a != 0) ? p->a : p->b;
-  p->a.set_level(a);
-  p->b.set_level(b);
-  changed.interrupt();
+  if (p->a.digital_read() != (a != 0)) {
+    p->b.set_level(b);
+    p->a.change(a);
+  } else {
+    p->b.change(b);
+  }
 }
 int ei_take_steps(EncoderPins *p, uint32_t now) {
   esphome::g_now = now;

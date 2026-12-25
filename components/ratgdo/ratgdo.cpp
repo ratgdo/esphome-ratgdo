@@ -225,10 +225,7 @@ void RATGDOComponent::obstruction_loop() {
   // Safe to use cached loop timestamp here because obstruction_loop()
   // runs before protocol_.loop() which contains the 1.3ms blocking
   // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
-  const uint32_t now = App.get_loop_component_start_time();
-  this->obstruction_input_.loop(now, [this, now](uint32_t pulses, uint32_t elapsed_ms, bool awake, auto &&line_high) {
-    return this->obstruction_check(pulses, elapsed_ms, awake, now, line_high);
-  });
+  this->obstruction_input_.loop(App.get_loop_component_start_time(), *this);
 }
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
