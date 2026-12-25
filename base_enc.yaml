@@ -163,6 +163,11 @@ binary_sensor:
     on_release:
       - switch.turn_off: ${id_prefix}_status_obstruction
   - platform: ratgdo
+    type: close_refused
+    id: ${id_prefix}_close_refused
+    name: "Close refused"
+    device_class: problem
+  - platform: ratgdo
     type: button
     id: ${id_prefix}_button
     name: "Button"

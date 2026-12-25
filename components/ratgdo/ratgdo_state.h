@@ -54,6 +54,9 @@ ENUM(MotorState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
 ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
 
+/// Whether the opener refused a close since the door last closed.
+ENUM(CloseRefusedState, uint8_t, (NO, 0), (YES, 1))
+
 /// Enum for all states the button can be in.
 ENUM(ButtonState, uint8_t, (PRESSED, 0), (RELEASED, 1), (UNKNOWN, 2))
 

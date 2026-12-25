@@ -26,6 +26,7 @@ DEPENDENCIES = ["ratgdo"]
 TYPES = {
     "motion": ("MotionState", "DETECTED", "motion_state"),
     "obstruction": ("ObstructionState", "OBSTRUCTED", "obstruction_state"),
+    "close_refused": ("CloseRefusedState", "YES", "close_refused"),
     "motor": ("MotorState", "ON", "motor_state"),
     "button": ("ButtonState", "PRESSED", "button_state"),
     "light_button": ("ButtonState", "PRESSED", "light_button_state"),
@@ -63,8 +64,8 @@ CONFIG_SCHEMA = cv.All(
 def final_validate(config):
     if config[CONF_TYPE] == "manually_operated":
         validate_hub_has_encoder(config, "manually_operated binary sensor")
-    if config[CONF_TYPE] == "light_button":
-        validate_hub_is_secplusv2(config, "light_button binary sensor")
+    if config[CONF_TYPE] in ("close_refused", "light_button"):
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} binary sensor")
     if config[CONF_TYPE] in VEHICLE_SENSOR_TYPES:
         validate_has_distance(f"{config[CONF_TYPE]} binary sensor")
     return config

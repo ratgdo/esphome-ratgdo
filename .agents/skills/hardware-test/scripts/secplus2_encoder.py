@@ -52,6 +52,8 @@ from aioesphomeapi import (
 NAMES = {
     0x080: "GET_STATUS",
     0x081: "STATUS",
+    0x0A0: "TTC_GET_STATE",
+    0x0A1: "TTC_STATE",
     0x18C: "LOCK",
     0x280: "DOOR",
     0x281: "LIGHT",
@@ -59,6 +61,10 @@ NAMES = {
     0x285: "MOTION",
     0x307: "GET_PAIRED",
     0x308: "PAIRED",
+    0x400: "TTC_GET_LIMIT",
+    0x401: "TTC_LIMIT",
+    0x409: "TTC_GET_COUNTDOWN",
+    0x40A: "TTC_COUNTDOWN",
     0x48B: "GET_OPENINGS",
     0x48C: "OPENINGS",
 }
@@ -130,6 +136,7 @@ VIEW_KEEP = (
 )
 BOOT_LINES = re.compile(
     r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3|\[[WE]\]\["
+    r"|Log initialized|Encode rolling|received rolling|cmd="  # for lost_replies.py
 )
 # set_saved_encoder's write, or read_saved_encoder's read of ratgdo's own save
 SAVED_PREF = re.compile(
@@ -162,13 +169,20 @@ class SetupError(Exception):
     """The bench could not be set up for a case: the case is INVALID, not FAIL."""
 
 
-def decode_tx(text: str) -> str | None:
-    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+def parse_packet(text: str) -> tuple[int, int, int] | None:
+    """(rolling code, command, data) of ratgdo's `Encode rolling=...` or `received rolling=...` line."""
     m = re.search(r"rolling=([0-9a-f]+) fixed=([0-9a-f]+) data=([0-9a-f]+)", text)
     if not m:
         return None
-    rolling, fixed, data = int(m[1], 16), int(m[2], 16), int(m[3], 16)
-    cmd = ((fixed >> 24) & 0xF00) | (data & 0xFF)
+    rolling, fixed, data = (int(x, 16) for x in m.groups())
+    return rolling, ((fixed >> 24) & 0xF00) | (data & 0xFF), data
+
+
+def decode_tx(text: str) -> str | None:
+    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+    if not (packet := parse_packet(text)):
+        return None
+    rolling, cmd, data = packet
     nibble, byte1 = (data >> 8) & 0xF, (data >> 16) & 0xFF
     name = NAMES.get(cmd, hex(cmd))
     if cmd == 0x280:
@@ -506,8 +520,9 @@ def boot_capture_ok(returncode: int | None, lines: list[str]) -> bool:
 def door_presses(events: list, since: int = 0) -> list[str]:
     """The door actions ratgdo sent (each press once; its release is not counted)."""
     out = []
-    for _, tag, _, text in events[since:]:
-        if tag == "A" and "Encode rolling" in text:
+    for _, tag, kind, text in events[since:]:
+        # a boot capture repeats what the API log has
+        if tag == "A" and kind != "SERIAL" and "Encode rolling" in text:
             decoded = decode_tx(text) or ""
             if " DOOR " in decoded and decoded.endswith(" press"):
                 out.append(decoded.split("DOOR ")[1].split()[0])
@@ -898,6 +913,12 @@ class Dev:
     async def restart(self) -> None:
         """Press Restart and connect again once the device is back."""
         await self.require_connected("button Restart")
+        if self.tag == "A":
+            # no reply to an earlier query may reach the restarting board
+            since = len(self.run.events)
+            await self.run.b.action("ratgdo_reset")
+            if not await self.run.wait_for("B", "RATGDO RESET", 5, since=since):
+                raise SetupError("the fake opener did not confirm ratgdo_reset")
         # the drop is this script's own: no reopen task may race the open() below
         self.closing = True
         if self.reopening and not self.reopening.done():
@@ -1777,6 +1798,8 @@ class Run:
                 proc.kill()
                 proc.wait()
             ingest(final=True)
+            if proc.returncode == 0:
+                self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
         lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
         return proc.returncode, lines
 
@@ -2025,7 +2048,11 @@ async def run_cases(r: Run, args: argparse.Namespace) -> int:
     ]
     if "sensor:Uptime" not in r.a.ent:
         missing.append("sensor:Uptime")
-    missing += [name for name in ("report", "set_door", "play") if name not in r.b.svc]
+    missing += [
+        name
+        for name in ("report", "set_door", "play", "ratgdo_reset")
+        if name not in r.b.svc
+    ]
     if missing:
         raise SystemExit(
             f"missing actions or entities {missing}: the DUT needs templates/fake_encoder_esp32.yaml, "

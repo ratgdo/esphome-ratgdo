@@ -24,6 +24,11 @@ static constexpr uint32_t RELEASE_WAIT_MS = 10500;
 static const char *const DOORS[] = {"UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7"};
 static const char *const ACTIONS[] = {"CLOSE", "OPEN", "TOGGLE", "STOP"};
 
+// Queries: a reply to one is dropped when ratgdo is reset, and its TX line names the query
+static bool is_query(uint16_t cmd) {
+  return cmd == 0x080 || cmd == 0x48b || cmd == 0x307 || cmd == 0x0a0 || cmd == 0x400 || cmd == 0x409;
+}
+
 static const char *door_name(uint8_t d) { return DOORS[d & 7]; }
 // STATUS byte1 bit 6: the beam is clear (ratgdo reads 0 as OBSTRUCTED until it finds the pulse sensor)
 static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
@@ -88,6 +93,7 @@ Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t by
     ESP_LOGE(TAG, "encode failed: cmd=%03x not sent", cmd);
     return Sent::FAILED;
   }
+  const uint32_t start = millis();
   // Preamble as ratgdo sends it: pad high (wire low) 1.3 ms, then 130 us idle
   gpio_set_level((gpio_num_t) this->tx_, 1);
   esp_rom_gpio_connect_out_signal(this->tx_, SIG_GPIO_OUT_IDX, false, false);
@@ -102,7 +108,12 @@ Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t by
              esp_err_to_name(done));
     return Sent::FAILED;
   }
-  ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned) rolling, cmd, nibble, byte1, byte2);
+  char re[16] = "";
+  if (this->replying_to_ != NO_QUERY)
+    snprintf(re, sizeof(re), " re=%u", (unsigned) this->replying_to_);
+  // t: when the packet began; scripts/lost_replies.py reads these lines
+  ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x t=%u%s", (unsigned) rolling, cmd, nibble, byte1, byte2,
+           (unsigned) start, re);
   return Sent::OK;
 }
 
@@ -150,7 +161,7 @@ void FakeSecplus2::save_door_() {
 Ev *FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door) {
   for (auto &ev : this->evs_) {
     if (ev.kind == EV_NONE) {
-      ev = Ev{millis() + delay, kind, a, b, door, 0, false, 0, 0};
+      ev = Ev{millis() + delay, kind, a, b, door, 0, false, 0, 0, this->answering_};
       return &ev;
     }
   }
@@ -194,6 +205,17 @@ void FakeSecplus2::end_case() {
   ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
            (unsigned) this->held_rolling_);
   this->held_ = false;
+}
+
+void FakeSecplus2::ratgdo_reset() {
+  unsigned dropped = 0;
+  for (auto &ev : this->evs_) {
+    if (ev.kind != EV_NONE && ev.reply_to != NO_QUERY) {
+      ev.kind = EV_NONE;
+      dropped++;
+    }
+  }
+  ESP_LOGI(TAG, "RATGDO RESET t=%u, %u pending replies dropped", (unsigned) millis(), dropped);
 }
 
 bool FakeSecplus2::fire_(Ev &ev) {
@@ -271,6 +293,7 @@ void FakeSecplus2::loop() {
     if (ev.kind != EV_NONE && (int32_t) (now - ev.due) >= 0) {
       Ev copy = ev;
       this->line_was_busy_ = false;
+      this->replying_to_ = ev.reply_to;
       bool done = this->fire_(ev);
       if (!done && this->line_was_busy_) {
         // ratgdo keeps the line busy: say so once per event if that holds it back over 500 ms
@@ -333,6 +356,7 @@ void FakeSecplus2::read_() {
         continue;
       }
       this->handle_(rolling, fixed, data);
+      this->answering_ = NO_QUERY;
     }
   }
   if (millis() - this->rx_last_ms_ > 100) {
@@ -358,8 +382,8 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
   const uint32_t id = (uint32_t) fixed;
   if (cmd == 0x280) {
     const uint8_t action = nibble & 3;
-    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s", (unsigned) rolling, (unsigned) id, ACTIONS[action],
-             (byte1 & 1) ? "press" : "release");
+    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
+             (byte1 & 1) ? "press" : "release", (unsigned) millis());
     // a release acts only on the press just before it: same action, rolling code and client id
     if (byte1 & 1) {
       if (this->held_)
@@ -386,8 +410,10 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     this->door_action_(action);
     return;
   }
-  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned) rolling, (unsigned) id, cmd, nibble,
-           byte1, byte2);
+  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u", (unsigned) rolling, (unsigned) id, cmd, nibble,
+           byte1, byte2, (unsigned) millis());
+  if (is_query(cmd))
+    this->answering_ = rolling;
   if (this->held_) {
     // the release must come right after its press
     ESP_LOGW(TAG, "UNPAIRED: cmd=%03x came while DOOR %s rc=%u was held; the press is dropped", cmd,
