@@ -183,8 +183,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // The opener's answer ages out once its polls stop
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
     // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-      drop_opener_obstruction(door);
+    auto &protocol = door.protocol_;
+    if (protocol.flags_.obstruction_opener &&
+        static_cast<uint16_t>(now - protocol.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+      protocol.drop_opener_obstruction();
     }
   }
   template<typename Door>
@@ -194,13 +196,13 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // and a queued byte holding one off renews it (poll_slot_taken())
   static constexpr uint16_t OPENER_FRESH_MS = 2000;
   // The opener's answer to the 0x39 poll, asked every poll cycle
-  template<typename Door> static void opener_obstruction(Door &door, ObstructionState obstruction_state);
+  void opener_obstruction(ObstructionState obstruction_state);
   // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
-  template<typename Door> static void drop_opener_obstruction(Door &door);
+  void drop_opener_obstruction();
   // The emulated panel sent a queued byte in a poll's place, so the polls come a slot later: what
   // waits behind a STOP waits from this slot for the polls that confirm its answer, and the
   // opener's 0x39 answer stays fresh until its poll goes out
-  template<typename Door> static void poll_slot_taken(Door &door);
+  void poll_slot_taken();
 
   bool emulating() {
     return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER &&
@@ -234,9 +236,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
 
  protected:
   // What the beam pin and the opener's answer say together
-  template<typename Door> static ObstructionState obstruction_shown(Door &door);
-  // Once the pin is detected, show obstruction_shown()
-  template<typename Door> static void publish_obstruction_sources(Door &door);
+  ObstructionState obstruction_shown_() const;
+  // Once the pin is detected, show obstruction_shown_()
+  void publish_obstruction_sources_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
@@ -352,7 +354,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   struct {
     uint8_t door_moving : 1;
     uint8_t is_0x37_panel : 1;
+    uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
+    uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
   } flags_{};
+  uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came
 };
 
 }  // namespace esphome::ratgdo::secplus1

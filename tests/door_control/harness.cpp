@@ -553,9 +553,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
-#ifdef PROTOCOL_SECPLUSV1
-  uint16_t obstruction_opener_ms_{0};
-#endif
 #ifdef PROTOCOL_DRYCONTACT
   uint16_t wall_button_ms_{0};
   // The receive pin on the control line, read by read_wall_button()
@@ -571,10 +568,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;
     uint8_t status_read_armed : 1;
-#ifdef PROTOCOL_SECPLUSV1
-    uint8_t obstruction_pin : 1;
-    uint8_t obstruction_opener : 1;
-#endif
 #ifdef PROTOCOL_DRYCONTACT
     uint8_t wall_button_pending : 1;
     uint8_t wall_button_held_over : 1;

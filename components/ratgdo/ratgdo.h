@@ -356,10 +356,6 @@ class RATGDOComponent : public Component,
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;   // door_pending_position_'s move waits to go out (door_sent_())
     uint8_t status_read_armed : 1;  // query_status_unless_at_()'s read is still to come
-#ifdef PROTOCOL_SECPLUSV1
-    uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
-    uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
-#endif
 #ifdef PROTOCOL_DRYCONTACT
     uint8_t wall_button_pending : 1;    // a read different from button_state is being debounced
     uint8_t wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
@@ -369,9 +365,6 @@ class RATGDOComponent : public Component,
 
   // What DoorControl waits for after it sent a STOP (door_control.h)
   DoorPending door_pending_{DoorPending::NONE};
-#ifdef PROTOCOL_SECPLUSV1
-  uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came (here to fill padding)
-#endif
 #ifdef PROTOCOL_DRYCONTACT
   uint16_t wall_button_ms_{0};  // when a different wall button read first appeared (here to fill padding)
 #endif

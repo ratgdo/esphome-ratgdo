@@ -369,7 +369,7 @@ template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
   this->door_state_ = DoorState::UNKNOWN;
   this->light_state_ = LightState::UNKNOWN;
   // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
-  this->drop_opener_obstruction(*this->parent_());
+  this->drop_opener_obstruction();
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
     if (this->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
       this->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
@@ -405,7 +405,7 @@ template<typename Host> void Secplus1Door<Host>::wall_panel_emulation_(size_t in
     }
     if (index >= SECPLUS1_POLLS_START && this->host_()->do_transmit_if_pending_()) {
       // A queued byte took the poll's slot: the polls come a slot later
-      this->poll_slot_taken(*this->parent_());
+      this->poll_slot_taken();
     } else {
       this->send_byte(progmem_read_byte(&SECPLUS1_STATES[index]));
       index += 1;
@@ -506,7 +506,7 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
     if (!this->flags_.is_0x37_panel) {
       this->flags_.is_0x37_panel = true;
       // The opener's answer from before no longer comes every cycle
-      this->drop_opener_obstruction(*this->parent_());
+      this->drop_opener_obstruction();
     }
     // While emulating, the slots ask for the status and send the presses; a byte sent here too could
     // go out just before a slot, and own_byte_ holds only one of them
@@ -533,7 +533,7 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
       // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
       this->parent_()->received(obstruction_state);
     } else {
-      this->opener_obstruction(*this->parent_(), obstruction_state);
+      this->opener_obstruction(obstruction_state);
     }
   } else if (cmd.req == CommandType::TOGGLE_LIGHT_PRESS) {
     // motion was detected, or the light toggle button was pressed
