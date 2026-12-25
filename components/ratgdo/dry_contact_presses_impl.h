@@ -47,28 +47,26 @@ template<typename Host> template<typename Door> void DryContactDoor<Host>::wall_
 
 // A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
 // or a wrong-way correction would halt the reversal: all are called off. The press that holds the
-// line still releases. Starts the beam break hold (beam_break())
+// line still releases. Starts the beam break hold (BeamBreaks::hold())
 template<typename Host> template<typename Door> void DryContactDoor<Host>::opener_reversed(Door &door) {
   door.clear_pending_();
   door.supersede_unsent_();
   door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
-  door.protocol_.hold_left_ms_ = HOLD_MS;
+  door.protocol_.beam_.hold();
   reversal_begins(door);
 }
 
 template<typename Host>
 template<typename Door>
 ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door &door, bool obstructed) {
-  uint8_t &blocked_ms = door.protocol_.blocked_ms_;
+  BeamBreaks &beam = door.protocol_.beam_;
   if (!obstructed) {
-    blocked_ms = 0;
+    beam.break_over();
     return ObstructionState::CLEAR;
   }
-  if (blocked_ms >= REVERSAL_BREAK_MS && blocked_ms != BREAK_COUNTED) {
-    blocked_ms = BREAK_COUNTED;  // once for each break
-    if (is_closing(door)) {
-      opener_reversed(door);
-    }
+  // Counted first: a break that began at rest is not the reversal of the next close
+  if (beam.count_reversal() && is_closing(door)) {
+    opener_reversed(door);
   }
   return ObstructionState::OBSTRUCTED;
 }
