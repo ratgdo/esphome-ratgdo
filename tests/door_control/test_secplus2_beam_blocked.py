@@ -105,11 +105,14 @@ def test_a_closing_door_whose_open_is_not_answered_is_stopped(
 
 
 def test_a_close_not_reported_yet_is_stopped_for_a_move_up(ready: Door) -> None:
-    """The door still reads OPEN, but the Close went out: it may be closing onto the beam."""
-    ready.sp2_status("OPEN").close().wait(300).pin(True)
+    """The door still reads STOPPED, but the Close went out: it may be closing onto the beam."""
+    ready.sp2_status("OPENING").wait(5000).sp2_status("STOPPED")
+    ready.close().wait(300).pin(True)
     m = ready.mark()
-    ready.position(1.0).wait(500)
+    ready.position(0.9).wait(500)
     assert pressed(ready, m) == [STOP_PACKET], ready.trace(m)
+    ready.sp2_status("CLOSING").wait(300).sp2_status("STOPPED").wait(500)
+    assert pressed(ready, m) == [STOP_PACKET, press_packet(OPEN)], ready.trace(m)
 
 
 def test_a_move_down_is_stopped_where_asked(ready: Door) -> None:

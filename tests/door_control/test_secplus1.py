@@ -183,9 +183,11 @@ def test_close_after_an_ignored_one_still_closes_the_door(sp1: Door) -> None:
     assert sp1.presses(m) == 3, sp1.trace(m)
 
 
-def test_a_toggle_ignored_after_an_ignored_close_keeps_the_way_down(sp1: Door) -> None:
-    """The opener ignored both presses of a door stopped on its way up. The last move still counts as
-    down, so the next Close may open the door: it is then stopped and closed."""
+def test_a_toggle_that_stopped_an_unreported_close_keeps_the_way_down(
+    sp1: Door,
+) -> None:
+    """The Close started the door down and the Toggle stopped it, but no report showed either. The
+    last move was down, so the next Close opens the door: it is then stopped and closed."""
     sp1.opener("OPENING").opener("STOPPED")
     sp1.close().run(100).toggle().run(3000)
     m = sp1.mark()
@@ -579,13 +581,13 @@ def test_wall_panel_startup_holds_off_emulation(sp1: Door) -> None:
     assert sp1.sent(m) == []
 
 
-def test_a_known_panels_button_release_is_no_panel_starting(sp1: Door) -> None:
-    """A panel powering up sends the byte of a button release: only the first one is a panel found."""
-    sp1.start_wall_panel_search().rx(DOOR_RELEASE)
-    m = sp1.mark()
-    sp1.rx(DOOR_PRESS).rx(DOOR_RELEASE)
-    assert sp1.reports(m, "button") == ["button PRESSED", "button RELEASED"]
-    assert sp1.logs("Wall panel detected", m) == []
+def test_a_stray_release_does_not_end_the_emulation(sp1: Door) -> None:
+    """A panel powering up sends the byte of a button release, but it no longer counts once ratgdo
+    stands in for the panel."""
+    sp1.start_wall_panel_search().run(40_000)
+    assert sp1.emulating
+    sp1.rx(DOOR_RELEASE)
+    assert sp1.emulating
 
 
 def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:

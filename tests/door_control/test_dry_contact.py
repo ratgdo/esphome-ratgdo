@@ -1666,8 +1666,8 @@ def test_a_stop_while_a_close_near_open_waits_leaves_the_door_open(dry: Door) ->
 
 
 def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
-    """Booted between the limits. The STOP leaves the door unknown, and nothing waits behind it: an Open
-    goes out at once, not at a limit."""
+    """Booted between the limits, and the opener ignored the Open. The STOP leaves the door unknown and
+    nothing waits behind it: an Open goes out at once, not at a limit."""
     dry.durations(3, 3).position(0.5).wait(10_000)
     assert dry.actions() == ["OPEN", "STOP"], dry.trace()
     assert dry.state == "UNKNOWN", dry.trace()

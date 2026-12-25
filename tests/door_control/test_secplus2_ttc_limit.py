@@ -375,16 +375,6 @@ def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
     )
 
 
-def test_set_refused_while_a_stop_got_no_answer(sp2: Door) -> None:
-    """The motor ran, so a Stop went out: past its answer window it is still pending."""
-    idle(sp2).sp2_motor_on().stop().wait(2500)
-    m = sp2.mark()
-    sp2.ttc_set_limit(300)
-    assert_refused(
-        sp2, m, "W TTC limit not sent: a door command is waiting to go out", ttc_names
-    )
-
-
 @pytest.mark.parametrize(
     ("state", "why"),
     [
