@@ -12,29 +12,25 @@
 namespace esphome::ratgdo {
 
 template<typename Door> void SecplusEncoderHooks<true>::door_state_changing(Door &door, DoorState state, uint32_t now) {
-  if (door.encoder_sensor_ != nullptr) {
-    if (state_moving(state)) {
-      // Only a direction from this move counts (encoder_direction_reported()). The opener can report
-      // a move before its first step, and the direction latched is then the last move's: the one
-      // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
-      // longer than the pause before the next move
-      if (door.encoder_.direction_new(now)) {
-        bool enc_is_opening = door.encoder_.opening();
-        bool proto_is_opening = (state == DoorState::OPENING);
-        if (enc_is_opening != proto_is_opening) {
-          door.encoder_.set_reversed(!door.encoder_.reversed());
-          ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reversed());
+  // Only a direction from this move counts (encoder_direction_reported()). The opener can report
+  // a move before its first step, and the direction latched is then the last move's: the one
+  // it reversed, or the one that brought the door to rest, as the stopped watchdog can wait
+  // longer than the pause before the next move
+  if (!state_moving(state) || !door.encoder_.direction_new(now)) {
+    return;
+  }
+  const bool wrong_way = door.encoder_.opening() != (state == DoorState::OPENING);
+  if (wrong_way) {
+    door.encoder_.set_reversed(!door.encoder_.reversed());
+    ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", door.encoder_.reversed());
 
-          if (door.encoder_door_state_ == DoorState::OPENING) {
-            door.encoder_door_state_ = DoorState::CLOSING;
-          } else if (door.encoder_door_state_ == DoorState::CLOSING) {
-            door.encoder_door_state_ = DoorState::OPENING;
-          }
-        }
-        decltype(door.protocol_)::encoder_direction_learned(door, enc_is_opening != proto_is_opening);
-      }
+    if (door.encoder_door_state_ == DoorState::OPENING) {
+      door.encoder_door_state_ = DoorState::CLOSING;
+    } else if (door.encoder_door_state_ == DoorState::CLOSING) {
+      door.encoder_door_state_ = DoorState::OPENING;
     }
   }
+  decltype(door.protocol_)::encoder_direction_learned(door, wrong_way);
 }
 
 template<typename Door> void SecplusEncoderHooks<true>::encoder_direction_reported(Door &door, DoorState state) {

@@ -143,17 +143,6 @@ def test_the_hub_takes_the_steps_from_the_pins(
     assert door.lib.dc_enc_last(door.h) == 2
 
 
-@boards(WITH)
-def test_the_hub_leaves_the_pins_alone_without_the_encoder_sensor(
-    door: Door, pins: ctypes.c_void_p
-) -> None:
-    door.lib.de_remove_sensor(door.h)
-    cycle_up(door, pins)
-    door.wait(100)
-    door.lib.de_loop(door.h)
-    assert door.lib.dc_enc_last(door.h) == 0
-
-
 # With an encoder: a report, and a door moved by hand
 
 
@@ -396,12 +385,6 @@ def test_a_move_is_timed_from_its_first_step_to_its_last(dc: Door) -> None:
     assert dc.lib.de_move_arrived(dc.h, dc.now) == last
 
 
-def test_without_its_sensor_a_move_arrives_when_it_is_reported(dc: Door) -> None:
-    dc.calibrated(at=0).steps(3, +1, 200).wait(400)
-    dc.lib.de_remove_sensor(dc.h)
-    assert dc.lib.de_move_arrived(dc.h, dc.now) == dc.now
-
-
 @boards(OPENER_REPORTS)
 def test_an_opener_that_reports_times_the_move(door: Door) -> None:
     door.calibrated(at=0).received("CLOSED").steps(3, +1, 200).wait(400)
@@ -437,12 +420,6 @@ def test_the_sensor_measures_the_position(door: Door) -> None:
     assert door.lib.de_position_measured(door.h)
 
 
-@boards(WITH)
-def test_without_its_sensor_the_position_is_estimated(door: Door) -> None:
-    door.lib.de_remove_sensor(door.h)
-    assert not door.lib.de_position_measured(door.h)
-
-
 # How long what waits behind a STOP waits
 
 
@@ -463,11 +440,6 @@ def test_a_lone_stop_keeps_its_wait_while_the_door_moves(dc: Door) -> None:
     """Nothing waits behind it, and a door restarted from the wall can be stopped again."""
     dc.calibrated(at=0).steps(3, +1, 200)
     assert stop_wait(dc, PENDING_STOP) == ANSWER_MS + 2000
-
-
-def test_without_its_sensor_only_the_answer_counts(dc: Door) -> None:
-    dc.lib.de_remove_sensor(dc.h)
-    assert stop_wait(dc, PENDING_OPEN) == ANSWER_MS
 
 
 @boards(OPENER_REPORTS)
@@ -586,14 +558,6 @@ def test_without_encoder_a_sync_shows_nothing(door: Door) -> None:
     m = door.mark()
     assert not sync(door)
     assert not door.since(m), door.trace(m)
-
-
-def test_a_sync_without_the_encoder_sensor_shows_nothing(dc: Door) -> None:
-    dc.calibrated(at=0)
-    dc.lib.de_remove_sensor(dc.h)
-    m = dc.mark()
-    assert not sync(dc)
-    assert not dc.since(m), dc.trace(m)
 
 
 @pytest.mark.parametrize(

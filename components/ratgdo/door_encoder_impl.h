@@ -108,9 +108,7 @@ template<typename Host> MoveTimes DoorEncoder<Host>::move_times_(uint32_t now) {
   if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     // The encoder reports an end when its stopped watchdog fires, or a command finds the
     // door there; it got there at its last step
-    if (this->host_()->encoder_sensor_ != nullptr) {
-      times.arrived_ms = this->host_()->encoder_.last_step_ms();
-    }
+    times.arrived_ms = this->host_()->encoder_.last_step_ms();
     // and started at its first step, half a second before the motion is reported
     if (this->host_()->encoder_motion_onset_ms_ != 0) {
       times.began_ms = this->host_()->encoder_motion_onset_ms_;
@@ -121,15 +119,13 @@ template<typename Host> MoveTimes DoorEncoder<Host>::move_times_(uint32_t now) {
 
 template<typename Host> uint32_t DoorEncoder<Host>::stop_wait_ms_(uint32_t answer_ms) {
   if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-    if (this->host_()->encoder_sensor_ != nullptr) {
-      if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
-        // The stopped watchdog always ends a move, however long the door coasts. With no move
-        // under way (the opener ignored the command) nothing will fire it: keep the expiry
-        return STOP_WAIT_ENDS_WITH_MOVE;
-      }
-      // Not re-armed by later steps: a door restarted from the wall can be stopped again
-      return answer_ms + this->host_()->encoder_.stopped_wait_ms();
+    if (this->host_()->door_pending_ != DoorPending::STOP && this->host_()->encoder_.moving()) {
+      // The stopped watchdog always ends a move, however long the door coasts. With no move
+      // under way (the opener ignored the command) nothing will fire it: keep the expiry
+      return STOP_WAIT_ENDS_WITH_MOVE;
     }
+    // Not re-armed by later steps: a door restarted from the wall can be stopped again
+    return answer_ms + this->host_()->encoder_.stopped_wait_ms();
   }
   return answer_ms;
 }
@@ -204,8 +200,6 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
 
 template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   const int16_t delta = this->host_()->encoder_.count_to(raw);
-  if (delta == 0)
-    return;
   this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
   protocol_t<Host>::encoder_step(*this->host_(), delta);
 
@@ -348,8 +342,7 @@ template<typename Host> void DoorEncoder<Host>::reset_encoder_calibration() {
     this->host_()->encoder_.forget_move();
   }
   this->encoder_save_();
-  if (this->host_()->encoder_sensor_ != nullptr)
-    this->host_()->encoder_sensor_->publish_state(0.0f);
+  this->host_()->encoder_sensor_->publish_state(0.0f);
   ESP_LOGI(TAG, "Encoder calibration and step counter cleared; will re-learn on next full open/close cycle");
 }
 
@@ -371,9 +364,6 @@ template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
 }
 
 template<typename Host> bool DoorEncoder<Host>::encoder_sync() {
-  if (this->host_()->encoder_sensor_ == nullptr) {
-    return false;
-  }
   // Power-loss detection: if the saved position is outside calibrated bounds,
   // the door was moved while powered off. Clear calibration and re-learn.
   // The ends are the lowest and highest step counts whatever encoder_.reversed()
