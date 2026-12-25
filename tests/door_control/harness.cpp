@@ -244,7 +244,6 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   using Door::door_status_received_;
   using Door::handle_command_;
 
-  FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
   DoorState door_state_{DoorState::UNKNOWN};
   DoorState maybe_door_state_{DoorState::UNKNOWN};
@@ -312,7 +311,6 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   // An "action" event as well, when the action reached the opener (pulsed the button)
   void door_action(DoorAction action);
 
-  FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
   FakePin tx{"tx"};
   FakePin open_pin{"open"};
@@ -386,7 +384,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
 
-  FakeHost *host{nullptr};
   FakeHost *ratgdo_{nullptr};
   bool line_busy{false};
   std::vector<secplus2::Command> rx_waiting;  // packets unread in the UART, oldest first
@@ -460,7 +457,6 @@ class FakeHost : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>
   }
 #endif
   FakeHost() {
-    this->protocol_.host = this;
     this->protocol_.ratgdo_ = this;
     this->door_state.subscribe([this](DoorState s) {
       this->door_state_calls++;
@@ -785,8 +781,8 @@ void FakeProtocol::door_action(DoorAction action) {
 void FakeProtocol::door_action(DoorAction action) {
   // Named as it goes out: a Close queues as CLOSE, and DoorControl sends its TOGGLE fallback
   // when no obstruction sensor is detected, except for a move to a position (door_press_due())
-  const bool toggles = action == DoorAction::CLOSE && !this->host->flags_.obstruction_sensor_detected &&
-                       !this->host->flags_.move_to_position;
+  const bool toggles = action == DoorAction::CLOSE && !this->ratgdo_->flags_.obstruction_sensor_detected &&
+                       !this->ratgdo_->flags_.move_to_position;
   event("action %s", DoorAction_to_string(toggles ? DoorAction::TOGGLE : action));
   Door::door_action(action);
 }
