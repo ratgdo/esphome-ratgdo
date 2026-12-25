@@ -10,8 +10,10 @@
 namespace esphome::ratgdo {
 
 enum NumberType {
+#ifndef PROTOCOL_DRYCONTACT  // number/__init__.py refuses both there
   RATGDO_CLIENT_ID,
   RATGDO_ROLLING_CODE_COUNTER,
+#endif
   RATGDO_OPENING_DURATION,
   RATGDO_CLOSING_DURATION,
 #ifdef RATGDO_USE_CLOSING_DELAY
