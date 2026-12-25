@@ -47,7 +47,8 @@ class _Type(NamedTuple):
     observable: str  # its name in OPTIONAL_OBSERVABLES
 
 
-# The sensor types published from a hub value; distance and encoder keep a component of their own
+# The sensor types published from a hub value, all from reports only Security+ 2.0 has; distance and
+# encoder keep a component of their own
 TYPES = {
     "openings": _Type("Openings", cg.uint16, "openings"),
     "paired_devices_total": _Type("Paired Devices", cg.uint8, "paired_total"),
@@ -59,7 +60,6 @@ TYPES = {
     "paired_devices_accessories": _Type(
         "Paired Accessories", cg.uint8, "paired_accessories"
     ),
-    # Security+ 2.0 only
     CONF_TTC_LIMIT: _Type("TTC Limit", cg.uint16, "ttc_limit"),
 }
 
@@ -122,8 +122,8 @@ CONFIG_SCHEMA = cv.All(
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_TTC_LIMIT:
-        validate_hub_is_secplusv2(config, f"{CONF_TTC_LIMIT} sensor")
+    if config[CONF_TYPE] in TYPES:
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} sensor")
     elif config[CONF_TYPE] == CONF_ENCODER:
         # The sensor compiles the encoder code in, which then replaces the limit switches
         validate_hub_has_encoder(config, f"{CONF_ENCODER} sensor")

@@ -42,8 +42,8 @@ LEARN_PUBLISHER = ObservingPublisher("learn", LearnState, observable="learn_stat
 
 _RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHMEA)
 
-# Plain switches that show a hub state and set it through the hub: the hub call, the publisher the
-# hub feeds, whether a published state shows the switch on and the dump name
+# Plain switches that show a hub state and set it through the hub, all Security+ 2.0 only: the hub
+# call, the publisher the hub feeds, whether a published state shows the switch on and the dump name
 _HUB_SWITCHES = {
     CONF_LEARN: (
         "set_learn(state)",
@@ -80,8 +80,8 @@ CONFIG_SCHEMA = cv.typed_schema(
 
 
 def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_HOLD_AUTO_CLOSE:
-        validate_hub_is_secplusv2(config, "hold_auto_close switch")
+    if config[CONF_TYPE] in _HUB_SWITCHES:
+        validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} switch")
     elif config[CONF_TYPE] == CONF_REVERSE_ENCODER:
         validate_hub_has_encoder(config, f"{CONF_REVERSE_ENCODER} switch")
 
