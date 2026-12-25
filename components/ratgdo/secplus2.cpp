@@ -23,7 +23,6 @@ ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
 void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
-  this->rx_pin_ = rx_pin;
 
   this->uart_.begin(rx_pin, tx_pin);
 
@@ -52,8 +51,6 @@ void Secplus2::dump_config() {
                 "  Protocol: SEC+ v2",
                 *this->rolling_code_counter_, this->client_id_);
 }
-
-void Secplus2::on_shutdown() { this->uart_.on_shutdown(); }
 
 void Secplus2::sync_helper_() {
   // Queues a query for every value still unknown
@@ -146,10 +143,11 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
 }
 
 bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
+  InternalGPIOPin *rx_pin = this->ratgdo_->input_gdo_pin();
   auto now = micros();
 
   while (micros() - now < LINE_QUIET_US) {
-    if (this->rx_pin_->digital_read()) {
+    if (rx_pin->digital_read()) {
       return false;  // a collision: Secplus2Door retries on a later loop()
     }
     delayMicroseconds(LINE_CHECK_US);

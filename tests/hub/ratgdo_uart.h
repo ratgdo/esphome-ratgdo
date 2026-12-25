@@ -40,7 +40,7 @@ class RatgdoUART {
     return data;
   }
   void transmit_secplus2_preamble() {}
-  void on_shutdown() { released = true; }
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) { released = true; }
 
   // Puts a byte on the line, behind those still on it
   static void receive(uint8_t data) {
