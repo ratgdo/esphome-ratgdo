@@ -212,7 +212,7 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
 
   if (host.encoder_.step(delta, millis())) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-      if (host.door_pending_ != DoorPending::NONE && host.door_pending_ != DoorPending::STOP) {
+      if (command_waits(host.door_pending_)) {
         // A command queued while the door was at rest kept a bounded expiry; now that the door
         // moves (a STOP pulse can start a resting door), the stopped watchdog ends the move
         host.cancel_timeout(TIMEOUT_DOOR_PENDING_EXPIRY);

@@ -279,7 +279,7 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   }
   const DoorPending pending = host.door_pending_;
   this->clear_pending_();
-  if (pending == DoorPending::NONE || pending == DoorPending::STOP) {
+  if (!command_waits(pending)) {
     return;
   }
   if (pending == DoorPending::POSITION) {
