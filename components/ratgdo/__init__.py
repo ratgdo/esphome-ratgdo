@@ -133,6 +133,12 @@ def has_vehicle_sensors() -> bool:
     return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
 
 
+def has_encoder() -> bool:
+    """Whether the hub has a door encoder."""
+    # Only here: an encoder sensor entity is refused without encoder_sensor
+    return CONF_ENCODER_SENSOR in CORE.config[DOMAIN]
+
+
 def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator that allows each `type:` only once on a platform."""
     return fv.unique_platform_key(
@@ -284,7 +290,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
-    if CONF_ENCODER_SENSOR not in CORE.config[DOMAIN]:
+    if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
         excluded.append("hub_vehicle.cpp")
@@ -641,8 +647,7 @@ async def to_code(config):
     await cg.add_variable(
         var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
     )
-    # The one place the encoder code is compiled in: the encoder sensor cannot be configured without it
-    if CONF_ENCODER_SENSOR in config:
+    if has_encoder():
         cg.add_define("RATGDO_USE_ENCODER")
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))

@@ -2,7 +2,7 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"

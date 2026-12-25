@@ -1,6 +1,5 @@
 #pragma once
 
-#include "door_control.h"
 #include "ratgdo_state.h"
 
 #include <concepts>

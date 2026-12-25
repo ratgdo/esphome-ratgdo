@@ -1,6 +1,6 @@
 #pragma once
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
 #include "secplus_encoder.h"

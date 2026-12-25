@@ -2,10 +2,9 @@
 
 #include <cstdint>
 
-namespace esphome::ratgdo {
-
 // The IDs of the hub's timeouts and intervals; uint32_t to avoid heap allocations
-namespace scheduler_ids {
+namespace esphome::ratgdo::scheduler_ids {
+
 enum : uint32_t {
   INTERVAL_POSITION_SYNC,
   TIMEOUT_DOOR_QUERY_STATE,
@@ -37,6 +36,5 @@ enum : uint32_t {
   TIMEOUT_DRY_CONTACT_PRESS,  // DryContactDoor: a press's release, then the gap before the next
   // New ones above: the harness of tests/door_control looks names up to the last
 };
-}  // namespace scheduler_ids
 
-}  // namespace esphome::ratgdo
+}  // namespace esphome::ratgdo::scheduler_ids
