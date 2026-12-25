@@ -1,7 +1,9 @@
 """Tests for how the LED switch and the beeper feed on vehicle_arriving in generated code."""
 
 from pathlib import Path
+from unittest.mock import Mock
 
+from esphome.components import rtttl
 import pytest
 
 from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
@@ -151,3 +153,24 @@ def test_the_beeper_rejects_an_id_that_is_no_rtttl(tmp_path: Path) -> None:
     entities = ENTITIES.replace("rtttl: buzzer", "rtttl: buzzer_out")
     with pytest.raises(AssertionError, match="failed validation"):
         generate_cpp(tmp_path, HUB + entities.format(binary_sensor_type="motion"))
+
+
+def test_the_beeper_requests_the_rtttl_callback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ESPHome 2027.1.0 and later have a function for it; the define is left to rtttl."""
+    request = Mock()
+    monkeypatch.setattr(
+        rtttl, "request_finished_playback_listener", request, raising=False
+    )
+    _generate(tmp_path, "motion")
+    request.assert_called_once_with()
+    assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" not in defines()
+
+
+def test_the_beeper_sets_the_rtttl_define_before_2027_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(rtttl, "request_finished_playback_listener", raising=False)
+    _generate(tmp_path, "motion")
+    assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" in defines()
