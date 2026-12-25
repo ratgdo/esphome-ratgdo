@@ -32,7 +32,7 @@ class ObstructionInput {
   // Once more than OBSTRUCTION_CHECK_PERIOD has passed since the last check, calls
   // the door's obstruction_check() (door_control.h), which returns whether the sensor read asleep
   template<typename Door> void loop(uint32_t now, Door &door) {
-    const uint16_t elapsed_ms = now - this->last_check_ms_;
+    const uint16_t elapsed_ms = short_age(now, this->last_check_ms_);
     if (elapsed_ms <= OBSTRUCTION_CHECK_PERIOD) {
       return;
     }
@@ -52,7 +52,7 @@ class ObstructionInput {
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
   volatile uint16_t low_pulses_{0};  // since the last check
-  uint16_t last_check_ms_{0};        // its age wraps after 65 s
+  uint16_t last_check_ms_{0};
   uint32_t last_asleep_ms_{0};
   InternalGPIOPin *pin_{nullptr};  // null with input_obst_pin: none
 };

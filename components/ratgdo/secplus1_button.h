@@ -2,6 +2,8 @@
 
 #ifdef PROTOCOL_SECPLUSV1
 
+#include "ratgdo_state.h"
+
 #include <cstdint>
 
 namespace esphome::ratgdo::secplus1 {
@@ -48,7 +50,7 @@ class ButtonPresses {
   }
   // How long until spacing ms have passed since the last byte
   uint32_t wait_ms(uint32_t spacing, uint32_t now) const {
-    const uint16_t since = now - this->byte_at_;
+    const uint16_t since = short_age(now, this->byte_at_);
     return this->stage_ >= TIMING && since < spacing ? spacing - since : 0;
   }
   // The status polled can still be the one from before the press: the state is the one asked for
@@ -58,13 +60,13 @@ class ButtonPresses {
   void published() { this->stage_ = PUBLISHED; }
   // From loop(): ends the timing after the settle time, so the clock cannot come round to byte_at_ again
   void loop(uint32_t now) {
-    if (this->stage_ == TIMING && static_cast<uint16_t>(now - this->byte_at_) >= BUTTON_SETTLE_TIMEOUT) {
+    if (this->stage_ == TIMING && short_age(now, this->byte_at_) >= BUTTON_SETTLE_TIMEOUT) {
       this->stage_ = SETTLED;
     }
   }
 
  private:
-  uint16_t byte_at_{0};  // when the last byte went out, from TIMING on; its age wraps after 65 s
+  uint16_t byte_at_{0};  // when the last byte went out, from TIMING on
   QueuedPress press_{QueuedPress::NONE};
   static constexpr uint8_t PUBLISHED = 0;  // a status was published since the last byte
   static constexpr uint8_t SETTLED = 1;    // none yet, and the settle time is over

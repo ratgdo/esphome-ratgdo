@@ -25,8 +25,8 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
     this->clear_low_run_();
     return false;
   }
-  // The product fits in 32 bits up to 335,000 pulses, far more than a sensor gives between two
-  // checks. The sum of a block then fits too: elapsed_ms is at least a check period
+  // The product fits in 32 bits, as the pulses are counted in 16. The sum of a block then fits too:
+  // elapsed_ms is at least a check period
   const uint32_t rate = pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms;
   if (!held && !closing) {
     this->clear_low_run_();
