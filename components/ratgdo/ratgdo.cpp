@@ -15,6 +15,7 @@
 #include "common.h"
 #include "paired_devices.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"

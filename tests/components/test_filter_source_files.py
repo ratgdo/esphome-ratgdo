@@ -37,8 +37,7 @@ def test_hub_leaves_out_what_the_protocol_does_not_use(
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
     CORE.config = {
-        "ratgdo": {"protocol": protocol},
-        "sensor": [{"platform": "ratgdo", "type": "encoder"}],
+        "ratgdo": {"protocol": protocol, "encoder_sensor": "encoder"},
         "binary_sensor": [{"platform": "ratgdo", "type": "vehicle_detected"}],
     }
     assert set(hub_filter()) == excluded
@@ -48,10 +47,7 @@ def test_hub_leaves_out_the_encoder_pins_without_an_encoder(
     set_core_config: Callable[..., None],
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
-    CORE.config = {
-        "ratgdo": {"protocol": "secplusv2"},
-        "sensor": [{"platform": "ratgdo", "type": "openings"}],
-    }
+    CORE.config = {"ratgdo": {"protocol": "secplusv2"}}
     assert "encoder_input.cpp" in hub_filter()
 
 
