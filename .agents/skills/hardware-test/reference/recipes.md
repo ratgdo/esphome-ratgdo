@@ -343,9 +343,11 @@ Another component can ask for a restart before ratgdo's `setup()` has run. ratgd
 with nothing set up. Run this for changes to `setup()`, `on_shutdown()` or the pins, on every protocol. It has only been
 seen on an ESP8266 with Security+ 2.0 so far.
 
-- Add `factory_reset:` with `resets_required: 3` and `max_delay: 10s` to both builds, and reset the board three times
-  through its reset line, each within 10 s of the last boot. Run it with the default `setup_priority` and with 1000.
-- A run counts only when the log shows `incremented count to 1`, then `2`, then `Reset count reached, factory resetting`.
+- Put `factory_reset:` with `resets_required: 3` and `max_delay: 10s` in a package listed ahead of ratgdo's, or give it
+  `setup_priority: 1000`; run both. Added at the end of the board yaml it is set up after ratgdo, and `main` passes.
+- Reset the board three times through its reset line, each within 10 s of the last boot.
+- A run counts only when the log shows `incremented count to 1`, then `2`, then `Reset count reached, factory resetting`
+  before ratgdo's banner (the ASCII art at the start of its `setup()`) in that boot.
 - Expect no crash, and a normal boot after it with the count back at 0. `main` at 643eaab2 crashes in
   `on_shutdown()` with exception 28, 3 of 3 with each priority, on a pin pointer that is not set yet.
 - The reset erases the saved settings: run it last, or calibrate again.
@@ -363,8 +365,8 @@ the fake pulses, and that a build without the fake reports the input as absent.
   pin overrides it. The packets are in "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
 - **Rows about missing or slow pulses** need the rate of a real sensor, about 16 pulses per 50 ms (one every 3.1 ms).
-  `obstruction_fake*.yaml` gives only 7; use `fk::beam_rate(16, ...)` from `drycontact_opener_fake.h`, or shorten the
-  period, and log the generator's stalls.
+  `obstruction_fake*.yaml` gives only 7: shorten the timer period in `obstfake.h` (whole ms) or `obstfake_esp32.h`. To see
+  stalls, keep the longest time between two calls of `obstfake_tick()` and log it from an `interval`.
 - **Distance and vehicle entities**: the real sensor's library is a download. A local component with the same
   sensor schema and no library lets a script publish distances into the build.
 - **A gap in the pulses while closing**: since ratgdo/esphome-ratgdo#687 a single short gap while a dry
@@ -703,7 +705,6 @@ globals:
   - id: armed
     type: bool
 logger:
-  level: VERBOSE
   on_message:
     - level: DEBUG
       then:
@@ -795,9 +796,8 @@ back from the fake's id 20 ms later), as the real opener passes it on.
 ## The TX pin at boot and restart
 
 What ratgdo's output does before its first packet, for changes to pin setup, the UART or `on_shutdown()`.
-A HIGH TX pulls the opener's line low. A spare ESP32 timestamps the edges in hardware (MCPWM capture; the
-pulse counter on the same pin proves none was lost) and can play the fake Security+ 2.0 opener too. For most rows
-`templates/line_recorder.yaml` is enough: an interrupt times the edges, and a pulse counter checks that none is missing.
+A HIGH TX pulls the opener's line low. Record the edges with `templates/line_recorder.yaml` on a spare ESP32; only
+pulses under about 2 µs, or widths that must be exact to less than 0.1 ms on every edge, need MCPWM capture instead.
 
 - **Capture every case with a weak pull-up and again with a weak pull-down on TX.** A level that ignores
   the pull is driven; one that follows it is floating. With one pull a floating pin looks like a driven
@@ -826,12 +826,9 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   serial commands for `abort()`, for a loop that hangs with interrupts on (task watchdog) and off (interrupt watchdog),
   and for the same freeze right after a send. The restart and OTA cases above are the
   controls; read `reset_reason=` from `boot_proof.yaml` after each run.
-- **Let the board run for 65 s before the first forced crash after an OTA, and for over 2 minutes before every eighth
-  crash.** Under 60 s a crash can bring the old image back. Ten crashes in a row without the longer wait can end in
-  safe mode, since the cleared boot count is saved up to 60 s after it is cleared (SKILL.md, "Invalid runs").
-- **Compare the edges with the pulse counter in every run.** An interrupt handler can miss a HIGH of a few microseconds
-  that the counter still counts. A recorder that logs each edge over serial also falls behind on Security+ 2.0 traffic:
-  count the edges it dropped, and call a time free of pulses only when both agree there.
+- **Let the board run for 65 s before the first forced crash after an OTA.** Under 60 s a crash can bring the old image
+  back. Set `safe_mode: num_attempts: 200`, or ten crashes in a row can end in safe mode (SKILL.md, "Invalid runs").
+- **Discard a run whose END says INCOMPLETE.** An edge is missing from it.
 - Say which pin was captured. Another TX pin, or an ESP32, needs its own capture.
 
 ## Real opener cases (Security+ 2.0)
@@ -868,8 +865,8 @@ pulse counter on the same pin proves none was lost) and can play the fake Securi
   and try the build on a bench board first.
   - Add one API action that calls `abort()`. The base yamls use the old `services:` key and ESPHome rejects `actions:`
     next to it, so write it as `services:` too.
-  - Before each crash: 65 s of uptime (over 2 minutes before every eighth), the door still, the beam and the motion sensor clear, and the light off (a
-    light left on by the last run reads as an effect of this one).
+  - Before each crash: 65 s of uptime, the door still, the beam and the motion sensor clear, and the light off (a light
+    left on by the last run reads as an effect of this one). Set `safe_mode: num_attempts: 200` in the build.
   - Read the door state and the openings counter before, after the reconnect and 35 s later.
   - Use a plain restart of the same build as the control, and do as many crashes on `main`. Three runs are too few to
     claim a side effect: the light was on after 2 of the first 3, but only 2 of 7 overall.

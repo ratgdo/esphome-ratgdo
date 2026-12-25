@@ -229,27 +229,52 @@ def test_dead_line_is_incomplete(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("ratgdo_line", "opener_line", "counts"),
+    ("who", "line", "counts"),
     [
-        (
-            "[D][ratgdo_secplus1:103]: Sent byte: [30]",
-            "",
-            "2 toggle presses and the fake heard 1",
-        ),
-        ("", "[I][fake:070]: rx 0x30 at 5 ms", "1 toggle presses and the fake heard 2"),
+        ("ratgdo", "Sent byte: [30]", "2: ratgdo logged 30, the fake heard none"),
+        ("ratgdo", "Sent byte: [31]", "2: ratgdo logged 31, the fake heard none"),
+        ("fake", "rx 0x30 at 5 ms", "2: ratgdo logged none, the fake heard 30"),
     ],
-    ids=["a press lost to noise", "noise read as a press"],
+    ids=["a lost press", "a lost release", "noise read as a press"],
 )
-def test_a_garbled_press_is_incomplete(monkeypatch, ratgdo_line, opener_line, counts):
+def test_a_garbled_press_is_incomplete(monkeypatch, who, line, counts):
     opener, ratgdo = FakeOpener(), FakeRatgdo(door=(0.0, "IDLE"))
-    ratgdo.logs = [ratgdo_line] if ratgdo_line else []
-    if opener_line:
-        press = opener.press
-        opener.press = lambda: (press(), opener.log_cb(log(opener_line)))
+    press = opener.press
+    if who == "ratgdo":
+        ratgdo.logs = [f"[D][x:1]: {line}"]
+    else:
+        opener.press = lambda: (press(), opener.log_cb(log(f"[I][x:1]: {line}")))
     lines = []
     with pytest.raises(SystemExit):
         run(monkeypatch, "open_from_stopped", opener, ratgdo, lines)
     assert lines[-1].startswith("END incomplete") and counts in lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("sent", "heard", "difference"),
+    [
+        (["30", "31"], ["30", "31"], ""),
+        # one press lost and one made of noise: the counts agree
+        (
+            ["30", "31", "30"],
+            ["30", "30", "31"],
+            "2: ratgdo logged 31, the fake heard 30",
+        ),
+        ([], ["30"], "1: ratgdo logged none, the fake heard 30"),
+    ],
+)
+def test_the_first_difference_is_named(sent, heard, difference):
+    found = door.first_difference(sent, heard)
+    assert found.endswith(difference) and bool(found) == bool(difference)
+
+
+def test_unknown_bytes_are_counted_but_do_not_void_the_run(monkeypatch):
+    opener = FakeOpener()
+    press = opener.press
+    opener.press = lambda: (press(), opener.log_cb(log("[I][fake:1]: rx 0xFF at 5 ms")))
+    ratgdo = FakeRatgdo(door=(0.0, "IDLE"))
+    lines = run(monkeypatch, "open_from_stopped", opener, ratgdo)
+    assert "1 unknown bytes" in lines[-1]
 
 
 def test_dropped_connection_is_incomplete(monkeypatch):
@@ -378,23 +403,10 @@ def test_fake_door_still_moving_at_the_end_is_incomplete(monkeypatch):
     async def stalled_travel(seconds):
         await REAL_SLEEP(10 if seconds == door.TRAVEL else 0)
 
-    async def fake_connect(host, key, timeout=60, on_stop=None):
-        return opener if host == "fake" else ratgdo
-
-    opener, ratgdo = FakeOpener(), FakeRatgdo(door=(1.0, "IDLE"))
-    opener.ratgdo = ratgdo
     monkeypatch.setattr(door.asyncio, "sleep", stalled_travel)
-    monkeypatch.setattr(door, "connect", fake_connect)
-    lines = []
-    args = argparse.Namespace(
-        ratgdo="ratgdo",
-        fake="fake",
-        scenario="open_close_from_ends",
-        key=None,
-        fake_key=None,
-    )
-    with pytest.raises(SystemExit), _api.end_line(lines.append):
-        asyncio.run(door.run(args, lines.append))
+    ratgdo, lines = FakeRatgdo(door=(1.0, "IDLE")), []
+    with pytest.raises(SystemExit):
+        run(monkeypatch, "open_close_from_ends", FakeOpener(), ratgdo, lines)
     assert "the fake door is still" in lines[-1]
 
 
@@ -559,7 +571,7 @@ def test_no_log_level_state_stops_before_changing_anything(monkeypatch):
     assert ratgdo.sent == []
 
 
-def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
+def test_a_restore_that_does_not_take_is_named(monkeypatch):
     """The board keeps Verbose after the restore: the warning names the level it should have had."""
     monkeypatch.setattr(door, "LEVEL_WAIT", 0.05)
     ratgdo = FakeRatgdoAtDebug(door=(0.0, "IDLE"))
@@ -570,22 +582,7 @@ def test_a_restore_that_does_not_take_is_named(monkeypatch, capsys):
         original(key, value)
 
     ratgdo.select_command = select
-    lines = []
-    opener = FakeOpener()
-    opener.ratgdo = ratgdo
-
-    async def fake_connect(host, key, timeout=60, on_stop=None):
-        return opener if host == "fake" else ratgdo
-
-    monkeypatch.setattr(door, "connect", fake_connect)
-    args = argparse.Namespace(
-        ratgdo="ratgdo",
-        fake="fake",
-        scenario="open_from_stopped",
-        key=None,
-        fake_key=None,
-    )
-    asyncio.run(door.run(args, lines.append))
+    lines = run(monkeypatch, "open_from_stopped", FakeOpener(), ratgdo)
     assert any("not Debug as before the run" in line for line in lines)
 
 

@@ -46,6 +46,10 @@ pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
 MAC = "24:6f:28:00:00:01"
 ESPTOOL = """
 import os, sys
+with open(sys.argv[2] + ".esptool", "a") as out:
+    out.write(" ".join(sys.argv[3:]) + "\\n")
+if os.environ["BOARD_MAC"] == "none":
+    sys.exit("Failed to connect")
 print("Connected to ESP32 on", sys.argv[2])
 print("MAC:                " + os.environ["BOARD_MAC"])
 """
@@ -157,12 +161,49 @@ def test_a_capture_without_the_end_marker_fails(bench):
     assert "INCOMPLETE" in out
 
 
-@pytest.mark.parametrize("step", ["image:1", "erase:image:1"])
-def test_the_wrong_board_is_not_written(bench, step):
+def esptool_calls(bench) -> list[str]:
+    return (bench.path / "port.esptool").read_text().splitlines()
+
+
+def test_the_wrong_board_ends_the_chain_and_runs_its_own_image_again(bench):
     bench.build(image="good")
-    code, out = bench.chain(step, mac="24:6f:28:00:00:02")
+    code, _ = bench.chain("image:1", "erase:image:1", mac="24:6f:28:00:00:02")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+def test_a_board_swapped_during_the_chain_is_not_written(bench, monkeypatch):
+    bench.build(image="good")
+    step = chain.run_step
+
+    def swapped(*arguments):
+        monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+        step(*arguments)
+
+    monkeypatch.setattr(chain, "run_step", swapped)
+    code, out = bench.chain("erase:image:1")
     assert code == 1 and "wrong board" in out and flashed(bench) == []
-    assert "== erase" not in (bench.path / "out/image-flash.log").read_text()
+    assert "erase-flash" not in esptool_calls(bench)
+
+
+def test_a_board_that_does_not_answer_ends_the_chain(bench, monkeypatch):
+    monkeypatch.setenv("BOARD_MAC", "none")
+    bench.build(image="good")
+    code, _ = bench.chain("image:1")
+    assert "MAC failed" in str(code) and flashed(bench) == []
+
+
+def test_a_missing_port_ends_the_chain(bench):
+    (bench.path / "port").unlink()
+    assert "no such port" in str(bench.chain("image:1")[0])
+
+
+def test_only_a_chain_without_a_finished_step_restarts_the_board(bench):
+    bench.build(image="good", bad="bad")
+    bench.chain("bad:1")
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+    bench.chain("image:1", "bad:1")
+    assert esptool_calls(bench)[2:] == ["--after no-reset read-mac"] * 2
 
 
 def test_the_mac_may_be_typed_in_capitals(bench):

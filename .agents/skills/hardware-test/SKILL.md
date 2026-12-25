@@ -146,7 +146,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    events can land close together (a press and the door reaching its end), try several gaps and print the real gap
    of every run before calling a build clean. A failure that looks random can be a window a few ms wide.
    When a count differs between the builds (4 of 8 against 1 of 8), run that row again with the builds in turn before
-   calling it a change. Where the inputs can be recorded on the board, replay them through both versions on a computer.
+   calling it a change. Where the inputs can be recorded, replay them through both
+   versions with `tests/door_control/door.py` (recipes.md, "Noise on the bench wires").
    For a row that depends on a time limit in the firmware, log `millis()` for both events in the test build and
    score on that: lines read over USB serial arrive 16 to 39 ms late, unevenly.
    Score what is missing as well as what is forbidden: a check for forbidden presses alone passed a build that
@@ -233,9 +234,9 @@ log line that shows the stimulus arrived, on the device it was meant for.
   the fake's log.
 - Packets lost in a burst: at 5 ms between them a build that logs at DEBUG lost about 20 of 200, on `main` too, because
   its own logging let the receive buffer fill up. At 60 ms it lost none.
-- A Security+ 1.0 press garbled on the wire, or a poll garbled into a press. Compare the presses ratgdo sent with those
-  the fake heard, and give the packets or bytes the fake could not read per build. `secplus1_door.py` ends as
-  incomplete when the two counts differ.
+- A Security+ 1.0 press garbled on the wire, or a poll garbled into a press. Compare the presses and releases ratgdo sent
+  with those the fake heard, in order, and give the packets or bytes the fake could not read per build.
+  `secplus1_door.py` ends as incomplete at the first difference.
 - A Security+ 1.0 sequence that never ran: each toggle's wait for the next door state expires about 2 s
   later ("Door state callback expired, clearing"). A fake that reports its new state later than that
   tests the expiry, not the sequence.
@@ -285,11 +286,11 @@ log line that shows the stimulus arrived, on the device it was meant for.
   has not started emulating the panel yet, so nothing is polled. Wait it out: without a panel the first byte comes
   about 41 to 42 s after power-on, so record for 45 s or more.
 - A boot loop of the bench's own making: ten hard resets or crashes in a row, each within 60 s of the last, put the
-  board in safe mode without ratgdo (`SAFE MODE IS ACTIVE`). In a run that resets the board over serial for every
-  row, leave it up for over 2 minutes at least once every eight resets: the count is cleared at 60 s, but that reaches
-  the flash only with the next preference save, up to 60 s later. A restart through ESPHome (the Restart button, an
-  OTA) clears the count and needs no wait. The two bench yamls set `safe_mode: num_attempts: 200`; do the same in your
-  own, and add `factory_reset` only to a build that tests it, since a few quick resets make it erase the settings.
+  board in safe mode without ratgdo (`SAFE MODE IS ACTIVE`). Set `safe_mode: num_attempts: 200` in every test build, as
+  the two bench yamls do. Only a build without it needs a wait: over 2 minutes of uptime at least once every eight
+  resets, since the count is cleared at 60 s and saved up to 60 s later. A restart through ESPHome (the Restart button,
+  an OTA) clears it at once. Add `factory_reset` only to a build that tests it: a few quick resets make it erase the
+  settings.
 - Bytes heard from an ESP32 ratgdo in the first second after a reset: its TX pin floats until the UART is set
   up. ratgdo did not send them.
 

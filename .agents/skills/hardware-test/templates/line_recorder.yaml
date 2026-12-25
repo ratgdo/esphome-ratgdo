@@ -1,8 +1,10 @@
 # Test-only recorder of ratgdo's TX line on a spare ESP32, wired as secplus2_fake_opener.yaml: rx_pin to
 # ratgdo's TX, tx_pin to ratgdo's RX, grounds together. It holds ratgdo's RX at the idle level all the time.
 # "Record" clears and starts, "Stop" prints: "D 0: 1200H 2500L" is the time in us and the level after each edge.
-# Read it over serial, since the API can lose lines. END says INCOMPLETE when the interrupt missed an edge that the
-# pulse counter saw, or the 12000 edges were full. A recording can run for 35 minutes.
+# Read it over serial (serial_capture.py --baud 460800), since the API can lose lines. END says INCOMPLETE when the
+# interrupt missed an edge that the pulse counter saw, or the 12000 edges were full: discard that run. Pulses
+# under about 2 us always do that. A time can be up to about 0.1 ms late while Wi-Fi is busy. A recording can run for
+# 71 minutes.
 substitutions:
   tx_pin: "22"
   rx_pin: "21"

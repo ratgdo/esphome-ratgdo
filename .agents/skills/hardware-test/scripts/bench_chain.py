@@ -15,6 +15,9 @@ over PORT, resets the board and captures SECONDS of serial into DIR/NAME.txt (NA
 step) with the ESPHome hardware test skill's serial_capture.py. A failed build, flash or capture, or a
 capture without a line matching --end, fails that step only. A second chain on the same port is refused.
 
+run's interpreter needs esptool. The board is checked once before the first step too, and a wrong board or port
+ends the chain there.
+
 Both exit 0 only when every image or step went through, and name the ones that did not.
 """
 
@@ -190,12 +193,27 @@ def call(command: list[str], log: Path, timeout: float, what: str) -> None:
         raise RuntimeError(f"{what} failed (rc={code}, see {log})")
 
 
+def esptool(port: str, *arguments: str) -> list[str]:
+    return [sys.executable, "-m", "esptool", "--port", port, *arguments]
+
+
+def restart_board(port: str, log: Path) -> None:
+    """Out of the bootloader and back into its image, which reading the MAC does on the way out."""
+    with contextlib.suppress(RuntimeError):
+        call(esptool(port, "read-mac"), log, 60, "restart")
+
+
 def check_board(port: str, mac: str, log: Path) -> None:
-    """Refuse a port that leads to another board: adapters can share a serial number, and a replug moves ports."""
-    call([sys.executable, "-m", "esptool", "--port", port, "read-mac"], log, 60, "MAC")
+    """Refuse a port that leads to another board: adapters can share a serial number, and a replug moves ports.
+    The right board stays in its bootloader, so the image on it does not run once more."""
+    log.unlink(missing_ok=True)
+    call(esptool(port, "--after", "no-reset", "read-mac"), log, 60, "MAC")
     found = re.findall(r"mac:\s+(\S+)", log.read_text(errors="replace").lower())
     if mac.lower() not in found:
-        raise RuntimeError(f"wrong board on {port}: it has {found}, not {mac}")
+        restart_board(port, log)
+        raise RuntimeError(
+            f"wrong board on {port}: it has {', '.join(set(found)) or 'none'}, not {mac}"
+        )
 
 
 def run_step(
@@ -211,8 +229,7 @@ def run_step(
     say(f"step {label} flashes {result['image']}, built {result['built']}")
     check_board(args.port, args.mac, log)
     if erase:
-        esptool = [sys.executable, "-m", "esptool", "--port", args.port, "erase-flash"]
-        call(esptool, log, 300, "erase")
+        call(esptool(args.port, "erase-flash"), log, 300, "erase")
     upload = [*shlex.split(args.esphome), "upload", result["config"]]
     call([*upload, "--device", args.port], log, 600, "flash")
     check_image(
@@ -232,23 +249,37 @@ def run(args: argparse.Namespace) -> list[str]:
             raise SystemExit(f"bad step {text!r}: NAME:SECONDS or erase:NAME:SECONDS")
         steps.append((bool(step[1]), step[2], int(step[3])))
     # By the real device: two links to one port must not get two locks
-    port = Path(args.port).resolve(strict=True)
+    try:
+        port = Path(args.port).resolve(strict=True)
+    except OSError as err:
+        raise SystemExit(f"no such port: {err}") from None
+    args.dir.mkdir(parents=True, exist_ok=True)
+    board_log = args.dir / f"board-{port.name}.log"
     failed = []
     labels = []
     with locked(LOCKS / f"bench-{port.name}.lock", wait=False):
-        for erase, name, seconds in steps:
-            # An image's second step keeps the first one's files: NAME-2
-            label, n = name, 1
-            while label in labels:
-                n += 1
-                label = f"{name}-{n}"
-            labels.append(label)
-            try:
-                run_step(args, erase, name, seconds, label)
-                say(f"step {label} finished")
-            except (OSError, RuntimeError) as err:
-                say(f"step {label} FAILED: {err}")
-                failed.append(label)
+        try:
+            check_board(args.port, args.mac, board_log)
+        except RuntimeError as err:
+            raise SystemExit(f"{err}; nothing was done") from None
+        try:
+            for erase, name, seconds in steps:
+                # An image's second step keeps the first one's files: NAME-2
+                label, n = name, 1
+                while label in labels:
+                    n += 1
+                    label = f"{name}-{n}"
+                labels.append(label)
+                try:
+                    run_step(args, erase, name, seconds, label)
+                    say(f"step {label} finished")
+                except (OSError, RuntimeError) as err:
+                    say(f"step {label} FAILED: {err}")
+                    failed.append(label)
+        finally:
+            # No step got through, so the check may have left the board in its bootloader
+            if len(failed) == len(labels):
+                restart_board(args.port, board_log)
     return failed
 
 

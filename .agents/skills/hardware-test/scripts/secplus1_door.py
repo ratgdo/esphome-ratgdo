@@ -25,6 +25,7 @@ the next state, or the sequence expires before the case happens.
 import argparse
 import asyncio
 import contextlib
+from itertools import zip_longest
 import re
 from typing import NamedTuple
 
@@ -127,6 +128,10 @@ GDO_LINES = re.compile(
 )
 
 
+# Security+ 1.0 presses and releases; 38, 39 and 3A are the queries
+COMMANDS = {f"3{i}" for i in range(8)}
+
+
 def parse_trigger(at: float | str) -> tuple[str, float | int | str, float]:
     """A command's delay: ("time", s, 0), ("toggle", n, s) or ("state", NAME, s)."""
     if not isinstance(at, str):
@@ -137,6 +142,14 @@ def parse_trigger(at: float | str) -> tuple[str, float | int | str, float]:
     if what.startswith("D") and what[1:] in CODES:
         return ("state", what[1:], float(after or 0))
     raise SystemExit(f"bad command delay {at!r}")
+
+
+def first_difference(sent: list[str], heard: list[str]) -> str:
+    """Where the presses and releases on the line stop being the ones ratgdo sent; empty when they agree."""
+    for i, (ours, theirs) in enumerate(zip_longest(sent, heard), 1):
+        if ours != theirs:
+            return f"press or release {i}: ratgdo logged {ours or 'none'}, the fake heard {theirs or 'none'}"
+    return ""
 
 
 def next_state(state: str, last_dir: str, closing_model: str) -> str:
@@ -192,7 +205,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         0
     ]  # the fake's standard panel polls it answered; logged as sent, not as received
     toggles = [0]  # toggle presses the fake heard
-    sent_toggles = [0]  # and those ratgdo logged
+    sent_bytes = []  # the presses and releases ratgdo logged, in order
+    heard_bytes = []  # and those the fake heard
+    unknown = [0]  # bytes the fake heard that are neither those nor queries
     # (action, last state ratgdo had read) of each of its Door action lines (Verbose only), in order
     actions = []
     drops = []  # the last state ratgdo had read at each of its "Dropping the rest" lines
@@ -298,6 +313,11 @@ async def run(args: argparse.Namespace, ev) -> None:
             background(on_toggle(toggles[0], int(m.group(1))))
         elif re.search(r"rx 0x3[1-7]", t):
             ev("LINE " + t.split("]: ", 1)[-1])
+        if m := re.search(r"rx 0x([0-9A-F]{2}) at \d+ ms", t):
+            if m.group(1) in COMMANDS:
+                heard_bytes.append(m.group(1))
+            else:
+                unknown[0] += 1
 
     def gdo_log(m):
         t = log_text(m)
@@ -318,8 +338,10 @@ async def run(args: argparse.Namespace, ev) -> None:
             decoded["state"] = decoded["read"] = m.group(1)
             seen.append(m.group(1))
             changed.set()
-        if "Sent byte: [30]" in t:
-            sent_toggles[0] += 1
+        if (m := re.search(r"Sent byte: \[([0-9A-F]{2})\]", t)) and m.group(
+            1
+        ) in COMMANDS:
+            sent_bytes.append(m.group(1))
         if GDO_LINES.search(t):
             ev("GDO " + t[:150])
 
@@ -473,10 +495,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         if applied and applied[-1][0] != CODES[door["state"]]:
             # Its report is still under way, and is cancelled below
             problems.append(f"the fake had not taken {door['state']} by the end")
-        if sent_toggles[0] != toggles[0]:
+        if difference := first_difference(sent_bytes, heard_bytes):
             problems.append(
-                f"ratgdo logged {sent_toggles[0]} toggle presses and the fake heard {toggles[0]}: wire noise"
-                " or a lost log line, rerun the scenario"
+                f"{difference}: wire noise or a lost log line, rerun the scenario"
             )
         if commands and not toggles[0]:
             problems.append("the fake opener heard no toggle press")
@@ -499,7 +520,10 @@ async def run(args: argparse.Namespace, ev) -> None:
             problems.append(
                 f"ratgdo shows {ha['door']} while the fake reports {door['state']}: check the fake-to-ratgdo wire"
             )
-        counts = f"{queries[0]} status queries answered, {toggles[0]} toggles, {len(actions)} Door action lines"
+        counts = (
+            f"{queries[0]} status queries answered, {toggles[0]} toggles, {len(actions)} Door action lines,"
+            f" {unknown[0]} unknown bytes"
+        )
         if problems:
             raise RunFailed(f"{'; '.join(problems)} ({counts})")
         if (toggles[0], door["state"]) != expected:

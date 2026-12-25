@@ -5,7 +5,6 @@
 #include <esp_attr.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
-#include <hal/gpio_ll.h>
 #include "esphome/core/log.h"
 
 // Test-only edge recorder for line_recorder.yaml
@@ -13,7 +12,7 @@ namespace line_rec {
 static constexpr const char *TAG = "line_rec";
 static constexpr uint32_t SIZE = 12000;
 static gpio_num_t in_pin;
-static uint32_t ring[SIZE];  // us since the start, shifted up by one, and the level
+static uint32_t ring[SIZE];  // us since the start; the levels take turns, starting from first
 static volatile uint32_t count = 0;
 static volatile uint32_t lost = 0;
 static volatile bool on = false;
@@ -31,11 +30,11 @@ static void IRAM_ATTR on_edge(void *) {
     lost = lost + 1;
     return;
   }
-  ring[i] = ((static_cast<uint32_t>(esp_timer_get_time()) - started_at) << 1) | gpio_ll_get_level(&GPIO, in_pin);
+  ring[i] = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
   count = i + 1;
 }
 
-// Counts rising edges in hardware, also those too short for the interrupt
+// Counts every edge in hardware, also those too close together for the interrupt
 inline void counter_init() {
   pcnt_unit_config_t unit = {};
   unit.low_limit = -32768;
@@ -47,7 +46,7 @@ inline void counter_init() {
   pcnt_channel_handle_t channel = nullptr;
   ESP_ERROR_CHECK(pcnt_new_channel(counter, &chan, &channel));
   ESP_ERROR_CHECK(
-      pcnt_channel_set_edge_action(channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_HOLD));
+      pcnt_channel_set_edge_action(channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE));
   ESP_ERROR_CHECK(pcnt_unit_enable(counter));
   ESP_ERROR_CHECK(pcnt_unit_start(counter));
 }
@@ -83,14 +82,11 @@ inline void start(bool pull_up) {
 
 inline void stop() {
   on = false;
-  int rises = 0;
-  pcnt_unit_get_count(counter, &rises);
-  uint32_t seen = 0;
-  for (uint32_t i = 0; i < count; i++)
-    seen += ring[i] & 1;
+  int counted = 0;
+  pcnt_unit_get_count(counter, &counted);
   const auto us = static_cast<uint32_t>(esp_timer_get_time()) - started_at;
-  ESP_LOGI(TAG, "END edges=%u first=%d us=%u rises=%u counted=%d lost=%u %s", (unsigned) count, first, (unsigned) us,
-           (unsigned) seen, rises, (unsigned) lost, lost == 0 && (int) seen == rises ? "OK" : "INCOMPLETE");
+  ESP_LOGI(TAG, "END edges=%u first=%d us=%u counted=%d lost=%u %s", (unsigned) count, first, (unsigned) us, counted,
+           (unsigned) lost, lost == 0 && (int) count == counted ? "OK" : "INCOMPLETE");
   printed = 0;
   printing = true;
 }
@@ -103,8 +99,8 @@ inline void loop() {
   int used = 0;
   const uint32_t from = printed;
   for (int n = 0; n < 16 && printed < count; n++, printed++)
-    used += snprintf(line + used, sizeof(line) - used, " %u%c", (unsigned) (ring[printed] >> 1),
-                     (ring[printed] & 1) ? 'H' : 'L');
+    used += snprintf(line + used, sizeof(line) - used, " %u%c", (unsigned) ring[printed],
+                     (printed % 2 == 0) != first ? 'H' : 'L');
   if (used != 0)
     ESP_LOGI(TAG, "D %u:%s", (unsigned) from, line);
   if (printed >= count) {
