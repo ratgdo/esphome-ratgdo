@@ -45,6 +45,11 @@ def test_junk_alone_reads_nothing(sp1: Door) -> None:
     assert sp1.unread == 0
 
 
+def test_one_byte_packet_does_not_keep_the_second_byte_of_the_last(sp1: Door) -> None:
+    assert sp1.uart(0x38, 0x02).read() == "38.02"
+    assert sp1.uart(0x30).read() == "30.00"
+
+
 def test_two_packets_are_read_one_per_call(sp1: Door) -> None:
     sp1.uart(0x38, 0x02, 0x39, 0x04)
     assert sp1.read() == "38.02"
@@ -83,6 +88,12 @@ def test_query_with_no_response_is_dropped(sp1: Door) -> None:
     assert sp1.wait(INCOMPLETE_MS + 1).read() is None
     assert sp1.log_texts("Discard") == ["W Discard incomplete packet: [38 ...]"]
     assert sp1.uart(0x39, 0x04).read() == "39.04"
+
+
+def test_a_quiet_bus_after_a_packet_drops_nothing(sp1: Door) -> None:
+    assert sp1.uart(0x38, 0x02).read() == "38.02"
+    assert sp1.wait(INCOMPLETE_MS + 1).read() is None
+    assert not sp1.logs("Discard"), sp1.trace()
 
 
 def test_late_response_is_not_joined_to_a_dropped_query(sp1: Door) -> None:
@@ -149,6 +160,15 @@ def test_another_byte_where_the_echo_was_due_is_kept(sp1_echo: Door) -> None:
 def test_echo_between_a_query_and_its_response_is_dropped(sp1_echo: Door) -> None:
     assert sp1_echo.uart(0x38).read() is None
     assert sp1_echo.expect_echo(0x30).uart(0x30, 0x02).read() == "38.02"
+
+
+def test_an_echo_restarts_the_wait_for_a_response(sp1_echo: Door) -> None:
+    """It was on the bus too, so the bus was not quiet."""
+    assert sp1_echo.uart(0x38).read() is None
+    sp1_echo.wait(60).expect_echo(0x30).uart(0x30)
+    assert sp1_echo.read() is None
+    assert sp1_echo.wait(60).read() is None
+    assert sp1_echo.uart(0x02).read() == "38.02"
 
 
 @pytest.mark.parametrize("query", [0x38, 0x39, 0x3A])
