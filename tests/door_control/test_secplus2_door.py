@@ -177,6 +177,13 @@ def test_a_status_asks_for_the_counts_that_may_have_changed(
     assert kinds == [f"query_{query}" for query in queries], sp2.trace(m)
 
 
+def test_the_first_status_asks_for_the_paired_devices(sp2: Door) -> None:
+    """The hub does not know the learn state yet, so a first INACTIVE counts as a change."""
+    sp2.sp2_status("OPEN", learn=False)
+    kinds = [e.kind for e in sp2.since(0) if e.kind.startswith("query_")]
+    assert kinds == ["query_paired_devices"], sp2.trace()
+
+
 def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
     """Commands on a busy line all go out, 150 ms apart, with consecutive codes."""
     sp2.line_busy()
