@@ -38,10 +38,10 @@ template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now
 
   if (!parent->flags_.wall_button_pending) {
     parent->flags_.wall_button_pending = true;
-    parent->wall_button_ms_ = static_cast<uint16_t>(now);
+    parent->wall_button_ms_.set(now);
     return;
   }
-  if (short_age(now, parent->wall_button_ms_) >= WALL_BUTTON_DEBOUNCE_MS) {
+  if (parent->wall_button_ms_.age(now) >= WALL_BUTTON_DEBOUNCE_MS) {
     parent->flags_.wall_button_pending = false;
     parent->received(state);
     if (state == ButtonState::PRESSED && !parent->flags_.wall_button_held_over) {

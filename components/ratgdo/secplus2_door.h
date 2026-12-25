@@ -9,6 +9,7 @@
 #include "secplus2_command_queue.h"
 #include "secplus2_encoder.h"
 #include "secplus_door.h"
+#include "short_time.h"
 
 #include <cstdint>
 
@@ -293,8 +294,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
   DoorFlags door_flags_{};
-  uint16_t sync_probe_ms_{0};
-  uint16_t line_busy_since_ms_{0};
+  ShortTime sync_probe_ms_;
+  ShortTime line_busy_since_ms_;
 };
 
 }  // namespace esphome::ratgdo::secplus2
