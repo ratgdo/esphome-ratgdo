@@ -46,9 +46,9 @@ inline constexpr bool ENCODER_FITTED = true;
 // door_encoder_impl.h, compiled once in door_control.cpp.
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  public:
-  // From the generated code, with encoder_sensor on the hub; loads nothing
+  // From the generated code, before any setup(); loads nothing
   void set_encoder_sensor(esphome::sensor::Sensor *s);
-  // From the encoder sensor's setup(), in every build with an encoder: loads the saved calibration
+  // From the encoder sensor's setup(): loads the saved calibration
   void setup_encoder_sensor(esphome::sensor::Sensor *s);
   void encoder_received(DoorState door_state);
   void reset_encoder_calibration();
@@ -56,7 +56,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void check_encoder_stopped();
   void recalculate_encoder_state();
   // After boot, where the encoder is the only source of the door's state: shows the saved count and the
-  // state it gives. False without an encoder sensor
+  // state it gives, so it returns true
   bool encoder_sync();
   // For the generated code, with a manually operated binary sensor
   void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));

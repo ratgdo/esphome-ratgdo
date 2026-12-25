@@ -200,8 +200,6 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
 
 template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   const int16_t delta = this->host_()->encoder_.count_to(raw);
-  if (delta == 0)
-    return;
   this->host_()->encoder_sensor_->publish_state(static_cast<float>(raw));
   protocol_t<Host>::encoder_step(*this->host_(), delta);
 

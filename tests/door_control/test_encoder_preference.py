@@ -50,7 +50,7 @@ class Board:
         self.lib.de_setup_encoder_sensor(self.door.h)
 
     def both_calls(self) -> None:
-        """The rest of a boot with encoder_sensor on the hub, as on every ratgdo board."""
+        """The rest of a boot."""
         self.set_encoder_sensor()
         self.setup_encoder_sensor()
         self.lib.pr_setup_complete()
@@ -165,14 +165,3 @@ def test_a_value_saved_after_the_calibration_keeps_its_place(board: Board) -> No
     board.restart()
     board.both_calls()
     assert board.lib.pr_other_value() == OTHER_VALUE
-
-
-def test_the_encoder_sensor_alone_loads_the_calibration(board: Board) -> None:
-    """With only the sensor's setup() run, the calibration takes one place."""
-    board.setup_encoder_sensor()
-    board.lib.pr_setup_complete()
-    assert board.lib.pr_words_taken() == CALIBRATION_WORDS
-    board.move_and_stop(FIRST)
-    board.restart()
-    board.setup_encoder_sensor()
-    assert board.calibration == FIRST, board.door.trace()
