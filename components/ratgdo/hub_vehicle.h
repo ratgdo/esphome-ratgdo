@@ -44,8 +44,7 @@ class HubVehicle {
   // Call once per change of vehicle_detected_state
   void presence_change_(bool detected);
 
-  // The last readings: whether each was within the target distance. The length decides how many out of range
-  // readings it takes until the car is gone
+  // The last readings: whether each was within the target distance
   std::bitset<256> in_range_;
   int last_presence_percent_{-1};
   int presence_off_counter_{0};

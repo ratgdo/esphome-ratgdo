@@ -77,10 +77,10 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
-# readings at 0%, which is rounded down: up to two of the 256 may still be in range
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone OFF_READINGS after they
+# dropped to 0%, which is rounded down: up to two of the 256 may still be in range
 READINGS_TO_DETECT = 13
-READINGS_TO_CLEAR = 256 - 2 + 2 * 256
+READINGS_TO_CLEAR = 256 - 2 + 512
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
