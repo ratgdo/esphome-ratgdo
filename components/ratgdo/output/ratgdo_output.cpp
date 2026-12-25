@@ -12,7 +12,9 @@ ESPHOME_LOG_TAG(TAG, "ratgdo.output");
 static constexpr uint32_t TIMEOUT_REPEAT = 0;
 static constexpr uint32_t REPEAT_GAP_MS = 500;
 
-void RATGDOOutput::setup() { ESP_LOGD(TAG, "Output was setup"); }
+void RATGDOOutput::setup() {
+  this->beeper_->add_on_finished_playback_callback([this]() { this->finished_playback(); });
+}
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state) {
@@ -30,7 +32,7 @@ void RATGDOOutput::on_door_action_delayed(DoorActionDelayed state) {
   } else if (state == DoorActionDelayed::NO) {
     this->repeat_ = false;
     this->cancel_timeout(TIMEOUT_REPEAT);
-    // stop() fires on_finished_playback; with repeat_ cleared, finished_playback() does not replay
+    // stop() calls finished_playback(), which does not replay with repeat_ cleared
     if (this->beeper_->is_playing()) {
       this->beeper_->stop();
     }

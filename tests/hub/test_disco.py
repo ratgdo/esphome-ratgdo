@@ -52,8 +52,6 @@ output:
 rtttl:
   - id: player
     output: tone
-    on_finished_playback:
-      - lambda: id(beeper).finished_playback();
 binary_sensor:
   - platform: template
     id: open_limit
@@ -424,6 +422,13 @@ def test_an_open_in_the_closing_delay_stops_the_beeper(garage: Garage) -> None:
     assert not garage.beeping
     garage.wait(10_000 - 1000)
     assert not garage.pressed
+
+
+def test_an_open_between_two_songs_stops_the_beeper(garage: Garage) -> None:
+    garage.opened().closes_after(10).wait(SONG_MS + 100)
+    assert not garage.beeping
+    garage.command("Door", 1)
+    assert garage.songs_in(10_000) == 0
 
 
 def test_the_closing_delay_survives_a_restart(library: Path, tmp_path: Path) -> None:
