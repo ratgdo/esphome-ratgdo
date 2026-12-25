@@ -190,13 +190,19 @@ the PR touches how commands become pulses. A press that starts less than 500 ms 
 started merges into it (known `main` behaviour, the timings of ratgdo/esphome-ratgdo#806): space presses
 further apart unless the case is about that.
 
-With `"true"`, an Open soon after a Close at OPEN can end in OPENING, OPEN, CLOSING, OPEN, on `main` too. ratgdo reads
-the switches again 2 s after OPENING, and an open switch whose release registers later than that gives the CLOSING.
-With the filter below, a switch let go 1.48 s after the Open gave none and one at 1.51 s did.
+With `"true"`, after a Close at OPEN and an Open soon after it, let go of the open switch within 1.4 s of the Open. ratgdo
+reads the switches again 2 s after OPENING, and a release that registers later, after the 500 ms `delayed_on_off`
+filter, reads as OPENING, OPEN, CLOSING, OPEN, on `main` too (let go at 1.48 s: no CLOSING; at 1.51 s: CLOSING).
 
 Both limit switches on (one stuck or shorted) must read OPEN, never CLOSED, since at CLOSED a press goes out with the
-beam blocked too. Rows: short the close switch at OPEN; sync; restart with both on; and, with the open switch stuck, a
-Close and then the close switch on. After each, a Close with the beam blocked must send no press.
+beam blocked too:
+
+- at OPEN, short the close switch;
+- a sync with both on;
+- a restart with both on;
+- the open switch stuck on, a Close, then the close switch turns on.
+
+After each, the door reads OPEN and a Close with the beam blocked sends no press.
 
 On a limit switch build, right after a boot and until the open limit has been seen, ratgdo never
 publishes CLOSING, so a first case that judges a close is INVALID. Do one full move before the first
@@ -439,11 +445,9 @@ The late echo is the likely cause, so run the row on `main` too and note where e
 Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
 wall panel (light 0x32 then 0x33, lock 0x34 then 0x35), but neither changes the other. The lock state is bit 3 of the
 0x3A answer (set means unlocked), which `set_light` overwrites. Add what the fake lacks: set the lock state, toggle
-the light or lock on a press, ignore the next press, and hold the line busy. Start each row from a known state that
-ratgdo already shows, and compare the state at the opener with the entity at the end.
-
-Under emulation, a line held busy with a panel's bytes (38, 3A, 39) counts as a wall panel (below). ratgdo then stops
-polling and can go on showing an old door state, on `main` too.
+the light or lock on a press, ignore the next press, and hold the line busy (not with 38, 3A and 39: ratgdo
+takes them for a panel, stops polling and can show an old door state; "Wall panels" below). Start each row from a known
+state that ratgdo already shows, and compare the state at the opener with the entity at the end.
 
 - Lock twice 100 ms apart: one press, ends locked. Before #1025 two presses, and it ended unlocked.
 - Lock, then Unlock 1 s later and 10 s later: two presses, ends unlocked.
@@ -452,10 +456,10 @@ polling and can go on showing an old door state, on `main` too.
   40 ms and the other two cancel; with the line busy for 1.5 s the one press goes out when it clears. Run both.
 - The opener ignores one press: the entity goes back by itself after about 6 s, and a later Lock works.
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
-- Light and lock presses both go through `ButtonPresses`, but a light press is followed by two releases and a lock press
-  by one, 3.5 s later; a check that wants two for the lock fails on every build. Light On from off: one press, ON at
-  once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off. The wall panel turns the light on:
-  the entity follows in about 1.4 s.
+- Releases: a light press is followed by two, a lock press by one, 3.5 s later. A check that wants two for the lock
+  fails on every build.
+- Light On from off: one press, ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off.
+  The wall panel turns the light on: the entity follows in about 1.4 s.
 
 ### Wall panels
 
@@ -532,7 +536,8 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   client id and rolling code, and sends the 1.3 ms preamble ratgdo sends. It logs every packet it
   decodes: `RX rc=<rolling> id=<client> DOOR OPEN press` or `cmd=080 ...`, and `STATUS door=CLOSED sent`.
   `pulse=` at the end of an `RX` line is the length in µs of the preamble before that packet, measured at the fake's pin:
-  1299 to 1312 from both an ESP32 and an ESP8266 (0: none seen).
+  1299 to 1312 from both an ESP32 and an ESP8266. 0 means none seen, or two that cannot be told apart. `RX decode failed`
+  and `RX partial packet dropped` have it too.
 - **Check the line** after both boot: the fake answers ratgdo's boot queries (GET_STATUS, GET_OPENINGS,
   four GET_PAIRED_DEVICES), and no `RX decode failed`, `RX partial packet dropped`, `RX overflow` or
   `RX skipped` of 8 bytes or more appears.
@@ -543,7 +548,7 @@ and the encoder path of the "door never left CLOSED" mark (ratgdo/esphome-ratgdo
   Verbose, decodes ratgdo's own `Encode` and `cmd=` lines inline (`=> TX rc=2181 DOOR OPEN press`,
   `=> RX STATUS door=STOPPED`), and prints a `VERDICT` line per case. The boot cases also need
   `--serial-port PORT --capture <esphome>/.agents/skills/hardware-test/scripts/serial_capture.py`, since
-  the boot lines come before the API. `secplus2_encoder.py view OUT c4` prints one case's timeline,
+  the boot lines come before the API. Give both for `restart` too when `lost_replies.py` will read OUT. `secplus2_encoder.py view OUT c4` prints one case's timeline,
   both sides decoded, with ratgdo's `[W]` and `[E]` lines. Run `calib` (or `calibrev`) first: the cases start from the learned closed end.
   For a control build from before #802 add `--old-firmware`, so `calib` accepts its save without the
   direction bits. The run exits 0 only when it finished and every verdict is PASS.

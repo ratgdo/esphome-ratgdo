@@ -595,12 +595,15 @@ def test_checked_verdict():
     other = [*unreleased, ev("B", FAKE_REL[STOP_PRESS])]
     assert drv.unreleased_presses(other) == ["OPEN rc=885"]
     assert drv.unreleased_presses(clean) == []
-    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
+    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed pulse=1300")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
     partial = [
         *clean,
-        ev("B", "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes)"),
+        ev(
+            "B",
+            "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes) pulse=1300",
+        ),
     ]
     assert drv.checked_verdict(True, partial, 0, True)[0] is None
 
@@ -1771,15 +1774,16 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("port", "exit_code", "done"),
+    ("port", "capture", "verdicts"),
     [
-        (None, 0, ["restart", 40]),
-        ("/dev/null", 0, ["capture restart"]),
-        ("/dev/null", 1, ["capture restart"]),
+        (None, None, []),
+        ("/dev/null", (0, ["[D][ratgdo:063]: Door state=CLOSED"]), []),
+        ("/dev/null", (1, ["[D][ratgdo:063]: Door state=CLOSED"]), ["INVALID"]),
+        ("/dev/null", (0, []), ["INVALID"]),
     ],
 )
 def test_the_restart_case_records_its_boot(
-    tmp_path, monkeypatch, port, exit_code, done
+    tmp_path, monkeypatch, port, capture, verdicts
 ):
     """lost_replies.py cannot judge a boot with no serial log."""
     run = new_run(tmp_path)
@@ -1788,7 +1792,7 @@ def test_the_restart_case_records_its_boot(
 
     async def capture_boot(name):
         calls.append(f"capture {name}")
-        return exit_code, []
+        return capture
 
     async def restart():
         calls.append("restart")
@@ -1801,8 +1805,18 @@ def test_the_restart_case_records_its_boot(
     monkeypatch.setattr(drv.asyncio, "sleep", sleep)
     asyncio.run(run.run_case("restart"))
     run.f.close()
-    assert calls == done
-    assert run.verdicts == ([("restart", "INVALID")] if exit_code else [])
+    assert calls == (["capture restart"] if port else ["restart", 40])
+    assert [word for _, word in run.verdicts] == verdicts
+
+
+@pytest.mark.parametrize("flag", ["--serial-port", "--capture"])
+def test_the_serial_flags_only_work_as_a_pair(monkeypatch, capsys, flag):
+    argv = ["secplus2_encoder.py", "run", "dut", "fake", "out", "restart", flag, "x"]
+    monkeypatch.setattr(drv.sys, "argv", argv)
+    with pytest.raises(SystemExit) as err:
+        drv.main()
+    assert err.value.code == 2
+    assert "go together" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

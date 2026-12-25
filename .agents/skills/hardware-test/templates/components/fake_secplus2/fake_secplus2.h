@@ -150,6 +150,7 @@ class FakeSecplus2 : public Component {
   uint8_t rx_buf_[19];
   int rx_n_{0};
   uint32_t rx_sync_{0};
+  uint32_t rx_pulse_us_{0};  // the preamble before the packet in rx_buf_ (0: not known)
   uint32_t rx_last_ms_{0};
   uint32_t rx_skip_{0};  // bytes read while hunting for a header
   QueueHandle_t rx_events_{nullptr};

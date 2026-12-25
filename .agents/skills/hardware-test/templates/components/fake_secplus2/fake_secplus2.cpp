@@ -45,15 +45,20 @@ static constexpr uint32_t TTC_ALERT_MS = 8300;
 static constexpr uint32_t TTC_REPLY_MS = 160;          // a TTC query or set answered
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;  // TTC_STATE byte1 of a wall control's answer
 
-// The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most)
+// The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most). read_()
+// takes it at the packet's header. Two within 0.5 s with no header read between them can belong to either
+// packet: 0
 static volatile uint32_t pulse_us = 0;
+static volatile bool pulse_taken = true;
 static void IRAM_ATTR pulse_isr(void *pin) {
-  static int64_t high_since = 0;
+  static int64_t high_since = 0, last = 0;
   const int64_t now = esp_timer_get_time();
   if (gpio_get_level((gpio_num_t) (intptr_t) pin)) {
     high_since = now;
   } else if (high_since != 0 && now - high_since > 1000) {
-    pulse_us = now - high_since;
+    pulse_us = pulse_taken || now - last > 500000 ? now - high_since : 0;
+    pulse_taken = false;
+    last = now;
   }
 }
 
@@ -358,6 +363,9 @@ void FakeSecplus2::read_() {
         this->rx_buf_[1] = 0x01;
         this->rx_buf_[2] = 0x00;
         this->rx_n_ = 3;
+        this->rx_pulse_us_ = pulse_us;
+        pulse_us = 0;
+        pulse_taken = true;
       }
       continue;
     }
@@ -368,7 +376,7 @@ void FakeSecplus2::read_() {
       uint32_t rolling = 0, data = 0;
       uint64_t fixed = 0;
       if (decode_wireline(this->rx_buf_, &rolling, &fixed, &data) < 0) {
-        ESP_LOGW(TAG, "RX decode failed");
+        ESP_LOGW(TAG, "RX decode failed pulse=%u", (unsigned) this->rx_pulse_us_);
         continue;
       }
       this->handle_(rolling, fixed, data);
@@ -377,7 +385,7 @@ void FakeSecplus2::read_() {
   }
   if (millis() - this->rx_last_ms_ > 100) {
     if (this->rx_n_ > 0) {
-      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
+      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes) pulse=%u", this->rx_n_, (unsigned) this->rx_pulse_us_);
       this->rx_n_ = 0;
     } else if (this->rx_skip_ > 0) {
       // one report per idle gap, not per byte: a packet whose header was lost lands here
@@ -396,12 +404,10 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
   const uint8_t byte1 = (data >> 16) & 0xff;
   const uint8_t byte2 = (data >> 24) & 0xff;
   const uint32_t id = (uint32_t) fixed;
-  const uint32_t pulse = pulse_us;
-  pulse_us = 0;
   if (cmd == 0x280) {
     const uint8_t action = nibble & 3;
     ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u pulse=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
-             (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) pulse);
+             (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) this->rx_pulse_us_);
     // a release acts only on the press just before it: same action, rolling code and client id
     if (byte1 & 1) {
       if (this->held_)
@@ -429,7 +435,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     return;
   }
   ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u pulse=%u", (unsigned) rolling, (unsigned) id,
-           cmd, nibble, byte1, byte2, (unsigned) millis(), (unsigned) pulse);
+           cmd, nibble, byte1, byte2, (unsigned) millis(), (unsigned) this->rx_pulse_us_);
   if (is_query(cmd))
     this->answering_ = rolling;
   if (this->held_) {

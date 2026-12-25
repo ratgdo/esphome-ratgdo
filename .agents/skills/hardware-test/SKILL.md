@@ -183,8 +183,6 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - A "lost reply" at sync that the bench caused: the fake answered a query from before the reset while ratgdo was still
   starting. Call its `ratgdo_reset` action before every reset and count with `scripts/lost_replies.py` (recipes.md,
   "Lost replies at boot").
-- Rolling codes that repeat after a hard reset, a power cut or a USB flash without an erase, on the ESP8266 and the
-  ESP32: the last few (up to 19 seen) were not in the flash yet. `main` does it too. The Restart button saves them first.
 - A test setting changed right after a door command: the release goes out about 130 ms after the press, so the press
   went out with the old setting and the release with the new one. Change it only once both are out.
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
@@ -260,9 +258,10 @@ log line that shows the stimulus arrived, on the device it was meant for.
   reverse the door, as a real opener does (row Z6 in `templates/drycontact_opener_fake.yaml`).
 - Encoder rows after one that stopped the door a step before its real open end: ratgdo learned that as the end, so
   later moves end one step past it, and `main` fails the same way. Calibrate again before the next row.
-- An encoder board reset over serial, flashed over USB, power cycled or crashed within a minute of calibrating: the
-  calibration was not in the flash yet (`Encoder: no saved calibration`), so nothing corrects a wrong direction. Wait
-  65 s first. The Restart button and an OTA save before they restart and need no wait.
+- A board reset over serial, power cycled, crashed or flashed over USB: what changed in the last minute is not in the
+  flash yet and is lost, on `main` too. Wait 65 s first, or use the Restart button or an OTA, which save before they
+  restart. It shows as `Encoder: no saved calibration` (so nothing corrects a wrong direction), or as rolling codes
+  that repeat (up to 19 seen). The wait only covers codes used before it.
 - An encoder kit with A and B swapped counts the other way, so every direction case reads backwards.
   Check the direction with one known move (a closing burst counts down with Encoder Reverse off) before
   trusting a run.

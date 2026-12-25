@@ -2006,11 +2006,13 @@ class Run:
             await self.a.button("Query status")
             await asyncio.sleep(3)
         elif case == "restart":
-            if self.args.serial_port and self.args.capture:
+            if self.args.serial_port:
                 # lost_replies.py needs every boot over serial
-                returncode, _ = await self.capture_boot(case)
-                if returncode != 0:
-                    raise SetupError(f"serial capture failed (exit={returncode})")
+                returncode, lines = await self.capture_boot(case)
+                if not boot_capture_ok(returncode, lines):
+                    raise SetupError(
+                        f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})"
+                    )
             else:
                 await self.a.restart()
                 await asyncio.sleep(40)
@@ -2134,7 +2136,9 @@ def main() -> None:
         print(f"#### {os.path.basename(args.out)} {args.case}")
         print("\n".join(case_timeline(lines, args.case, args.last)))
         return
-    check_cases(args.cases, bool(args.serial_port and args.capture))
+    if bool(args.serial_port) != bool(args.capture):
+        p.error("--serial-port and --capture go together")
+    check_cases(args.cases, bool(args.serial_port))
     asyncio.run(run(args))
 
 
