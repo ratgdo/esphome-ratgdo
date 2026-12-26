@@ -1273,6 +1273,30 @@ def test_position_move_reported_late_is_stopped(
     assert sp2.actions(m) == [asked, "STOP"], sp2.trace(m)
 
 
+def test_position_move_up_stops_a_door_that_ignores_it_and_keeps_closing(
+    sp2: Door,
+) -> None:
+    """The opener takes neither OPEN and repeats its CLOSING: the door was not turned by anyone, and
+    the move's STOP still halts it on its way down."""
+    sp2.durations(20, 20).sp2_status("OPEN").close().wait(300).sp2_status("CLOSING")
+    m = sp2.wait(8000).mark()
+    sp2.open().wait(300).position(0.8).wait(1000).sp2_status("CLOSING").wait(6000)
+    assert sp2.actions(m) == ["OPEN", "OPEN", "STOP"], sp2.trace(m)
+
+
+@known_bug(
+    "the STOP of a move to a position goes out though the door moves the other way"
+)
+def test_ignored_position_move_does_not_stop_a_door_the_encoder_shows_going_down(
+    sp2_enc: Door,
+) -> None:
+    """The opener ignores the OPEN and does not report the move down someone starts."""
+    sp2_enc.durations(20, 20).calibrated(at=50).sp2_status("STOPPED")
+    m = sp2_enc.mark()
+    sp2_enc.position(0.8).wait(2000).steps(30, -1, 200)
+    assert sp2_enc.actions(m) == ["OPEN"], sp2_enc.trace(m)
+
+
 def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
     """A move whose OPEN got no answer is replaced by a move down held back by the closing delay:
     the first move's STOP must not go out in its place, and the CLOSE gets its own STOP."""
