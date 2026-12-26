@@ -34,12 +34,14 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
   void set_opening_duration(float duration) { this->set_duration_(/* opens= */ true, duration); }
   void set_closing_duration(float duration) { this->set_duration_(/* opens= */ false, duration); }
+  // The next move shown may have begun earlier: neither it nor the one under way is learned from
+  void move_start_missed() { this->host_()->flags_.full_move = false; }
   // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
   void schedule_door_position_sync();
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is
   // nothing more to estimate
   bool door_position_update();
-  // The move is over: no more estimates, and no STOP for a position move
+  // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
   void cancel_position_sync_callbacks();
 
   // An obstruction state the opener reported: shown only until the beam pin is detected
@@ -86,8 +88,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
  protected:
   // The parts of set_resolved_door_state(), their one caller, for a door state that differs from the one
   // before (from)
-  inline void ESPHOME_ALWAYS_INLINE learn_duration_(DoorState from, DoorState to, const MoveTimes &times);
-  inline void ESPHOME_ALWAYS_INLINE move_started_(DoorState from, DoorState to, uint32_t now);
+  inline void ESPHOME_ALWAYS_INLINE learn_duration_(DoorState from, DoorState to, uint32_t arrived_ms);
+  inline void ESPHOME_ALWAYS_INLINE move_started_(DoorState from, DoorState to, uint32_t began_ms);
   inline void ESPHOME_ALWAYS_INLINE move_ended_(DoorState to);
   void set_pending_(DoorPending pending);
   void clear_pending_();
@@ -140,6 +142,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
   bool moving_(DoorState state);
+  // A move is under way and timed. On dry contact without an encoder no longer once a press that stops the
+  // door has gone out, nor when one turned it back to an open limit it had not left
+  bool move_timed_() { return this->host_()->door_start_moving != 0; }
   // How long a full move that way takes, in seconds; 0 for unknown
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);

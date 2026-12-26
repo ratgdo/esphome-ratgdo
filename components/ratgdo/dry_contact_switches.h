@@ -88,7 +88,7 @@ class DryContactSwitches {
   // No longer once a press that stops it has gone out (press_going_out() froze the estimate), though it
   // reads CLOSING until that settles: the press also halts a reversal
   template<typename Door> static bool is_closing(Door &door) {
-    return *door.door_state == DoorState::CLOSING && door.door_start_moving != 0;
+    return *door.door_state == DoorState::CLOSING && door.move_timed_();
   }
   template<typename Door> static bool came_down(Door &door) {
     return door.protocol_.stopped_from_ == DoorState::CLOSING;
