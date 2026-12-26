@@ -100,16 +100,9 @@ def test_the_encoder_shows_a_full_move(dc: Door, at: int, way: int) -> None:
     assert dc.duration(closing=way < 0) == pytest.approx(travel, abs=0.06)
 
 
-@pytest.mark.parametrize(
-    "now",
-    [
-        pytest.param(2**31 + 77, id="25-days"),
-        pytest.param(
-            2**32 - 5000,
-            id="rollover",
-            marks=known_bug("learns -4294955 s when millis() starts again at 0"),
-        ),
-    ],
+@pytest.mark.parametrize("now", [2**31 + 77, 2**32 - 5000], ids=["25-days", "rollover"])
+@known_bug(
+    "a float start time is 0.1 s off after 25 days, and -4294955 s over a rollover"
 )
 @on_reports
 @both_ways
@@ -118,8 +111,8 @@ def test_a_full_move_after_weeks_without_a_restart_is_learned(
 ) -> None:
     """To a tenth of a second also once millis() is large, and as it starts again at 0 during the move."""
     start, moves, _, end = way
-    door.received(start).set_now(now).received(moves).wait(12300).received(end)
-    assert door.duration(closing=way is CLOSES) == pytest.approx(12.3)
+    door.received(start).set_now(now).received(moves).wait(12400).received(end)
+    assert door.duration(closing=way is CLOSES) == pytest.approx(12.4)
 
 
 @known_bug("the time since the start is learned, stop or not")
