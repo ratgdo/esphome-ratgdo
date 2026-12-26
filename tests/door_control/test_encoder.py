@@ -21,6 +21,7 @@ from .door import (
     EndStep,
     known_bug,
     saved_calibration,
+    set_up,
 )
 
 
@@ -1543,6 +1544,7 @@ def test_encoder_reverse_turned_on_after_the_first_move_turns_the_door_state(
     dc.load(0, 0, 0, False, False)
     m = dc.mark()
     dc.soft_stop_steps(120, first).wait(6000)
+    set_up(dc, sorted(dc.calibration[3:]) == [False, True])
     dc.reverse().recalculate()
     assert (dc.state, dc.door_position) == after, dc.trace(m)
     dc.recalculate()  # turned on once more
