@@ -291,7 +291,7 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
     return;  // already there
   }
   const DoorAction action = action_for(open);
-  ESP_LOGD(TAG, "Door stopped, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
+  ESP_LOGD(TAG, "Door came to rest, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
   if (pending == DoorPending::OPEN) {
     this->door_open();
   } else if (pending == DoorPending::CLOSE) {
