@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import SOFT_STOP_GAPS, Door
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -514,17 +514,19 @@ def test_a_toggle_that_replaced_a_waiting_close_and_is_called_off_leaves_one_sto
 
 
 class OneButton:
-    """A door on one button: each press stops it, or starts it the other way 400 ms later. STEP_MS a
-    step, 100 from end to end."""
+    """A door on one button: each press stops it, or starts it the other way 400 ms later. 100 steps from
+    end to end, slower into the ends, and it coasts for two steps after a press that stops it."""
 
-    STEP_MS = 150
     START_MS = 400
+    STEP_MS = 150
+    COAST_MS = (200, 300)
 
     def __init__(self, door: Door, position: int, last_direction: int) -> None:
         self.door = door
         self.position = position
         self.last_direction = last_direction
         self.direction = 0
+        self.coast: list[int] = []  # the gaps before its last steps, once stopped
         self.ms = 0  # until the next step
         self.mark = door.mark()
         self.presses = 0
@@ -549,18 +551,34 @@ class OneButton:
     def _pressed(self) -> None:
         if self.direction:
             self.direction = 0
+            self.coast = list(self.COAST_MS) if self.ms <= self._gap() else []
+            self.ms = self.coast.pop(0) if self.coast else 0
         else:
             self.direction = self.last_direction = -self.last_direction
+            self.coast = []
             self.ms = self.START_MS
 
+    def _gap(self) -> int:
+        """The gap before the next step."""
+        left = 100 - self.position if self.last_direction > 0 else self.position
+        slow = len(SOFT_STOP_GAPS)
+        return SOFT_STOP_GAPS[slow - left] if 0 < left <= slow else self.STEP_MS
+
     def _move(self, ms: int) -> None:
+        if self.ms <= 0:
+            return
         self.ms -= ms
-        if self.direction and self.ms <= 0:
-            self.position += self.direction
-            self.door.steps(1, self.direction)
-            self.ms = self.STEP_MS
-            if self.position in (0, 100):
-                self.direction = 0
+        if self.ms > 0:
+            return
+        self.position += self.last_direction
+        self.door.steps(1, self.last_direction)
+        if self.position in (0, 100):
+            self.direction = 0
+            self.coast = []
+        elif self.direction:
+            self.ms = self._gap()
+        elif self.coast:
+            self.ms = self.coast.pop(0)
 
 
 @pytest.mark.parametrize(
@@ -579,7 +597,7 @@ def test_close_is_not_lost_after_an_open_that_waited_for_the_press_before_it(
     dc.open()
     opener.run(close_after_ms)
     dc.close()
-    opener.run(30000)
+    opener.run(40000)
     assert opener.position == 0, dc.trace(opener.mark)
     assert dc.state == "CLOSED", dc.trace(opener.mark)
 
@@ -597,7 +615,7 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     opener.run_to_press(3)
     opener.run(again_after_ms)
     getattr(dc, command)()
-    opener.run(20000)
+    opener.run(30000)
     assert opener.presses == 3, dc.trace(opener.mark)
     assert opener.position == end, dc.trace(opener.mark)
 
