@@ -38,6 +38,7 @@ diff.
 ESPHome adds helpers every release, and its skills above are written against `dev`, so a pattern they
 recommend can be newer than what ratgdo supports. Read the current minimum from `esphome: min_version:` in
 the YAMLs (`grep -n min_version base*.yaml static/*.yaml`); do not trust a number written anywhere else.
+Security+ on ESP8266 has a higher minimum, in `validate_uart()` in `components/ratgdo/__init__.py`.
 
 Every ESPHome API, helper, macro, codegen function (`cg.*`), validator (`cv.*`) or schema option the diff
 uses must exist in that minimum release, not only on `dev`. To check, in an ESPHome checkout:
