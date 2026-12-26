@@ -60,6 +60,7 @@ void RATGDONumber::control(float value) {
       break;
 #ifdef RATGDO_USE_CLOSING_DELAY
     case RATGDO_CLOSING_DELAY:
+      value = static_cast<uint8_t>(value);  // whole seconds, as shown and saved
       this->parent_->set_closing_delay(value);
       break;
 #endif

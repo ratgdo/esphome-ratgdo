@@ -114,9 +114,6 @@ class RATGDOComponent : public Component,
   float full_move_start{-1};
   SingleObservable<float> opening_duration{0};
   SingleObservable<float> closing_duration{0};
-#ifdef RATGDO_USE_CLOSING_DELAY
-  SingleObservable<uint32_t> closing_delay{0};
-#endif
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
@@ -162,7 +159,7 @@ class RATGDOComponent : public Component,
 
   // door
 #ifdef RATGDO_USE_CLOSING_DELAY
-  void set_closing_delay(uint32_t delay) { this->closing_delay = delay; }
+  void set_closing_delay(uint8_t delay) { this->closing_delay_ = delay; }
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   void set_distance_measurement(int16_t distance);
@@ -183,9 +180,6 @@ class RATGDOComponent : public Component,
   void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
   void set_opening_duration_publisher(void (*fn)(float)) { this->opening_duration.subscribe(fn); }
   void set_closing_duration_publisher(void (*fn)(float)) { this->closing_duration.subscribe(fn); }
-#ifdef RATGDO_USE_CLOSING_DELAY
-  void set_closing_delay_publisher(void (*fn)(uint32_t)) { this->closing_delay.subscribe(fn); }
-#endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   // Distance sensor, the same way
   void set_distance_publisher(void (*fn)(int16_t)) { this->last_distance_measurement.subscribe(fn); }
@@ -279,6 +273,9 @@ class RATGDOComponent : public Component,
 
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
+#ifdef RATGDO_USE_CLOSING_DELAY
+  uint8_t closing_delay_{0};  // seconds; only its number sets it
+#endif
 #ifdef PROTOCOL_DRYCONTACT
   ShortTime wall_button_ms_;  // when a different wall button read first appeared (here to fill padding)
 #endif

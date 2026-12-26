@@ -510,7 +510,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<float> opening_duration{0};
   SingleObservable<float> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
-  SingleObservable<uint32_t> closing_delay{0};
+  uint8_t closing_delay_{0};
 #endif
   EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
@@ -1067,7 +1067,7 @@ void dc_set_durations(FakeHost *h, float opening, float closing) {
   h->closing_duration = closing;
 }
 #ifdef RATGDO_USE_CLOSING_DELAY
-void dc_set_closing_delay(FakeHost *h, uint32_t seconds) { h->closing_delay = seconds; }
+void dc_set_closing_delay(FakeHost *h, uint8_t seconds) { h->closing_delay_ = seconds; }
 #endif
 void dc_set_obstruction_detected(FakeHost *h, int detected) { h->flags_.obstruction_sensor_detected = detected; }
 float dc_duration(FakeHost *h, int closing) { return closing ? *h->closing_duration : *h->opening_duration; }
