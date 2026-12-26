@@ -1061,43 +1061,48 @@ def test_checks_before_a_report_do_not_count_toward_a_slower_sensor(dc: Door) ->
 PERIOD_US = 50000 // RATE
 
 
-def gap_read(d: Door, us: int, pulses: int = RATE - 2) -> Door:
+def gap_read(d: Door, us: int, pulses: int = RATE - 3) -> Door:
     """obstruction_loop()'s check after a gap between two pulses of us."""
     return beam_reads(d.beam_gap(us), [pulses])
 
 
-def test_a_gap_of_two_lost_pulses_while_closing_is_the_reversal(dry: Door) -> None:
-    """Too few for the pulse count to show: a Genie CM7600IC reversed on a 9.1 ms gap, 3.05 ms
-    normally."""
+def test_a_gap_of_three_lost_pulses_while_closing_is_the_reversal(dry: Door) -> None:
+    """Too few for the pulse count to show."""
     dry.durations(10, 10).open_limit(True)
     m = dry.mark()
     beam_reads(dry, [RATE] * BLOCK)
-    beam_reads(gap_read(dry.open_limit(False), 9150), [RATE] * 5)
+    beam_reads(gap_read(dry.open_limit(False), 4 * PERIOD_US), [RATE] * 5)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert dry.logs("Beam reversal inferred", m) == dry.logs(
-        "Beam reversal inferred (estimated beam interruption: 6 ms)", m
+        "Beam reversal inferred (estimated beam interruption: 9 ms)", m
     ), dry.trace(m)
     assert len(dry.logs("Beam reversal inferred", m)) == 1, dry.trace(m)
 
 
-def test_a_gap_of_one_lost_pulse_while_closing_is_no_beam_break(dry: Door) -> None:
+@pytest.mark.parametrize("lost", [1, 2])
+def test_a_gap_of_one_or_two_lost_pulses_while_closing_is_no_beam_break(
+    dry: Door, lost: int
+) -> None:
+    """A Genie CM7600IC reversed on two only some of the time."""
     dry.open_limit(True)
     m = dry.mark()
     beam_reads(dry, [RATE] * BLOCK)
     for _ in range(20):
-        gap_read(leave_open(dry), 2 * PERIOD_US, RATE - 1)
+        gap_read(leave_open(dry), (lost + 1) * PERIOD_US, RATE - lost)
     assert dry.obstructions(m) == ["CLEAR"], dry.trace(m)
     assert dry.states(m) == ["CLOSING"], dry.trace(m)
 
 
 @pytest.mark.parametrize(
-    ("periods", "state"), [(2, "CLOSING"), (3, "OPENING")], ids=["one_lost", "two_lost"]
+    ("periods", "state"),
+    [(3, "CLOSING"), (4, "OPENING")],
+    ids=["two_lost", "three_lost"],
 )
 def test_the_gap_scales_with_the_rate_of_the_sensor(
     dry: Door, periods: int, state: str
 ) -> None:
-    """A sensor with a pulse every 7 ms: one lost pulse already leaves a gap of 14 ms."""
+    """A sensor with a pulse every 7 ms: two lost pulses already leave a gap of 21 ms."""
     dry.open_limit(True)
     beam_reads(dry, [7] * BLOCK)
     gap_read(leave_open(dry), periods * 50000 // 7, 7 - (periods - 1))
@@ -1117,9 +1122,9 @@ def test_a_gap_at_rest_or_while_opening_is_no_beam_break(dry: Door) -> None:
     dry.close_limit(True)
     m = dry.mark()
     beam_reads(dry, [RATE] * BLOCK)
-    gap_read(dry, 9150)
-    gap_read(dry.close_limit(False), 9150)
-    gap_read(dry.open_limit(True), 9150)
+    gap_read(dry, 4 * PERIOD_US)
+    gap_read(dry.close_limit(False), 4 * PERIOD_US)
+    gap_read(dry.open_limit(True), 4 * PERIOD_US)
     beam_reads(leave_open(dry), [RATE] * 5)
     assert dry.obstructions(m) == ["CLEAR"], dry.trace(m)
     assert dry.states(m) == ["OPENING", "OPEN", "CLOSING"], dry.trace(m)

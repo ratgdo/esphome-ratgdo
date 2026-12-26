@@ -40,9 +40,9 @@ class BeamBreaks {
   // How long the beam must be missing while the door closes to count as the opener reversing it: a
   // shorter loss (a glitch) only shows as an obstruction. Someone walking through breaks it longer
   static constexpr uint8_t REVERSAL_MS = 12;
-  // The gap that shows a beam break, in half periods of the learned rate: one lost pulse leaves a gap of
-  // 2 periods, two in a row leave 3. A Genie CM7600IC reversed on two (a 9.1 ms gap, 3.05 ms normally)
-  static constexpr uint32_t GAP_PERIODS_X2 = 5;
+  // The gap that shows a beam break, in half periods of the learned rate: two lost pulses in a row leave a
+  // gap of 3 periods, three leave 4. A Genie CM7600IC reversed on three, and on two only some of the time
+  static constexpr uint32_t GAP_PERIODS_X2 = 7;
 
   // The longest gap between two pulses in the check that follows
   void gap(uint32_t gap_us) { this->gap_us_ = gap_us; }
