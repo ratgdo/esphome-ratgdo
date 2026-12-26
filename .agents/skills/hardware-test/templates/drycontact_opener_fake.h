@@ -179,6 +179,9 @@ static bool g_close_reverses = false;
 // separate Open and Close inputs wired to ratgdo's discrete outputs (discrete_controls "true"):
 // an Open or Close input drives that direction, the button alone still toggles
 static bool g_discrete = false;
+static int g_ignore = 0;  // set by ignore_presses()
+// the opener does not start down, or turn down, with the beam blocked
+static bool g_refuse_blocked = false;
 static uint32_t g_last_ms = 0, g_press_start = 0, g_last_press = 0;
 static int g_btn_last = 0, g_presses = 0;
 static int g_ol = -1, g_cl = -1, g_op = -1;
@@ -232,6 +235,12 @@ static void update_limits() {
 }
 static const char *dname(int d) { return d > 0 ? "UP" : d < 0 ? "DOWN" : "STOPPED"; }
 static void set_dir(int d, const char *why) {
+  if (d < 0 && g_mode == 1) {
+    ESP_LOGI(TAG, "[%u] DOOR %s with the beam blocked", now_ms(),
+             g_refuse_blocked ? "refuses to go down" : "goes down");
+    if (g_refuse_blocked)
+      return;
+  }
   if (d != 0)
     g_last_dir = d;
   g_dir = d;
@@ -279,7 +288,11 @@ static void tick(esphome::cover::Cover *c) {
       g_press_start = now;
       g_last_press = now;
       int dopen = g_discrete ? out_level(DOPEN) : 0, dclose = g_discrete ? out_level(DCLOSE) : 0;
-      if (dopen || dclose) {
+      if (g_ignore > 0) {
+        g_ignore--;
+        g_presses++;
+        ESP_LOGI(TAG, "[%u] IGNORED press #%d, door %s pos=%.0f", now, g_presses, dname(g_dir), g_pos);
+      } else if (dopen || dclose) {
         g_presses++;
         ESP_LOGI(TAG, "[%u] DISCRETE %s input", now, dopen ? "OPEN" : "CLOSE");
         if (dopen && g_pos < 1000 && g_dir <= 0)
@@ -330,6 +343,15 @@ static void tick(esphome::cover::Cover *c) {
     ESP_LOGI(TAG, "[%u] RATGDO cover %s pos=%.2f (fake pos=%.0f)", now, op, c->position, g_pos);
   }
 }
+// the opener misses this many of the next presses, each as a whole: it acts as a press starts, so it counts then
+static void ignore_presses(int presses) {
+  if (g_ignore != 0)
+    ESP_LOGW(TAG, "[%u] VOID: %d presses to ignore never came", now_ms(), g_ignore);
+  g_ignore = presses;
+}
 // a row boundary in the log, on the device's clock
-static void mark(const char *m) { ESP_LOGI(TAG, "[%u] ===== %s", now_ms(), m); }
+static void mark(const char *m) {
+  ignore_presses(0);  // left on, it would swallow the first press of the next row
+  ESP_LOGI(TAG, "[%u] ===== %s", now_ms(), m);
+}
 }  // namespace fk

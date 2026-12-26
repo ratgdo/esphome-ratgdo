@@ -33,6 +33,10 @@ CLOSED is not expected to move it. When the plan injects encoder steps after the
 bench, where the cover moves only with the steps), the firmware's own Door action line counts instead,
 so such plans start with loglevel=Verbose.
 --no-motion-check turns that off for plans that expect the door to ignore a command.
+A position that runs back during a move, or that only jumps at its end, ends the run incomplete too
+(move_check.py), for example with A and B of an encoder swapped. So does a run that moves the door with no move
+that could be judged: a plan that calibrates, moves by fwd or back, or by less than 0.2 of the travel needs
+--no-position-check, which turns both off. A NOTE counts the moves that were not judged.
 """
 
 import argparse
@@ -40,6 +44,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 import re
+import time
 
 from _api import (
     RunFailed,
@@ -51,6 +56,7 @@ from _api import (
     timeline,
 )
 from aioesphomeapi import LogLevel
+import move_check
 
 DEFAULT_FILTER = (
     r"Door state|Door action|Encoder|boundary|not moving|already sent|Moving to|"
@@ -201,6 +207,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             if s.verb in STEP_VERBS
         )
     state: dict[str, object] = {}
+    seen: list[str] = []  # every state and device log line, for move_check
     door_changes = [
         0
     ]  # every change of the cover's operation (a position update alone is not a reaction)
@@ -230,6 +237,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         "want": None,  # the direction an Open or Close against the motion asked for
     }
 
+    def saw(text: str) -> None:
+        seen.append(f"{time.time():.3f} {text}")
+
     def on_state(s) -> None:
         obj = name.get(s.key)
         value = door_state(s) if obj == "door" else getattr(s, "state", None)
@@ -247,10 +257,12 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
+            saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
 
     def on_log(msg) -> None:
         text = log_text(msg)
+        saw(text)
         if m := re.search(r"Door state=([A-Z]+)", text):
             decoded_state[0] = m.group(1)
         # "already fully open/closed. Ignoring door action: X" is the firmware refusing the command: it
@@ -352,6 +364,11 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         await execute(client, svc["steps"], values)
         # The action queues the steps and returns at once; wait out the sequence, then the last report
         await asyncio.sleep(n * (period + 2) / 1000 + 0.3)
+        # On a slow link the steps start late, and so does the last report
+        for _ in range(30):
+            if before is None or abs(state["encoder"] - before) >= n:
+                break
+            await asyncio.sleep(0.1)
         sign = step_sign(direction)
         if sign is None:
             net["known"] = False
@@ -475,6 +492,26 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 else ""
             )
             raise RunFailed(f"the door did not react to {', '.join(ignored)}{hint}")
+        # Judged from the positions in between: the end report puts the last one right
+        saw("CHECK")  # a move still going is judged by the time until now
+        judged = move_check.read(seen)
+        if skipped := sum(bool(v["skipped"]) for v in judged):
+            ev(f"NOTE the position in {skipped} of {len(judged)} moves was not judged")
+        for v in judged:
+            if v["bad"]:
+                bad = f"{v['name']}: {v['bad']}"
+                if not args.no_position_check:
+                    raise RunFailed(bad)
+                ev(f"NOTE {bad}")
+        if (
+            (sent_moves or judged)
+            and all(v["skipped"] for v in judged)
+            and not args.no_position_check
+        ):
+            raise RunFailed(
+                "the position was judged in no move; a plan that calibrates, moves by fwd or back, or by less"
+                " than 0.2 of the travel needs --no-position-check"
+            )
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
@@ -595,6 +632,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 )
             elif verb in DOOR_VERBS or door_pulse:
                 track.update(moved=True, stop=None, reversal=False)
+            saw(f"SENT {step.text}")
             ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
@@ -646,6 +684,11 @@ def main() -> None:
         "--no-motion-check",
         action="store_true",
         help="do not fail when the door shows no change after a door command (plans that expect it to ignore one)",
+    )
+    parser.add_argument(
+        "--no-position-check",
+        action="store_true",
+        help="do not fail when the position does not follow a move, or when no move can be judged",
     )
     args = parser.parse_args()
     args.steps = parse_plan(args.plan)

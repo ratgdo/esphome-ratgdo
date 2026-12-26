@@ -122,7 +122,7 @@ bool FakeSecplus2::line_busy_() {
 }
 
 Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2) {
-  this->line_was_busy_ = this->line_busy_();
+  this->line_was_busy_ = this->noise_ms_ != 0 || this->line_busy_();
   if (this->line_was_busy_)
     return Sent::BUSY;
   uint64_t fixed = ((uint64_t) (cmd & ~0xff) << 24) | this->client_id_;
@@ -240,12 +240,73 @@ void FakeSecplus2::cancel_plan() {
   this->pending_start_ = false;
 }
 
-void FakeSecplus2::end_case() {
-  if (!this->held_)
+void FakeSecplus2::ignore_presses(int presses) {
+  if (presses < 0 || presses > 100) {
+    ESP_LOGE(TAG, "VOID: ignore_presses: %d is not 0 to 100", presses);
     return;
-  ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
-           (unsigned) this->held_rolling_);
+  }
+  this->end_ignore_();
+  this->ignore_ = presses;
+  ESP_LOGI(TAG, "ignoring the next %d presses", presses);
+}
+
+void FakeSecplus2::end_ignore_() {
+  if (this->ignore_ != 0)
+    ESP_LOGW(TAG, "VOID: %d presses to ignore never came", this->ignore_);
+  this->ignore_ = 0;
+}
+
+void FakeSecplus2::noise(int ms) {
+  if (ms < 1 || ms > 60000 || this->noise_ms_ != 0) {
+    ESP_LOGE(TAG, "VOID: noise: %d ms refused, 1 to 60000 and one at a time", ms);
+    return;
+  }
+  this->noise_ms_ = ms;
+  this->noise_start_ = millis();
+  this->noise_gaps_ = 0;
+  this->noise_fill_();
+  ESP_LOGI(TAG, "NOISE start, %d ms", ms);
+}
+
+// The FIFO holds 128 bytes (133 ms) and every loop tops it up, so it runs dry only if a loop takes longer.
+// No byte leaves the line quiet for the 1.3 ms ratgdo waits for, and no three are a header
+void FakeSecplus2::noise_fill_() {
+  static const char BYTES[] = {0x00, 0x5a, 0x13, 0x24, 0x00, 0x36, 0x6d, 0x49};
+  for (int n; (n = uart_tx_chars(PORT, BYTES + this->noise_at_, sizeof(BYTES) - this->noise_at_)) > 0;)
+    this->noise_at_ = (this->noise_at_ + n) % sizeof(BYTES);
+}
+
+void FakeSecplus2::noise_loop_() {
+  if (this->noise_ms_ == 0)
+    return;
+  if (uart_wait_tx_done(PORT, 0) == ESP_OK)
+    this->noise_gaps_++;
+  if (millis() - this->noise_start_ < this->noise_ms_) {
+    this->noise_fill_();
+    return;
+  }
+  uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));
+  if (this->noise_gaps_ != 0) {
+    ESP_LOGW(TAG, "VOID: the noise of %u ms went quiet %u times", (unsigned) this->noise_ms_,
+             (unsigned) this->noise_gaps_);
+  } else {
+    ESP_LOGI(TAG, "NOISE end, no gaps, %u ms", (unsigned) this->noise_ms_);
+  }
+  this->noise_ms_ = 0;
+}
+
+void FakeSecplus2::end_case() {
+  this->end_ignore_();
+  if (this->noise_ms_ != 0) {
+    this->noise_ms_ = 0;
+    uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));  // the bytes that are still in the FIFO
+    ESP_LOGW(TAG, "VOID: the noise still ran at the case's end");
+  }
+  if (this->held_)
+    ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
+             (unsigned) this->held_rolling_);
   this->held_ = false;
+  ESP_LOGI(TAG, "CASE OVER");  // always, and last: the driver waits for it
 }
 
 void FakeSecplus2::ratgdo_reset() {
@@ -329,6 +390,7 @@ void FakeSecplus2::loop() {
              (unsigned) this->held_rolling_);
     this->held_ = false;
   }
+  this->noise_loop_();
   this->ttc_loop_(now);
   for (auto &ev : this->evs_) {
     if (ev.kind != EV_NONE && (int32_t) (now - ev.due) >= 0) {
@@ -437,6 +499,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       this->held_rolling_ = rolling;
       this->held_id_ = id;
       this->held_ms_ = millis();
+      this->held_ignored_ = this->ignore_ > 0;
       return;
     }
     if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {
@@ -450,6 +513,13 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       return;
     }
     this->held_ = false;
+    if (this->held_ignored_) {
+      // counted here: a press whose release was lost was not missed as a whole
+      if (this->ignore_ > 0)
+        this->ignore_--;
+      ESP_LOGI(TAG, "IGNORED: DOOR %s rc=%u, its press and its release", ACTIONS[action], (unsigned) rolling);
+      return;
+    }
     this->door_action_(action);
     return;
   }

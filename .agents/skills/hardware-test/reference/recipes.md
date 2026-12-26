@@ -21,6 +21,9 @@ first move after a boot uses the 10 s cap until a gap is learned. Do not assume 
 | Uncalibrated | `reset,wait=3` |
 | Mid travel | `backh,wait=4` from CLOSED |
 
+These plans need `--no-position-check`: a burst is too fast for the position to be judged. So does a plan that moves the
+door by less than 0.2 of its travel, such as most of the plans with a few steps under "Commands during a move".
+
 Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wait merges two travels into
 one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
 changes the range for every later case; go back to an end with timed steps, or recalibrate.
@@ -109,6 +112,14 @@ not replace the wobble row: with no step back the encoder's last direction point
   first step the wrong way 0.6 s after the Open or Close. Expect `Wrong direction detected` at 0.7 s, the STOP 0.5 s
   later and the command again about 2.3 s after the STOP, once the door rests. A Close with the beam blocked before the
   door goes up gets no STOP and no second Close, also not after the beam clears.
+- **A Stop right after the press** (dry contact encoder): Stop 0.05, 0.1, 0.15, 0.2 and 0.3 s after an Open or Close,
+  with a door that starts at once and one that starts 0.5 s late. Log the time of the second encoder step (0.17 to
+  0.31 s after the press, or 0.68 to 0.80 s). Before it `main` refuses the Stop and the door runs on, 102 of 102;
+  ratgdo/esphome-ratgdo#1158 is the fix.
+- **A door that coasts** 1.0 and 1.8 s after a Stop, with slow steps: Stop again during the coast sends no second pulse.
+- **The opener's report before or after the first encoder step** (Security+ with an encoder): the two take different
+  paths (ratgdo/esphome-ratgdo#1155), so run both. Set the gap with `set_react_ms`, and log both times. Swapped wires
+  are a case of their own: judge them with `scripts/move_check.py`.
 - **HA Stop too early**: a Stop before OPENING / CLOSING is published logs "The door is not moving." and
   sends nothing; that is a test mistake unless the case is about it.
 
@@ -164,8 +175,14 @@ last move. ratgdo sends one press for an Open while closing, because it expects 
 to reverse, so the model stops there and the door ends STOPPED. That is a model difference, not a
 finding; `fk::g_close_reverses = true` models an opener that reverses.
 
+`fk::ignore_presses(1)` makes the opener miss the next press, `fk::g_refuse_blocked = true` makes it refuse to go down with
+the beam blocked. Without the second one it goes down and logs `DOOR goes down with the beam blocked`.
+
 Row design:
 
+- **First press missed, then a second command** (Stop, the opposite one, the same one) at 0.5 s, with the beam clear and
+  blocked, and with an opener that ignores the beam and one that refuses to close. List every pulse and which way the
+  door starts.
 - A "called-off waited press" row (Open, then Close inside the release gap) must start from a door
   stopped mid-travel. At an end the second command arms nothing, and the row tests the double command
   case instead.
@@ -266,6 +283,8 @@ on a board whose code differs.
   `Encoder: step=... dist_closed=... dist_open=...` line from the boot sync, and the published state.
 - Since ratgdo/esphome-ratgdo#928 the count is saved wherever the door stops. Before it, a stop mid travel
   with both ends learned was not, so a reboot showed the last saved end (ratgdo/esphome-ratgdo#925).
+- **Steps right after a boot**: with steps from 0.1 s after the start, the number counted differs between the chips.
+  Compare the builds on one chip.
 - **Calibration preferences across an upgrade**: calibrate on `main`, flash the PR without erasing, check
   `loaded cal` matches. Repeat with the reverse switch on. Say which firmware made the starting state: a stop
   partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
@@ -363,6 +382,8 @@ the fake pulses, and that a build without the fake reports the input as absent.
 
 - **Commands with the beam blocked**: score them by AGENTS.md, "Door commands with the beam blocked", which also
   lists the protocols that do it so far. Check each press against the fake door's real position.
+- **Beam rows** take the state from the Obstruction entity. Its times are 16 bits long, so include a break of 80 s that
+  crosses 65.5 s of uptime, and one that starts after it.
 - **The opener's own report** (Security+): build with `input_obst_pin: none`, because a beam sensor found on the
   pin overrides it. The packets are in "Battery and beam reports".
 - A D1 mini that makes its own beam pulses also stalls them while it saves settings, so expect a blip then.
@@ -598,7 +619,8 @@ noise stay under that), and a packet it could not encode, write or queue, one a 
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
-it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
+it answering door commands, `ignore_presses(n)` makes it miss the next n presses with their releases,
+`noise(ms)` keeps the line busy (it must end before the case does), and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING. `report` and `set_door` reject any other value with an error, and the case
 is INVALID; so do `set_early_stop_reply` with anything but 2 or 3 and the timing setters outside 0 to
 600000 ms.
@@ -734,6 +756,12 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
   boot over serial: `secplus2_encoder.py`'s OUT has that when it ran with `--serial-port` and `--capture`. In your own
   script log ratgdo's serial port the whole time, and mark every boot, the first one too.
 - **Report** lost/total answers for the PR and `main`, not "boots with a loss", and boot `main` as often as the PR.
+
+### Busy line
+
+The `noise` action (`ms`) keeps ratgdo's RX busy without a gap. After 10 s ratgdo logs `Line busy for 10s` and drops
+what was waiting. Rows: a command during 11.5 s of noise, early after a boot and past 70 s of uptime; two commands
+where the second replaces the first, with light and lock queued, during 2 s. Build with `logger: level: DEBUG`.
 
 ### Lost reports
 
