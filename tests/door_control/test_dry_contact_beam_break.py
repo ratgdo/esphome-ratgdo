@@ -817,6 +817,16 @@ def test_a_short_beam_loss_while_closing_is_no_reversal(
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
 
 
+def test_a_25ms_beam_loss_while_closing_can_be_the_reversal(dry: Door) -> None:
+    """A real opener can reverse after a brief beam loss."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    beam_reads(dry, [RATE] * BLOCK)
+    beam_reads(beam_reads(dry.open_limit(False), [RATE] * 10), [8])
+    beam_reads(dry, [RATE] * 5)
+    assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
+
+
 @pytest.mark.parametrize("loss", BREAKS)
 def test_a_beam_break_of_100ms_while_closing_is_the_reversal(
     dry: Door, loss: list[int]
