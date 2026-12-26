@@ -260,7 +260,6 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
     dc: Door,
 ) -> None:
