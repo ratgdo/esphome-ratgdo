@@ -4,9 +4,12 @@ namespace esphome::ratgdo {
 
 using namespace esphome::light;
 
-void RATGDOLightOutput::setup_state(light::LightState *light_state) {
-  this->light_state_ = light_state;
-  set_light_values(light_state, this->parent_->get_light_state());
+void publish_light_state(RATGDOLightOutput *output, light::LightState *light, LightState state) {
+  output->has_initial_state_ = true;
+  light::LightColorValues values = light->remote_values;
+  values.set_state(state == LightState::ON);
+  // Not taken while a command is about to go out, which then decides
+  light->set_external_state(values);
 }
 
 LightTraits RATGDOLightOutput::get_traits() {

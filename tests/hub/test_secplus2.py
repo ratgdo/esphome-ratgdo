@@ -37,7 +37,6 @@ from tests.door_control.door import (
     TTC_SET_LIMIT,
     TTC_STATE,
     TTC_UNDECODED,
-    known_bug,
     seconds_bytes,
 )
 
@@ -373,7 +372,6 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
     assert opener.shown("Light") == light
 
 
-@known_bug("on_turn_off runs only for ratgdo's own command")
 def test_a_light_the_opener_turns_off_runs_on_turn_off(opener: Opener) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
     assert opener.shown("Light went off") == 0

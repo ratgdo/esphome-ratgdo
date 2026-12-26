@@ -195,7 +195,6 @@ class RATGDOComponent : public Component,
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void set_light(bool on);
-  LightState get_light_state() const;
 
   // lock
   void set_lock(bool locked);
