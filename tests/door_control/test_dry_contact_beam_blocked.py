@@ -323,6 +323,22 @@ def test_encoder_toggle_after_the_first_step_down_is_sent(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
 
 
+@pytest.mark.parametrize(
+    ("command", "action"),
+    [(Door.toggle, "TOGGLE"), (Door.open, "OPEN")],
+    ids=["toggle", "open"],
+)
+def test_encoder_first_step_of_a_late_close_is_a_closing_door(
+    dc: Door, command: Command, action: str
+) -> None:
+    """The opener waits longer after the press than ratgdo does for the first step."""
+    dc.obstruction_sensor().calibrated(at=50)
+    dc.close().wait(2300).steps(1, -1, 0).pin(True)
+    m = dc.mark()
+    command(dc)
+    assert dc.actions(m) == [action], dc.trace(m)
+
+
 def test_encoder_open_that_sent_the_door_down_is_corrected_after_one_step(
     dc: Door,
 ) -> None:

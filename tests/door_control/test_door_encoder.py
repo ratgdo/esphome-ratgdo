@@ -657,3 +657,12 @@ def test_a_short_push_by_hand_is_shown_once_the_door_stops(
     door.steps(4, case.away, 150).wait(12_000)
     assert door.states(m) == ["STOPPED"], door.trace(m)
     assert door.manually_operated, door.trace(m)
+
+
+@boards(OPENER_REPORTS)
+def test_a_wobble_at_rest_is_no_push_by_hand(door: Door) -> None:
+    """The opener has the door at an end that the count has a few steps away."""
+    door.calibrated(at=5).received("CLOSED")
+    m = door.mark()
+    door.steps(1, +1).wait(12_000)
+    assert not door.manually_operated, door.trace(m)
