@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
+from .door import SOFT_STOP_GAPS, Door, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -672,7 +672,6 @@ def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
     assert dc.state == "STOPPED", dc.trace(opener.mark)
 
 
-@known_bug("the corrected move runs to the end")
 @pytest.mark.parametrize("start_ms", [70, 250, 400])
 @pytest.mark.parametrize(
     ("at", "last_direction", "target"), [(47, +1, 80), (60, -1, 30)], ids=["up", "down"]

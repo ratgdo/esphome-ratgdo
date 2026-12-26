@@ -121,8 +121,12 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
   // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
   door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
                    [&door] { door.door_action(DoorAction::STOP); });
-  // Retry once the encoder reports the door stopped
-  door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
+  // Retry once the encoder reports the door stopped. The STOP of a move to a position is timed anew then
+  if (door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION)) {
+    door.set_pending_(DoorPending::RETRY_POSITION);
+  } else {
+    door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
+  }
 }
 
 template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
