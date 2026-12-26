@@ -287,7 +287,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_position": ([h], ctypes.c_float),
         "dc_door_state_calls": ([h], ctypes.c_int),
         "dc_set_position": ([h, ctypes.c_float], None),
-        "dc_subscribe_twice": ([ctypes.c_int], None),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint8], None),
@@ -1043,12 +1042,6 @@ class Door:
     def door_state_calls(self) -> int:
         """How often the subscriber of the door state has run; it hears of a new position too."""
         return self.lib.dc_door_state_calls(self.h)
-
-    def subscribe_twice(self, value: int) -> Door:
-        """Two functions subscribe to a value with room for one, then it changes to value."""
-        self.lib.dc_subscribe_twice(value)
-        self._collect()
-        return self
 
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))

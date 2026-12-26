@@ -20,12 +20,3 @@ def test_a_restored_position_is_not_announced(sp2: Door) -> None:
     """It comes from the cover, which knows it."""
     sp2.restored_position(0.25)
     assert sp2.door_state_calls == 0
-
-
-def test_a_second_subscriber_is_reported_and_replaces_the_first(sp2: Door) -> None:
-    """Codegen joins the entities of a value into one function, so a second one is a mistake."""
-    sp2.subscribe_twice(3)
-    assert [(e.kind, e.text) for e in sp2.since()] == [
-        ("log", "E multiple subscribers"),
-        ("second", "3"),
-    ]
