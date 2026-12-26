@@ -1295,18 +1295,14 @@ def test_position_move_to_where_a_slow_door_still_is_stops_partway(sp1: Door) ->
     assert opener.presses == 3, sp1.trace(opener.mark)
 
 
-class CoarseEncoder(SlowPanel):
-    """The door also has an encoder on its shaft, STEPS from end to end."""
+class PanelAndEncoder(SlowPanel):
+    """The door also has an encoder on its shaft, FULL steps from end to end."""
 
-    STEPS = 24
-
-    def bus(self, ms: int, *, busy: bool = False) -> CoarseEncoder:
-        for _ in range(ms // BUS_STEP):
-            before = self.STEPS * self.position // FULL
-            super().bus(BUS_STEP, busy=busy)
-            turned = self.STEPS * self.position // FULL - before
-            self.sp1.steps(abs(turned), turned)
-        return self
+    def _move_to(self, now: int) -> None:
+        before = self.position
+        super()._move_to(now)
+        turned = self.position - before
+        self.sp1.steps(abs(turned), max(-1, min(turned, 1)), gap=0)
 
 
 @known_bug(
@@ -1317,5 +1313,19 @@ def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
     sp1_enc: Door, phase: int
 ) -> None:
     """The steps of the turned door are its own, however late the panel's polls report them."""
-    d = sp1_enc.calibrated(opened=CoarseEncoder.STEPS, at=CoarseEncoder.STEPS // 2)
-    _position_move_stops_partway(d, CoarseEncoder, 1, 0.75, phase)
+    d = sp1_enc.calibrated(opened=FULL, at=HALF)
+    _position_move_stops_partway(d, PanelAndEncoder, 1, 0.75, phase)
+
+
+@pytest.mark.parametrize("phase", range(0, 750, 150))
+def test_a_door_ratgdo_opens_is_not_manual_with_an_encoder(
+    sp1_enc: Door, phase: int
+) -> None:
+    """ratgdo asks for the state itself after its press, between the panel's slow polls."""
+    d = sp1_enc.calibrated(opened=FULL, at=0)
+    opener = PanelAndEncoder(d, last_direction=-1, position=0)
+    opener.run(phase + 3000)
+    d.open()
+    opener.run(3500)
+    assert not d.manually_operated, d.trace()
+    assert d.state == "OPENING", d.trace()
