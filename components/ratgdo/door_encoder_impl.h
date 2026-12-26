@@ -52,7 +52,6 @@ template<typename Host> void DoorEncoder<Host>::encoder_calibration_loaded(const
 template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::sensor::Sensor *s) {
   auto &encoder = this->host_()->encoder_;
   this->host_()->encoder_sensor_ = s;
-  encoder.set_first_update();  // sync() has the saved count to check and publish
   this->host_()->encoder_pref_ = make_encoder_preference();
   RATGDOEncoderSettings saved;
   if (this->host_()->encoder_pref_.load(&saved)) {
@@ -377,7 +376,7 @@ template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   protocol_t<Host>::encoder_end_inferred(host, state);
 }
 
-template<typename Host> bool DoorEncoder<Host>::encoder_sync() {
+template<typename Host> void DoorEncoder<Host>::encoder_sync() {
   auto &host = *this->host_();
   // Power-loss detection: if the saved position is outside calibrated bounds,
   // the door was moved while powered off. Clear calibration and re-learn.
@@ -396,7 +395,6 @@ template<typename Host> bool DoorEncoder<Host>::encoder_sync() {
   } else {
     ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
   }
-  return true;
 }
 
 }  // namespace esphome::ratgdo

@@ -605,8 +605,6 @@ def test_position_stop_called_off_is_not_taken(tracker: Tracker) -> None:
 
 
 def test_first_update_is_taken_once(tracker: Tracker) -> None:
-    assert not tracker.lib.et_take_first_update(tracker.t)
-    tracker.lib.et_set_first_update(tracker.t)
     assert tracker.lib.et_take_first_update(tracker.t)
     assert not tracker.lib.et_take_first_update(tracker.t)
 

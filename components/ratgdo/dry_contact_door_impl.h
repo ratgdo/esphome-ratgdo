@@ -94,7 +94,7 @@ template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action
 
 template<typename Host> DoorAction DryContactDoor<Host>::cancel_queued_door_commands() {
   auto &door = *this->parent_();
-  rerun_called_off(door, scheduler_ids::TIMEOUT_COMMAND_RERUN);
+  rerun_called_off(door);
   const DoorAction removed = this->waiting_;
   if (removed != DoorAction::UNKNOWN) {
     this->waiting_ = DoorAction::UNKNOWN;

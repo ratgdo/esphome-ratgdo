@@ -82,7 +82,7 @@ class DryContactEncoder {
     door.encoder_.intent_sent();
   }
   // No command runs again: multi_press()
-  template<typename Door> static void rerun_called_off(Door &, uint32_t) {}
+  template<typename Door> static void rerun_called_off(Door &) {}
   template<typename Door> static void waiting_press_called_off(Door &door) {
     if (door.moving_(*door.door_state)) {
       // It set its own direction: the door goes the way the last press sent it, so a correction never
