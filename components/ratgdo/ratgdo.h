@@ -171,10 +171,10 @@ class RATGDOComponent : public Component,
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
   // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
   // can be set from generated code before setup() runs.
-  void set_motion_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
-  void set_obstruction_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
-  void set_motor_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
-  void set_button_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
+  void set_motion_state_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
+  void set_obstruction_state_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
+  void set_motor_state_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
+  void set_button_state_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
   // Cover and vehicle sensors, the same way
   void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
   // Beeper output, the same way
@@ -191,8 +191,8 @@ class RATGDOComponent : public Component,
   void set_distance_publisher(void (*fn)(int16_t)) { this->last_distance_measurement.subscribe(fn); }
 #endif
   // Lock and light platforms, the same way
-  void set_lock_publisher(void (*fn)(LockState)) { this->lock_state.subscribe(fn); }
-  void set_light_publisher(void (*fn)(LightState)) { this->light_state.subscribe(fn); }
+  void set_lock_state_publisher(void (*fn)(LockState)) { this->lock_state.subscribe(fn); }
+  void set_light_state_publisher(void (*fn)(LightState)) { this->light_state.subscribe(fn); }
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   HUB_PUBLISHER(entity_setup)
   HUB_PUBLISHER(entity_dump, const char *)
@@ -208,19 +208,18 @@ class RATGDOComponent : public Component,
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
-  void query_status();
-  void query_openings();
-  void query_paired_devices();
-  void clear_paired_devices(PairedDevice kind);
-  void activate_learn();
-  void inactivate_learn();
-  void set_rolling_code_counter(uint32_t counter);
-  void set_client_id(uint32_t client_id);
+  // Defined here: each is one call, and a function of its own costs more flash
+  void query_status() { this->protocol_.query_status(); }
+  void query_openings() { this->protocol_.query_openings(); }
+  void query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
+  void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
+  void set_learn(bool on) { this->protocol_.set_learn(on); }
+  void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
+  void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
-  void set_ttc_hold(bool hold);
+  void set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
   // The "Auto close time" select's option
-  void set_ttc_limit_option(size_t index);
-  void set_learn(bool on) { on ? this->activate_learn() : this->inactivate_learn(); }
+  void set_ttc_limit_option(size_t index) { this->protocol_.set_ttc_limit_option(index); }
 
   // Uses length + first character instead of string comparisons to avoid
   // string literals in RODATA which consume RAM on ESP8266.

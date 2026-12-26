@@ -11,7 +11,7 @@
 #define RATGDO_CLOSE_REFUSED_OBSERVED 0
 #define RATGDO_LEARN_STATE_OBSERVED 0
 #define RATGDO_TTC_STATE_OBSERVED 1
-#define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
+#define RATGDO_MANUALLY_OPERATED_STATE_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #ifndef RATGDO_TTC_LIMIT_OBSERVED
 #define RATGDO_TTC_LIMIT_OBSERVED 1
 #endif

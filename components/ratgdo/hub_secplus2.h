@@ -39,18 +39,18 @@ class HubSecplus2 {
   void received(BatteryState battery_state);
 
   void set_close_refused_publisher(void (*fn)(CloseRefusedState)) { this->close_refused.subscribe(fn); }
-  void set_light_button_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
+  void set_light_button_state_publisher(void (*fn)(ButtonState)) { this->light_button_state.subscribe(fn); }
   void set_openings_publisher(void (*fn)(uint16_t)) { this->openings.subscribe(fn); }
-  void set_paired_devices_total_publisher(void (*fn)(uint8_t)) { this->paired_total.subscribe(fn); }
-  void set_paired_devices_remotes_publisher(void (*fn)(uint8_t)) { this->paired_remotes.subscribe(fn); }
-  void set_paired_devices_keypads_publisher(void (*fn)(uint8_t)) { this->paired_keypads.subscribe(fn); }
-  void set_paired_devices_wall_controls_publisher(void (*fn)(uint8_t)) { this->paired_wall_controls.subscribe(fn); }
-  void set_paired_devices_accessories_publisher(void (*fn)(uint8_t)) { this->paired_accessories.subscribe(fn); }
+  void set_paired_total_publisher(void (*fn)(uint8_t)) { this->paired_total.subscribe(fn); }
+  void set_paired_remotes_publisher(void (*fn)(uint8_t)) { this->paired_remotes.subscribe(fn); }
+  void set_paired_keypads_publisher(void (*fn)(uint8_t)) { this->paired_keypads.subscribe(fn); }
+  void set_paired_wall_controls_publisher(void (*fn)(uint8_t)) { this->paired_wall_controls.subscribe(fn); }
+  void set_paired_accessories_publisher(void (*fn)(uint8_t)) { this->paired_accessories.subscribe(fn); }
   void set_battery_state_publisher(void (*fn)(BatteryState)) { this->battery_state.subscribe(fn); }
   void set_ttc_state_publisher(void (*fn)(TtcState)) { this->ttc_state.subscribe(fn); }
   void set_ttc_limit_publisher(void (*fn)(uint16_t)) { this->ttc_limit.subscribe(fn); }
   void set_ttc_countdown_publisher(void (*fn)(uint16_t)) { this->ttc_countdown.subscribe(fn); }
-  void set_learn_publisher(void (*fn)(LearnState)) { this->learn_state.subscribe(fn); }
+  void set_learn_state_publisher(void (*fn)(LearnState)) { this->learn_state.subscribe(fn); }
 };
 
 #else

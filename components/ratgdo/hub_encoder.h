@@ -36,7 +36,7 @@ template<> class HubEncoder<true> {
   DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
-  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{
+  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED> manually_operated_state{
       ManuallyOperatedState::NO};
 
  protected:

@@ -73,7 +73,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
         "RATGDO_DOOR_STATE_OBSERVED",
-        f"RATGDO_{sensor_type.upper()}_OBSERVED",
+        f"RATGDO_{sensor_type.upper()}_STATE_OBSERVED",
     }
 
 
@@ -111,4 +111,4 @@ def test_manually_operated_observes_its_own_value(tmp_path: Path) -> None:
         + ENCODER_YAML
         + ENTITY.format(platform="binary_sensor", type="manually_operated"),
     )
-    assert observed() == {"RATGDO_MANUALLY_OPERATED_OBSERVED"}
+    assert observed() == {"RATGDO_MANUALLY_OPERATED_STATE_OBSERVED"}

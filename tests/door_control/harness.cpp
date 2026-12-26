@@ -1230,13 +1230,7 @@ int dc_sp2_sync_pass(FakeHost *h) { return h->protocol_.sync_pass_(); }
 void dc_sp2_clear_paired(FakeHost *h, int kind) {
   h->protocol_.clear_paired_devices(static_cast<esphome::ratgdo::PairedDevice>(kind));
 }
-void dc_sp2_learn(FakeHost *h, int on) {
-  if (on) {
-    h->protocol_.activate_learn();
-  } else {
-    h->protocol_.inactivate_learn();
-  }
-}
+void dc_sp2_learn(FakeHost *h, int on) { h->protocol_.set_learn(on); }
 // The replies a sync waits for, as Secplus2 reads them: the openings count, and a paired device
 // count by PairedDevice
 void dc_sp2_openings(FakeHost *h, int openings) {

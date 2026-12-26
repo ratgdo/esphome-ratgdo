@@ -17,7 +17,9 @@ light:
 @pytest.mark.parametrize(
     "call",
     [
-        pytest.param("hub->set_light_publisher(esphome__hub__light_fn);", id="hooked"),
+        pytest.param(
+            "hub->set_light_state_publisher(esphome__hub__light_state_fn);", id="hooked"
+        ),
         pytest.param(
             "ratgdo::publish_light_state(::ratgdo_ratgdolightoutput_id, esphome__arg_state);",
             id="publishes",

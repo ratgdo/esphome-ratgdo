@@ -5,7 +5,7 @@ extern "C" {
 
 // A subscriber for a value no entity shows
 void subscribe_to_unobserved() {
-  hub->set_motion_publisher([](esphome::ratgdo::MotionState) {});
+  hub->set_motion_state_publisher([](esphome::ratgdo::MotionState) {});
 }
 // Two subscribers for one value
 void subscribe_twice() {

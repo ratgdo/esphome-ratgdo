@@ -8,7 +8,7 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
     ObservingPublisher,
@@ -54,15 +54,15 @@ def FILTER_SOURCE_FILES() -> list[str]:
 _SCHEMAS = {
     "ttc_state": text_sensor.text_sensor_schema(
         entity_category=ENTITY_CATEGORY_DIAGNOSTIC
-    ).extend(RATGDO_CLIENT_SCHMEA),
+    ).extend(RATGDO_CLIENT_SCHEMA),
     CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
         entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         icon="mdi:home-battery-outline",
-    ).extend(RATGDO_CLIENT_SCHMEA),
+    ).extend(RATGDO_CLIENT_SCHEMA),
     CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
         device_class=DEVICE_CLASS_TIMESTAMP,
         icon="mdi:timer-sand",
-    ).extend(RATGDO_CLIENT_SCHMEA),
+    ).extend(RATGDO_CLIENT_SCHEMA),
 }
 CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 

@@ -8,7 +8,7 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_STATE_PUBLISHER,
     VEHICLE_ARRIVING_PUBLISHER,
     ObservingPublisher,
@@ -35,11 +35,11 @@ CONF_LEARN = "learn"
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 
 # The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
-# generated function, passed to the hub's set_learn_publisher(), publishes the opener's learn state
+# generated function, passed to the hub's set_learn_state_publisher(), publishes the opener's learn state
 LearnState = ratgdo_ns.enum("LearnState", is_class=True)
-LEARN_PUBLISHER = ObservingPublisher("learn", LearnState, observable="learn_state")
+LEARN_PUBLISHER = ObservingPublisher("learn_state", LearnState)
 
-_RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHMEA)
+_RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHEMA)
 
 # Plain switches that show a hub state and set it through the hub, all Security+ 2.0 only: the hub
 # call, the publisher the hub feeds, whether a published state shows the switch on and the dump name
@@ -62,7 +62,7 @@ _HUB_SWITCHES = {
 CONFIG_SCHEMA = cv.typed_schema(
     {
         **{
-            key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHMEA)
+            key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHEMA)
             for key in _HUB_SWITCHES
         },
         "led": _RATGDO_SWITCH_SCHEMA.extend(

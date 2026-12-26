@@ -188,28 +188,6 @@ void RATGDOComponent::received(const LightAction light_action) {
     }
   }
 }
-
-void RATGDOComponent::query_status() { this->protocol_.query_status(); }
-
-void RATGDOComponent::query_openings() { this->protocol_.query_openings(); }
-
-void RATGDOComponent::query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
-
-void RATGDOComponent::clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
-
-void RATGDOComponent::set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
-
-void RATGDOComponent::set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
-
-void RATGDOComponent::activate_learn() { this->protocol_.activate_learn(); }
-
-void RATGDOComponent::inactivate_learn() { this->protocol_.inactivate_learn(); }
-
-// Hold or release TTC (see Secplus2Ttc::set_ttc_hold())
-void RATGDOComponent::set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
-
-// Set the auto close limit (see Secplus2Ttc::set_ttc_limit_option())
-void RATGDOComponent::set_ttc_limit_option(size_t index) { this->protocol_.set_ttc_limit_option(index); }
 #endif  // PROTOCOL_SECPLUSV2
 
 }  // namespace esphome::ratgdo

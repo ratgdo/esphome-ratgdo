@@ -835,7 +835,7 @@ class Door:
         return self._call(self.lib.dc_sp2_clear_paired, kind)
 
     def learn(self, on: bool) -> Door:
-        """Security+ 2.0: activate or inactivate learn mode."""
+        """Security+ 2.0: turn learn mode on or off."""
         return self._call(self.lib.dc_sp2_learn, int(on))
 
     def sync_start(self) -> Door:
