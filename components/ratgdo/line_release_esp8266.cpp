@@ -13,8 +13,10 @@ extern "C" {
 
 namespace esphome::ratgdo {
 
-// A byte takes 11 bits of 833 us, 9.2 ms; an interrupt can stretch it a little
 static constexpr uint32_t RELEASE_AFTER_MS = 15;
+// Start, 8 data, parity and stop bits. An interrupt can stretch a byte a little, and it must not be cut off
+static constexpr uint32_t BYTE_MS = (10 + RATGDO_UART_PARITY_BITS) * 1000 / RATGDO_UART_BAUD_RATE;
+static_assert(RELEASE_AFTER_MS >= BYTE_MS + 5);
 // timer1 counts the 80 MHz peripheral clock divided by 16
 static constexpr uint32_t TICKS_PER_MS = 5000;
 static constexpr uint32_t TIMER_ON = (1 << TCTE) | (TIM_DIV16 << TCPD);

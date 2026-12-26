@@ -18,17 +18,12 @@ namespace esphome::ratgdo {
 class RatgdoUART : public uart::UARTDevice {
  public:
   // The uart: block sets both pins up
-#ifdef RATGDO_USE_LINE_RELEASE
   void begin(InternalGPIOPin *, InternalGPIOPin *tx_pin) { LineRelease::setup(tx_pin); }
 
   void write(uint8_t data) {
     LineRelease release;
     this->write_byte(data);
   }
-#else
-  void begin(InternalGPIOPin *, InternalGPIOPin *) {}
-#endif
-
   void write(const uint8_t *data, size_t len) { this->write_array(data, len); }
 
   void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {

@@ -66,16 +66,12 @@ def test_security_1_on_esp8266_releases_the_line(tmp_path: Path) -> None:
     assert "line_release_esp8266.cpp" not in FILTER_SOURCE_FILES()
 
 
-def test_security_2_on_esp8266_does_not(tmp_path: Path) -> None:
-    generate_cpp(tmp_path, SECPLUS2)
-    assert "RATGDO_USE_LINE_RELEASE" not in defines()
-    assert "line_release_esp8266.cpp" in FILTER_SOURCE_FILES()
-
-
 def test_a_second_user_of_the_timer_is_refused(tmp_path: Path) -> None:
     with pytest.raises(EsphomeError, match="ratgdo.* hardware timer 1"):
         generate_cpp(tmp_path, SECPLUS1 + PWM_YAML)
 
 
-def test_security_2_leaves_the_timer_to_others(tmp_path: Path) -> None:
+def test_security_2_on_esp8266_leaves_the_timer_to_others(tmp_path: Path) -> None:
     generate_cpp(tmp_path, SECPLUS2 + PWM_YAML)
+    assert "RATGDO_USE_LINE_RELEASE" not in defines()
+    assert "line_release_esp8266.cpp" in FILTER_SOURCE_FILES()

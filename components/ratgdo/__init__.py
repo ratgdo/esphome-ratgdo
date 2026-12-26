@@ -410,8 +410,8 @@ def validate_protocol(config: ConfigType) -> ConfigType:
     return config
 
 
-# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
-# uart: block has to have them
+# Baud rate and parity of each serial protocol: the ESP32 driver and LineRelease get them as defines, and an
+# ESP8266's uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
