@@ -196,14 +196,13 @@ def test_full_move_reported_before_its_first_step_teaches_the_direction(
 def test_door_opened_with_the_direction_wrong_stays_open(
     door: Door, wiring: Wiring
 ) -> None:
-    """The door settles into the end after OPEN. Those steps may show it opening, as with the
-    direction right, but not closing and CLOSED."""
+    """The door settles into the end after OPEN. Those steps show it opening, as with the direction
+    right, and not closing and CLOSED."""
     _at(door, wiring, 0, wrong=True)
-    door.received("OPENING").wait(5).steps(98, wiring.up, 150).received("OPEN")
+    door.received("OPENING").wait(5).steps(95, wiring.up, 150).received("OPEN")
     m = door.mark()
-    door.wait(300).steps(2, wiring.up, 600).wait(12000)
-    assert not {"CLOSING", "CLOSED"} & set(door.states(m)), door.trace(m)
-    assert door.state == "OPEN", door.trace(m)
+    door.wait(300).steps(5, wiring.up, 600).wait(12000)
+    assert door.states(m) == ["OPENING", "OPEN"], door.trace(m)
     assert door.door_position == 1.0, door.trace(m)
 
 

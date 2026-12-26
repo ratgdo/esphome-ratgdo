@@ -143,8 +143,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   static constexpr bool closes_without_sensors() { return true; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
-  // state the opener reports answers it (door_status_received_()). A moving door reports its state
-  // every 200 to 400 ms, which leaves ample margin
+  // state the opener reports answers it (door_status_received_()), which takes one poll:
+  // every 200 to 750 ms, by wall panel
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
   // The wall panel can ask for the door only every 750 ms, and a new state takes two reports that agree
   static constexpr uint32_t REPORT_WAIT_MS = 2000;
