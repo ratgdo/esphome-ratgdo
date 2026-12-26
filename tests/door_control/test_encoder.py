@@ -19,7 +19,6 @@ from .door import (
     SOFT_STOP_GAPS,
     Door,
     EndStep,
-    known_bug,
     saved_calibration,
 )
 
@@ -1743,7 +1742,6 @@ def test_a_repeated_open_keeps_the_correction_of_a_door_that_goes_down(
     assert dc.actions() == ["OPEN", "OPEN", "STOP", "OPEN"], dc.trace()
 
 
-@known_bug("a reversal writes the estimate over the measured position")
 def test_a_reversal_keeps_the_position_the_encoder_measured(dc: Door) -> None:
     dc.calibrated().durations(10, 10)
     dc.steps(60, 1, 30).steps(3, -1, 30).wait(10_000)
@@ -1751,7 +1749,6 @@ def test_a_reversal_keeps_the_position_the_encoder_measured(dc: Door) -> None:
     assert dc.door_position == pytest.approx(0.57), dc.trace()
 
 
-@known_bug("a reversal writes the estimate over the measured position")
 def test_a_reported_reversal_keeps_the_position_the_encoder_measured(
     sp2_enc: Door,
 ) -> None:
