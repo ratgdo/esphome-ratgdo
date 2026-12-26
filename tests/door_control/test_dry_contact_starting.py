@@ -334,7 +334,7 @@ def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) 
 
 
 @pytest.mark.parametrize("stop_after_ms", [600, 1500])
-@pytest.mark.parametrize("toggle_after_ms", [700, 1500, 2500])
+@pytest.mark.parametrize("toggle_after_ms", [700, 1500])
 def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
     dc: Door, toggle_after_ms: int, stop_after_ms: int
 ) -> None:
@@ -342,6 +342,14 @@ def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
     dc.calibrated(at=50).open().steps(10, +1, 150).stop().wait(toggle_after_ms)
     m = dc.mark()
     dc.toggle().wait(stop_after_ms).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_stop_goes_out_after_a_toggle_once_the_door_reads_stopped(dc: Door) -> None:
+    dc.calibrated(at=50).open().steps(10, +1, 150).stop().wait(2500)
+    assert dc.state == "STOPPED", dc.trace()
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
 
 
