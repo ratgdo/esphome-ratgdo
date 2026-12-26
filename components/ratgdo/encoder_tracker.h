@@ -32,7 +32,7 @@ static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps i
 // when it last stepped, and what the commands sent mean for the next stop. Held by value in
 // HubEncoder (hub_encoder.h), which keeps the sensor and the saved settings; the pins are
 // EncoderInput's (encoder_input.h). The members go from large to small, so no padding lies between them, and the bits
-// share one byte
+// share two bytes
 class EncoderTracker {
  public:
   // The door is declared stopped when no step arrives for twice the largest gap between steps of
@@ -363,6 +363,8 @@ class EncoderTracker {
   int8_t rest_dir_ : 2 {0};  // the way of the last move, 0 when not known (came_down())
 #endif
 };
+static_assert(EncoderTracker::MIN_MOVE_GAPS <= 3 && EncoderTracker::REVERSAL_STEPS <= 3,
+              "move_gaps_ and reverse_count_ have 2 bits");
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
 
 }  // namespace esphome::ratgdo
