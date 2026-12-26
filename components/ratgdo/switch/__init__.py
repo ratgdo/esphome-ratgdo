@@ -3,7 +3,7 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import switch
 import esphome.config_validation as cv
-from esphome.const import CONF_PIN, CONF_TYPE
+from esphome.const import CONF_LED, CONF_PIN, CONF_TYPE
 from esphome.types import ConfigType
 
 from .. import (
@@ -26,10 +26,7 @@ RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
 SwitchType = ratgdo_ns.enum("SwitchType")
 
 CONF_REVERSE_ENCODER = "reverse_encoder"
-TYPES = {
-    "led": SwitchType.RATGDO_LED,
-    CONF_REVERSE_ENCODER: SwitchType.RATGDO_REVERSE_ENCODER,
-}
+TYPES = SwitchType.options(CONF_LED, CONF_REVERSE_ENCODER, prefix="RATGDO_")
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
@@ -65,7 +62,7 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHEMA)
             for key in _HUB_SWITCHES
         },
-        "led": _RATGDO_SWITCH_SCHEMA.extend(
+        CONF_LED: _RATGDO_SWITCH_SCHEMA.extend(
             {cv.Required(CONF_PIN): pins.gpio_output_pin_schema}
         ),
         # Its pin is not used
@@ -103,7 +100,7 @@ async def to_code(config: ConfigType) -> None:
     hub = await register_ratgdo_child(var, config)
     await cg.add_pin(var.set_pin, config.get(CONF_PIN))
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
-    if config[CONF_TYPE] == "led" and has_vehicle_sensors():
+    if config[CONF_TYPE] == CONF_LED and has_vehicle_sensors():
         state = VEHICLE_ARRIVING_PUBLISHER.param("state")
         VEHICLE_ARRIVING_PUBLISHER.add(
             hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)
