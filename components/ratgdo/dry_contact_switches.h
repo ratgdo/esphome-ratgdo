@@ -138,9 +138,10 @@ class DryContactSwitches {
   // The limit switches; the config requires both
   binary_sensor::BinarySensor *open_sensor_{nullptr};
   binary_sensor::BinarySensor *close_sensor_{nullptr};
-  // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
-  // The direction a STOP ended: the next press reverses it
-  DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
+  // Keep these to 2 bytes: DryContactDoor's two fill the word, and BeamBreaks after them is aligned to 4
+  // The direction a STOP ended: the next press reverses it. 6 bits: with the two flags they fill the byte,
+  // so the constructor stores it without reading it first
+  DoorState stopped_from_ : 6 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
   // planned configuration switch makes it settable
   bool stop_reverses_while_closing_ : 1 {false};

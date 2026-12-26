@@ -175,7 +175,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_packet_sent_(const Command &
     this->ttc_flags_.limit_query_queued = false;
   }
   if (cmd.type() == CommandType::TTC_GET_STATE) {
-    this->ttc_query_sent_ms_ = this->host_()->last_tx_ms_;  // the opener passes it on
+    this->ttc_query_sent_ms_ = this->host_()->loop_time_();  // the opener passes it on
     if (this->ttc_flags_.phase == TtcPhase::QUERYING) {
       // loop() reads before it sends, so any TTC_STATE from now on answers this query
       this->ttc_flags_.phase = TtcPhase::AWAITING_STATE;

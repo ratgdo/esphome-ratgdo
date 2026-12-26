@@ -172,7 +172,7 @@ template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
 }
 
 template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) {
-  if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
+  if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
     return true;
   }
   // The release keeps the press's code: a sync can move the counter in between
@@ -199,7 +199,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
     }
     return false;
   }
-  this->last_tx_ms_ = now;
+  this->last_tx_ms_.set(now);
   this->door_flags_.line_busy = false;
   if (probe && !this->door_flags_.sync_probe_unanswered) {
     // A sync counts as unanswered only once a sync query went out and its answer is overdue

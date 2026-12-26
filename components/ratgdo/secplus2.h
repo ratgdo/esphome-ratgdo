@@ -103,7 +103,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 
   // Larger structures
   SingleObservable<uint32_t> rolling_code_counter_{0};
-  uint8_t sync_retries_{0};
 };
 }  // namespace esphome::ratgdo::secplus2
 

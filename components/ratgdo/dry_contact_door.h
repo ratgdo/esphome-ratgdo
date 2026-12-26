@@ -58,6 +58,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   friend DryContactSource;
 
  public:
+  // The opener has separate Open and Close terminals wired to the discrete outputs
+  void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
   // Presses the outputs for action; while a press is held or just released, the action waits
   // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
   // action to wait is the one sent
@@ -73,9 +75,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With discrete_controls; a stopped opener answers the single button by reversing its last move.
   // The board's discrete outputs are configured either way, so a pin alone does not say
   bool has_output_for(DoorAction action) {
-    return this->host_()->discrete_controls_ &&
-           ((action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) ||
-            (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
+    return this->discrete_controls_ && ((action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) ||
+                                        (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
   }
 
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
@@ -163,14 +164,15 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // The small members after it fill its padding
-  [[no_unique_address]] BeamBreaks beam_{};
   // Bit fields: as two bytes they would cost 4 bytes of RAM
   // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
   // pending); UNKNOWN once the line is free
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
+  bool discrete_controls_{false};
+  // Last: the small members above fill the word that DryContactSwitches' small members start
+  BeamBreaks beam_{};
 };
 
 }  // namespace esphome::ratgdo::dry_contact
