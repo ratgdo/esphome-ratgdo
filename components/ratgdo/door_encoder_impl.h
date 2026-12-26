@@ -86,6 +86,10 @@ template<typename Host> bool DoorEncoder<Host>::report_past_end_(DoorState repor
 
 template<typename Host> bool DoorEncoder<Host>::report_received_(DoorState door_state) {
   auto &host = *this->host_();
+  if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    host.encoder_motion_onset_ms_ = 0;
+    return false;  // the encoder's own state, and no report it could disagree with
+  }
   const bool changed = host.protocol_door_state_ != door_state;
   host.protocol_door_state_ = door_state;
 
@@ -157,41 +161,46 @@ template<typename Host> bool DoorEncoder<Host>::stop_missed_() {
   return false;
 }
 
+template<typename Host> bool DoorEncoder<Host>::motion_lasted_() {
+  auto &host = *this->host_();
+  const uint32_t now = millis();
+  if (host.encoder_motion_onset_ms_ == 0) {
+    host.encoder_motion_onset_ms_ = now;
+  }
+  return now - host.encoder_motion_onset_ms_ > protocol_t<Host>::REPORT_WAIT_MS &&
+         (!state_at_rest(*host.door_state) || host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS);
+}
+
 template<typename Host> void DoorEncoder<Host>::encoder_received(const DoorState door_state) {
   auto &host = *this->host_();
+  if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    if (state_moving(door_state) && state_at_rest(*host.door_state) && !this->motion_lasted_()) {
+      return;
+    }
+    host.set_resolved_door_state(door_state);  // before the onset goes: move_times_() reads it
+    host.encoder_motion_onset_ms_ = 0;
+    return;
+  }
   host.encoder_door_state_ = door_state;
 
   auto proto_state = host.protocol_door_state_;
 
   if (proto_state == DoorState::UNKNOWN) {
-    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
-      // An end just learned, the first one too, is where the door rests, so a step from it
-      // waits REPORT_WAIT_MS for more motion, as after sync() at a calibrated boot
-      if (state_at_end(door_state)) {
-        host.protocol_door_state_ = door_state;
-      }
-    }
     host.set_resolved_door_state(door_state);
     return;
   }
 
   if (state_moving(door_state) && state_at_rest(proto_state)) {
-    if (host.encoder_motion_onset_ms_ == 0) {
-      host.encoder_motion_onset_ms_ = millis();
-    } else if (millis() - host.encoder_motion_onset_ms_ > protocol_t<Host>::REPORT_WAIT_MS &&
-               (!state_at_rest(*host.door_state) || host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS)) {
+    if (this->motion_lasted_()) {
       host.manually_operated_state = ManuallyOperatedState::YES;
       host.set_resolved_door_state(door_state);
     }
   } else {
     host.encoder_motion_onset_ms_ = 0;
-    if (state_at_rest(door_state)) {
-      // An opener that reports its state reports its own ends, unless the door was moved by hand
-      if (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE ||
-          *host.manually_operated_state == ManuallyOperatedState::YES) {
-        host.set_resolved_door_state(door_state);
-        protocol_t<Host>::encoder_end_inferred(host, door_state);
-      }
+    // The opener reports its own ends, unless the door was moved by hand
+    if (state_at_rest(door_state) && *host.manually_operated_state == ManuallyOperatedState::YES) {
+      host.set_resolved_door_state(door_state);
+      protocol_t<Host>::encoder_end_inferred(host, door_state);
     }
   }
 }
@@ -388,6 +397,13 @@ template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   auto &host = *this->host_();
   if (!host.encoder_.calibrated()) {
+    if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+      // With one end learned, the door at rest at an end is there
+      const bool lower = host.encoder_.end_known(true);
+      if (state_at_end(*host.door_state) && lower != host.encoder_.end_known(false)) {
+        host.received(end_for(lower == host.encoder_.reversed()));
+      }
+    }
     return;
   }
   host.set_door_position(host.encoder_.position());
