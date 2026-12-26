@@ -10,8 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from tests.door_control.door import known_bug
-
 from .firmware import (
     DISTANCE_YAML,
     HERE,
@@ -438,7 +436,6 @@ def test_the_led_can_be_switched(garage: Garage) -> None:
     assert not garage.command("LED", 0).pin(LED_PIN)
 
 
-@known_bug("the pin keeps its level and the switch shows no state")
 def test_the_led_is_off_after_a_restart(library: Path, tmp_path: Path) -> None:
     """An ESP32 keeps the level of a pin over a restart that does not cut the power."""
     with boot(library, tmp_path, high=[LED_PIN]) as firmware:
