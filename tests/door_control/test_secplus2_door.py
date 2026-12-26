@@ -17,6 +17,7 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
+    known_bug,
     press_packet,
     pressed,
     queue_ttc,
@@ -1212,26 +1213,94 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     assert pressed(sp2, m) == [press_packet(OPEN)] * 2
 
 
+def stopped_halfway(door: Door) -> Door:
+    """At 50 %, 20 s from end to end."""
+    door.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    door.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    return door
+
+
 @pytest.mark.parametrize("down", [0.0, 0.2], ids=["same", "lower"])
 def test_position_move_against_an_unanswered_press_stops_first(
     sp2: Door, down: float
 ) -> None:
     """After an Open from part way, a move to the same position or a lower one before OPENING is
     reported stops the door first."""
-    sp2.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2.open().wait(300)
+    stopped_halfway(sp2).open().wait(300)
     m = sp2.mark()
     sp2.position(sp2.door_position - down).wait(300)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
 
 
+BOTH_WAYS = pytest.mark.parametrize(
+    ("position", "asked", "own_way", "other_way"),
+    [(0.8, "OPEN", "OPENING", "CLOSING"), (0.2, "CLOSE", "CLOSING", "OPENING")],
+    ids=["up", "down"],
+)
+
+
+@BOTH_WAYS
+@known_bug(
+    "the STOP of a move to a position goes out though the door moves the other way"
+)
+def test_ignored_position_move_does_not_stop_a_door_someone_moves_the_other_way(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener ignores the press, and the wall button or a remote then moves the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_turned_around_is_not_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener turns a closing door that meets something, or someone turns the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(300).sp2_status(own_way).wait(2000)
+    sp2.sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_reported_late_is_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """A move the way ratgdo asked for is taken as its own, however late it is reported."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(own_way).wait(8000)
+    assert sp2.actions(m) == [asked, "STOP"], sp2.trace(m)
+
+
+def test_position_move_up_stops_a_door_that_ignores_it_and_keeps_closing(
+    sp2: Door,
+) -> None:
+    """The opener takes neither OPEN and repeats its CLOSING: the door was not turned by anyone, and
+    the move's STOP still halts it on its way down."""
+    sp2.durations(20, 20).sp2_status("OPEN").close().wait(300).sp2_status("CLOSING")
+    m = sp2.wait(8000).mark()
+    sp2.open().wait(300).position(0.8).wait(1000).sp2_status("CLOSING").wait(6000)
+    assert sp2.actions(m) == ["OPEN", "OPEN", "STOP"], sp2.trace(m)
+
+
+@known_bug(
+    "the STOP of a move to a position goes out though the door moves the other way"
+)
+def test_ignored_position_move_does_not_stop_a_door_the_encoder_shows_going_down(
+    sp2_enc: Door,
+) -> None:
+    """The opener ignores the OPEN and does not report the move down someone starts."""
+    sp2_enc.durations(20, 20).calibrated(at=50).sp2_status("STOPPED")
+    m = sp2_enc.mark()
+    sp2_enc.position(0.8).wait(2000).steps(30, -1, 200)
+    assert sp2_enc.actions(m) == ["OPEN"], sp2_enc.trace(m)
+
+
 def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
     """A move whose OPEN got no answer is replaced by a move down held back by the closing delay:
     the first move's STOP must not go out in its place, and the CLOSE gets its own STOP."""
-    sp2_delay.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2_delay.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2_delay.position(0.7).wait(2600)
+    stopped_halfway(sp2_delay).position(0.7).wait(2600)
     m = sp2_delay.mark()
     sp2_delay.closing_delay(5).position(0.3).wait(5300)
     sp2_delay.sp2_status("CLOSING").wait(5000)
