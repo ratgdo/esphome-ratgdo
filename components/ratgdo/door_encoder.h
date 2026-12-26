@@ -110,6 +110,9 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE show_arrived_();
   // The door makes a move's first steps, and does not read moving yet
   inline bool ESPHOME_ALWAYS_INLINE move_starting_();
+  // A pulse meant to stop the door did not: the next Stop goes out again. Only on a board whose opener reports
+  // nothing, where such a pulse can start the door
+  inline bool ESPHOME_ALWAYS_INLINE stop_missed_();
 
   // The door stopped (check_encoder_stopped()). decreasing: the count went down; boundary_state: the end the
   // move was towards. While calibrating, it stopped by itself: that end is learned
@@ -141,6 +144,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
   constexpr void show_arrived_() const {}
   constexpr bool move_starting_() const { return false; }
+  constexpr bool stop_missed_() const { return false; }
 };
 #endif
 

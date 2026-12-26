@@ -395,6 +395,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "de_stop_called_off": ([h], None),
         "de_show_arrived": ([h], None),
         "de_move_starting": ([h], ctypes.c_int),
+        "de_stop_missed": ([h], ctypes.c_int),
         "de_set_pending": ([h, ctypes.c_int], None),
         "de_take_stop_sent": ([h], ctypes.c_int),
         "de_take_position_stop": ([h], ctypes.c_int),

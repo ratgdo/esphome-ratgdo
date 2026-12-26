@@ -154,6 +154,13 @@ template<typename Host> bool DoorEncoder<Host>::move_starting_() {
   return false;
 }
 
+template<typename Host> bool DoorEncoder<Host>::stop_missed_() {
+  if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    return this->host_()->encoder_.stop_missed();
+  }
+  return false;
+}
+
 template<typename Host> void DoorEncoder<Host>::encoder_received(const DoorState door_state) {
   auto &host = *this->host_();
   host.encoder_door_state_ = door_state;
@@ -199,7 +206,8 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
   const uint32_t now = millis();
   const DoorState state = *host.door_state;
   const bool moving = state_moving(state) || host.encoder_.moving_at(now);
-  if (action == DoorAction::STOP || moving) {
+  // Pending: a press that stops a door not shown moving yet (press_going_out())
+  if (action == DoorAction::STOP || moving || host.door_command_pending()) {
     host.encoder_.stop_sent(now);
   }
 }

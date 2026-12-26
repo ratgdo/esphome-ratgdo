@@ -268,6 +268,12 @@ class EncoderTracker {
 
   // ratgdo sent a pulse that can stop the door mid-travel
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
+  // The door still steps long after that pulse, so it did not stop the door: it may have started it
+  bool stop_missed() const {
+    return this->moving() && this->stop_commanded_ms_ != 0 &&
+           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_) >
+               static_cast<int32_t>(STOPPED_WAIT_MIN_MS);
+  }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
   // reversed), and stopped by itself later
@@ -303,8 +309,8 @@ class EncoderTracker {
   int8_t sent() const { return this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
-  // An Open or a Close went out and the count has changed since, which way ever: once is enough
-  bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
+  // An Open or a Close, or a Toggle at rest, went out and the count has changed since, which way ever: once is enough
+  bool started_by_press() const { return (this->sent_dir_ != 0 || this->starting_) && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
   bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_); }

@@ -29,10 +29,7 @@ class DryContactEncoder {
     if (!door.encoder_.starting()) {
       return state;
     }
-    if (state_at_end(state)) {
-      return way_for(state == DoorState::CLOSED);
-    }
-    const int8_t way = door.encoder_.sent();
+    const int way = state == DoorState::CLOSED ? 1 : state == DoorState::OPEN ? -1 : door.encoder_.sent();
     return way == 0 ? DoorState::UNKNOWN : way_for(way > 0);
   }
   template<typename Door> static bool press_unanswered(Door &door) { return door.encoder_.starting(); }
@@ -73,18 +70,16 @@ class DryContactEncoder {
   template<DoorState END, typename Door> static void limit_sensor_set(Door &, binary_sensor::BinarySensor *) {}
 
  protected:
-  // How long a door counts as moving after a press that starts it: the encoder shows the move only after two
-  // steps. If the opener missed the press, no repeat of it is sent until then
-  static constexpr uint32_t STARTING_MS = 2000;
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
   template<typename Door> static DoorState door_motion(Door &door) {
     const DoorState state = *door.door_state;
-    // One step is enough behind an Open or a Close: a STOP or a Toggle must reach a door that closes
+    // One step is enough behind a press that starts the door: a STOP or a Toggle must reach a door that closes
     if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
       return way_for(door.encoder_.opening());
     }
     const DoorState ahead = door_state_ahead(door);
-    return ahead == DoorState::UNKNOWN ? state : ahead;
+    // After a Toggle from mid-travel: the one button reverses the last move. One not known may have been up
+    return ahead == DoorState::UNKNOWN && door.encoder_.starting() ? way_for(came_down(door)) : ahead;
   }
   // Also once the encoder has counted the opener's reversal as a wrong-way start and the correction of the
   // close waits
@@ -104,7 +99,10 @@ class DryContactEncoder {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // The press may start the door a STOP was stopping, so the next Stop must go out. The count shows where the
   // door goes
-  template<typename Door> static void wall_press(Door &door) { door.clear_pending_(); }
+  template<typename Door> static void wall_press(Door &door) {
+    door.clear_pending_();
+    door.encoder_.press_starts(false);
+  }
   // The encoder counts the reversal itself, and a press refused later does not bring the close back
   template<typename Door> static void reversal_begins(Door &door) {
     door.encoder_.intend(0);
@@ -113,7 +111,7 @@ class DryContactEncoder {
   // No command runs again: multi_press()
   template<typename Door> static void rerun_called_off(Door &) {}
   template<typename Door> static void waiting_press_called_off(Door &door) {
-    if (door.moving_(door_state_ahead(door))) {
+    if (door.encoder_.starting() || door.moving_(*door.door_state)) {
       // It set its own direction: the door goes the way the last press sent it, so a correction never
       // retries a press that did not go out
       door.encoder_.intent_called_off();

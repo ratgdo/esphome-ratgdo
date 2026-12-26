@@ -118,15 +118,8 @@ class DryContactSwitches {
   template<typename Door> static void waiting_press_called_off(Door &) {}
 
  private:
-  // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
-  // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
-  // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
-  static constexpr uint32_t LEAVING_MS = 2000;
-
   // The way an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) asks the door to go
   static constexpr DoorState way_asked(DoorAction action) { return way_for(action == DoorAction::OPEN); }
-  // The way a door leaves an end
-  static constexpr DoorState way_from(DoorState end) { return way_for(end != DoorState::OPEN); }
   // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
   template<typename Door> static DoorState state_after_press(Door &door, DoorAction action);
   template<typename Door> static bool press_reverses(Door &door, DoorAction action);

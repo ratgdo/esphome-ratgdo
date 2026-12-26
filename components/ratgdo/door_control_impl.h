@@ -440,7 +440,9 @@ template<typename Host> void DoorControl<Host>::door_stop() {
   // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
   // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
   // restarted by a remote is not seen, and a Toggle stops it
-  if (this->door_command_pending()) {
+  if (this->stop_missed_()) {
+    this->clear_pending_();  // with what waited for the stop
+  } else if (this->door_command_pending()) {
     // Drop what was queued behind the STOP on its way, and do not send a second pulse
     ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
   } else if (!this->moving_(this->effective_state_()) && *this->host_()->motor_state != MotorState::ON) {
