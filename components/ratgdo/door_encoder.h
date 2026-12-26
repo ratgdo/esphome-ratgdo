@@ -86,8 +86,10 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline bool ESPHOME_ALWAYS_INLINE report_past_end_(DoorState reported);
   // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
   // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
-  // to drop it: that mark still stands
+  // to drop it: that mark still stands. Where the encoder is the only source, it only ends the wait
   inline bool ESPHOME_ALWAYS_INLINE report_received_(DoorState door_state);
+  // Whether motion from rest has lasted long enough to show; the first call starts the wait
+  inline bool ESPHOME_ALWAYS_INLINE motion_lasted_();
   // For a door state taken at now
   inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
   // The count gives the door's position: none is estimated from the time a move takes

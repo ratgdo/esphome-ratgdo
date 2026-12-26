@@ -114,14 +114,13 @@ def test_stop_reported_two_seconds_after_the_last_step(dc: Door) -> None:
 
 
 def test_motion_is_reported_once_it_has_lasted_half_a_second(dc: Door) -> None:
-    """The protocol state on dry contact is what boot derived, so encoder motion needs 500 ms."""
     dc.calibrated(at=0)
     m = dc.mark()
     dc.steps(2, +1, 300)
     assert dc.state == "CLOSED"
     dc.wait(300).steps(1, +1)
     assert dc.states(m) == ["OPENING"]
-    assert dc.manually_operated
+    assert not dc.manually_operated  # no opener's report tells
 
 
 def test_closed_end_snaps_within_one_step(dc: Door) -> None:
@@ -1511,7 +1510,6 @@ def test_reverse_encoder_one_step_from_closed_after_calibrating_stays_closed(
     assert dc.state == "CLOSED"
 
 
-@known_bug("the door state stays until the next move, only the position turns")
 @pytest.mark.parametrize(
     ("first", "end", "after"),
     [
@@ -1529,7 +1527,6 @@ def test_encoder_reverse_turned_on_after_calibrating_turns_the_door_state(
     assert (dc.state, dc.door_position) == after, dc.trace(m)
 
 
-@known_bug("the switch does nothing before both ends are learned")
 @pytest.mark.parametrize(
     ("first", "after"),
     [
@@ -1548,6 +1545,39 @@ def test_encoder_reverse_turned_on_after_the_first_move_turns_the_door_state(
     assert (dc.state, dc.door_position) == after, dc.trace(m)
     dc.recalculate()  # turned on once more
     assert (dc.state, dc.door_position) == after, dc.trace(m)
+
+
+def test_encoder_reverse_turned_on_during_a_move_turns_the_direction(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.steps(20, +1)
+    set_up(dc, dc.state == "OPENING")
+    m = dc.mark()
+    dc.reverse().recalculate()
+    dc.steps(20, +1)
+    assert dc.states(m) == ["STOPPED", "CLOSING"], dc.trace(m)
+
+
+def test_encoder_reverse_leaves_a_door_moving_after_learning_one_end(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    dc.soft_stop_steps(120, +1).wait(6000)
+    dc.steps(20, -1)
+    set_up(
+        dc,
+        dc.state == "CLOSING" and sorted(dc.calibration[3:]) == [False, True],
+    )
+    m = dc.mark()
+    dc.reverse().recalculate()
+    assert dc.states(m) == [], dc.trace(m)
+
+
+def test_encoder_reverse_leaves_a_door_at_an_end_with_no_end_learned(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False)
+    dc.soft_stop_steps(120, +1).wait(6000)
+    dc.reset_calibration()
+    set_up(dc, dc.state == "OPEN" and dc.calibration[3:] == (False, False))
+    m = dc.mark()
+    dc.reverse().recalculate()
+    assert dc.states(m) == [], dc.trace(m)
 
 
 def test_one_step_from_open_after_a_calibrated_boot_stays_open(dc: Door) -> None:
