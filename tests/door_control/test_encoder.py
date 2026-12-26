@@ -1511,6 +1511,44 @@ def test_reverse_encoder_one_step_from_closed_after_calibrating_stays_closed(
     assert dc.state == "CLOSED"
 
 
+@known_bug("the door state stays until the next move, only the position turns")
+@pytest.mark.parametrize(
+    ("first", "end", "after"),
+    [
+        pytest.param(+1, "CLOSED", ("OPEN", 1.0), id="is_open"),
+        pytest.param(-1, "OPEN", ("CLOSED", 0.0), id="is_closed"),
+    ],
+)
+def test_encoder_reverse_turned_on_after_calibrating_turns_the_door_state(
+    dc: Door, first: int, end: str, after: tuple[str, float]
+) -> None:
+    """The setup of the README for an encoder fitted the other way round."""
+    _calibrate_this_boot(dc, first, reverse=False, end=end)
+    m = dc.mark()
+    dc.reverse().recalculate()
+    assert (dc.state, dc.door_position) == after, dc.trace(m)
+
+
+@known_bug("the switch does nothing before both ends are learned")
+@pytest.mark.parametrize(
+    ("first", "after"),
+    [
+        pytest.param(-1, ("OPEN", 1.0), id="is_open"),
+        pytest.param(+1, ("CLOSED", 0.0), id="is_closed"),
+    ],
+)
+def test_encoder_reverse_turned_on_after_the_first_move_turns_the_door_state(
+    dc: Door, first: int, after: tuple[str, float]
+) -> None:
+    dc.load(0, 0, 0, False, False)
+    m = dc.mark()
+    dc.soft_stop_steps(120, first).wait(6000)
+    dc.reverse().recalculate()
+    assert (dc.state, dc.door_position) == after, dc.trace(m)
+    dc.recalculate()  # turned on once more
+    assert (dc.state, dc.door_position) == after, dc.trace(m)
+
+
 def test_one_step_from_open_after_a_calibrated_boot_stays_open(dc: Door) -> None:
     dc.calibrated(at=100)
     m = dc.mark()
