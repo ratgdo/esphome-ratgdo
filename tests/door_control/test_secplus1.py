@@ -1577,3 +1577,32 @@ def test_a_move_from_the_wall_the_opener_reports_late_is_not_manual(
     d.status(SECPLUS1_STATUS["OPENING"])
     assert not d.manually_operated, d.trace(m)
     assert d.states(m) == ["OPENING"], d.trace(m)
+
+
+def test_a_short_push_by_hand_is_shown_once_the_door_stops(sp1_enc: Door) -> None:
+    """The door left the closed end for less time than the opener has to report it."""
+    d = sp1_enc.calibrated(at=0).opener("CLOSED")
+    m = d.mark()
+    d.steps(8, +1, 150).wait(12_000)
+    assert d.states(m) == ["STOPPED"], d.trace(m)
+    assert d.manually_operated, d.trace(m)
+
+
+def test_a_door_that_settles_a_step_at_the_end_stays_closed(sp1_enc: Door) -> None:
+    d = sp1_enc.calibrated(at=0).opener("CLOSED")
+    m = d.mark()
+    d.steps(1, +1, 150).wait(12_000)
+    assert d.states(m) == [], d.trace(m)
+    assert not d.manually_operated, d.trace(m)
+
+
+def test_a_door_reported_open_early_stays_open_past_the_learned_end(
+    sp1_enc: Door,
+) -> None:
+    """Its last steps still move it towards the end reported: nobody pushed it."""
+    d = sp1_enc.calibrated(at=0).opener("CLOSED").opener("OPENING")
+    d.steps(80, +1, 100).opener("OPEN")
+    m = d.mark()
+    d.wait(150).steps(5, +1, 150).wait(12_000)
+    assert d.states(m) == [], d.trace(m)
+    assert not d.manually_operated, d.trace(m)

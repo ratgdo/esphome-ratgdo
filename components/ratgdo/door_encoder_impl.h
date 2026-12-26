@@ -288,6 +288,14 @@ inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool de
              LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), host.encoder_.count(),
              host.encoder_.min_count(), host.encoder_.max_count());
   }
+  if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    // Moved by hand for less than REPORT_WAIT_MS: the opener still has the door at the end it left
+    const DoorState proto_state = host.protocol_door_state_;
+    if (at_end == DoorState::STOPPED && host.encoder_motion_onset_ms_ != 0 && state_at_end(proto_state) &&
+        proto_state != boundary_state && host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS) {
+      host.manually_operated_state = ManuallyOperatedState::YES;
+    }
+  }
   this->encoder_received(at_end);
 }
 
