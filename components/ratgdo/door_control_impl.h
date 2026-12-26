@@ -366,7 +366,7 @@ template<typename Host> void DoorControl<Host>::door_open() {
   }
 
   // Not when the door is already open and nothing will move
-  if (*host.door_state != DoorState::OPEN) {
+  if (this->effective_state_() != DoorState::OPEN) {
     protocol_t<Host>::direction_intended(host, 1);
   }
   // The Open replaces a move to a position: its timer would send a STOP into the new move
@@ -432,6 +432,10 @@ template<typename Host> void DoorControl<Host>::door_close() {
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
+  if (this->stop_missed_()) {
+    // With what waited for the stop. First, as command_blocked_() shows a door at its end only with none pending
+    this->clear_pending_();
+  }
   if (this->command_blocked_(DoorAction::STOP)) {
     return;
   }
@@ -440,9 +444,7 @@ template<typename Host> void DoorControl<Host>::door_stop() {
   // correction caught early): the Stop then replaces what waited behind it. On a limit-switch
   // board a door that settled to STOPPED gets no second pulse, which would restart it; a door
   // restarted by a remote is not seen, and a Toggle stops it
-  if (this->stop_missed_()) {
-    this->clear_pending_();  // with what waited for the stop
-  } else if (this->door_command_pending()) {
+  if (this->door_command_pending()) {
     // Drop what was queued behind the STOP on its way, and do not send a second pulse
     ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
   } else if (!this->moving_(this->effective_state_()) && *this->host_()->motor_state != MotorState::ON) {

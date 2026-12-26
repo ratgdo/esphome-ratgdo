@@ -268,11 +268,11 @@ class EncoderTracker {
 
   // ratgdo sent a pulse that can stop the door mid-travel
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
-  // The door still steps long after that pulse, so it did not stop the door: it may have started it
+  // The door still steps after that pulse for longer than it could coast, the stopped wait, so the pulse did not
+  // stop it: it may have started it
   bool stop_missed() const {
     return this->moving() && this->stop_commanded_ms_ != 0 &&
-           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_) >
-               static_cast<int32_t>(STOPPED_WAIT_MIN_MS);
+           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
   }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
@@ -281,8 +281,7 @@ class EncoderTracker {
     const uint32_t stop_ms = this->stop_commanded_ms_;
     this->stop_commanded_ms_ = 0;
     // Signed: the stop usually comes after the door's last step
-    return stop_ms != 0 &&
-           static_cast<int32_t>(this->last_step_ms_ - stop_ms) <= static_cast<int32_t>(this->stopped_wait_ms());
+    return stop_ms != 0 && static_cast<int32_t>(this->last_step_ms_ - stop_ms - this->stopped_wait_ms()) <= 0;
   }
 
   // The stop at the end of a move to a position is on its way: where the door stops is no end
@@ -313,7 +312,9 @@ class EncoderTracker {
   bool started_by_press() const { return (this->sent_dir_ != 0 || this->starting_) && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
-  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_); }
+  bool ESPHOME_ALWAYS_INLINE came_down() const {
+    return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_);
+  }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)

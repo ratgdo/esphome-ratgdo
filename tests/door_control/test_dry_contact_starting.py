@@ -267,3 +267,35 @@ def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
     m = dc.mark()
     dc.close().wait(700).open().steps(12, -1, 150).wait(1000)
     assert dc.actions(m)[2:] == [], dc.trace(m)
+
+
+def test_a_repeated_stop_does_not_restart_a_door_that_ran_to_its_end(dc: Door) -> None:
+    """The opener missed the first Stop."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().steps(30, +1, 150).wait(1500).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_repeated_stop_does_not_restart_a_door_that_coasted_slowly(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().wait(300).steps(1, +1).wait(900).steps(1, +1)
+    dc.wait(1300).steps(1, +1).wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_an_uncalibrated_open_counts_as_opening_before_its_first_step(dc: Door) -> None:
+    """A Toggle would stop the opening door with the beam blocked."""
+    dc.obstruction_sensor().load(0, 0, 0, False, False).wait(5000)
+    m = dc.mark()
+    dc.open().wait(700).pin(True).wait(300).toggle().wait(1000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+def test_an_open_output_turns_a_door_that_has_not_left_the_end(dc: Door) -> None:
+    """The Open counts as sent, so a Stop goes out and no correction closes the door again."""
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).open().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)

@@ -206,7 +206,9 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
   const uint32_t now = millis();
   const DoorState state = *host.door_state;
   const bool moving = state_moving(state) || host.encoder_.moving_at(now);
-  if (action == DoorAction::STOP || moving) {
+  // Pending: a press that stops a door not shown moving yet (press_going_out())
+  if (action == DoorAction::STOP || moving ||
+      (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE && host.door_command_pending())) {
     host.encoder_.stop_sent(now);
   }
 }

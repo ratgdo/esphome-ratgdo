@@ -29,7 +29,10 @@ class DryContactEncoder {
     if (!door.encoder_.starting()) {
       return state;
     }
-    const int way = state == DoorState::CLOSED ? 1 : state == DoorState::OPEN ? -1 : door.encoder_.sent();
+    int way = door.encoder_.sent();
+    if (way == 0) {  // a Toggle
+      way = state == DoorState::CLOSED ? 1 : state == DoorState::OPEN ? -1 : 0;
+    }
     return way == 0 ? DoorState::UNKNOWN : way_for(way > 0);
   }
   template<typename Door> static bool press_unanswered(Door &door) { return door.encoder_.starting(); }
@@ -71,16 +74,16 @@ class DryContactEncoder {
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
   template<typename Door> static DoorState door_motion(Door &door) {
     const DoorState state = *door.door_state;
+    if (door.encoder_.starting() && !door.encoder_.moving()) {
+      const DoorState ahead = door_state_ahead(door);
+      // After a Toggle from mid-travel: the one button reverses the last move. One not known may have been up
+      return ahead == DoorState::UNKNOWN ? way_for(came_down(door)) : ahead;
+    }
     // One step is enough behind a press that starts the door: a STOP or a Toggle must reach a door that closes
     if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
       return way_for(door.encoder_.opening());
     }
-    if (!door.encoder_.starting()) {
-      return state;
-    }
-    const DoorState ahead = door_state_ahead(door);
-    // After a Toggle from mid-travel: the one button reverses the last move. One not known may have been up
-    return ahead == DoorState::UNKNOWN ? way_for(came_down(door)) : ahead;
+    return state;
   }
   // Also once the encoder has counted the opener's reversal as a wrong-way start and the correction of the
   // close waits

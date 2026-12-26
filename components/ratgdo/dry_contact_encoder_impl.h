@@ -14,11 +14,13 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
   // Behind a STOP, or as one, a press starts no move to wait for
   const bool stops = action == DoorAction::STOP || door.door_command_pending();
   const bool starting = door.encoder_.starting();
-  const bool starts = !stops && !starting && !door.moving_(*door.door_state);
+  // The dry contact output of its own turns a door that starts the other way
+  const bool own = door.protocol_.has_output_for(action);
+  const bool starts = !stops && (own || !(starting || door.moving_(*door.door_state)));
   door.encoder_.press_starts(starts);
   if (starts) {
     door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.press_starts(false); });
-  } else if (!stops && !door.protocol_.has_output_for(action)) {
+  } else if (!stops && !own) {
     // A press while the door moves with no output of its own is a press of the single button, which stops the
     // opener (or reverses it, on some): what comes next waits for it to settle, and the encoder sees where it
     // goes. An Open right after a Close or a Toggle stops the door, or starts one whose opener missed that
@@ -26,7 +28,6 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
     door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
     // The press stops the door rather than moving it the named way: its coast is not a wrong way
     door.encoder_.intend(0);
-    door.encoder_.stop_sent(millis());  // also for a door not shown moving yet
   }
   door.encoder_.intent_sent();
 }
