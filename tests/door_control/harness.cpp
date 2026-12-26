@@ -1263,7 +1263,7 @@ static void cq_event_(const esphome::ratgdo::secplus2::Command &q) {
 // One "cq" event per entry in sending order: the door command, then the others
 void dc_cq_dump(FakeHost *h) {
   if (h->queue.has_door()) {
-    cq_event_(h->queue.door());
+    cq_event_(h->queue.next());
   }
   for (size_t i = 0; i < h->queue.size(); i++) {
     cq_event_(h->queue[i]);

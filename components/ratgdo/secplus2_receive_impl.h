@@ -22,14 +22,14 @@ template<typename Host> void Secplus2Receive<Host>::start_rx_packet_() {
 template<typename Host> void Secplus2Receive<Host>::wait_for_sync_() {
   this->rx_byte_count_ = 0;
   // The bytes of a sync sequence come one after another: nothing read before counts towards the next
-  this->rx_msg_start_ = 0;
+  this->rx_last_two_ = 0;
 }
 
 template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_() {
   auto &uart = this->host_()->uart_;
   while (uart.available()) {
     uint8_t ser_byte = uart.read();
-    this->rx_last_read_ = millis();
+    this->rx_last_read_.set(millis());
     const bool in_packet = this->rx_byte_count_ != 0;
 
     if (in_packet) {
@@ -40,8 +40,9 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
       continue;
     }
 
-    this->rx_msg_start_ = ((this->rx_msg_start_ << 8) | ser_byte) & SYNC_SEQUENCE_MASK;
-    if (this->rx_msg_start_ == SYNC_SEQUENCE) {
+    const bool synced = this->rx_last_two_ == SYNC_START && ser_byte == SYNC_BYTES[2];
+    this->rx_last_two_ = (this->rx_last_two_ << 8) | ser_byte;
+    if (synced) {
       if (in_packet) {
         ESP_LOGD(TAG, "Sync sequence found mid-packet. Discarding %d bytes and restarting.",
                  this->rx_byte_count_ - SYNC_LENGTH);
@@ -54,7 +55,7 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
     }
   }
 
-  if (this->rx_byte_count_ != 0 && millis() - this->rx_last_read_ > PARTIAL_PACKET_TIMEOUT_MS) {
+  if (this->rx_byte_count_ != 0 && this->rx_last_read_.age(millis()) > PARTIAL_PACKET_TIMEOUT_MS) {
     // discard the partial packet so we can read the following packet correctly
     ESP_LOGW(TAG, "Discard incomplete packet, length: %d", this->rx_byte_count_);
     this->wait_for_sync_();

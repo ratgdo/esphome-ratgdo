@@ -355,7 +355,7 @@ template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAct
     intent = cmd.door_action();
     const DoorAction due = door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
-      cmd.set_nibble(static_cast<uint8_t>(due));
+      cmd = door_press(due);
       return true;
     }
     this->apply_(this->queue_.cancel_door());

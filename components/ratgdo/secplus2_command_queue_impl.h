@@ -34,7 +34,7 @@ static void log_removed(const LogString *name) { ESP_LOGD(TAG, "Removing queued 
 
 DoorAction CommandQueue::cancel_door() {
   if (this->has_door()) {
-    log_removed(DoorAction_to_string(this->door_.door_action()));
+    log_removed(DoorAction_to_string(this->door_));
   }
   return this->drop_door_();
 }
@@ -56,7 +56,7 @@ void CommandQueue::remove(CommandType type) {
 DoorAction CommandQueue::add(const Command &added) {
   if (added.type() == CommandType::DOOR_ACTION) {
     const DoorAction removed = this->cancel_door();
-    this->door_ = added;
+    this->door_ = added.door_action();
     return removed;
   }
   const WhenQueued rule = when_queued(added);

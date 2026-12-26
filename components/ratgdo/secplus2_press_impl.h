@@ -117,10 +117,7 @@ template<typename Host> DoorState Secplus2Door<Host>::press_direction(DoorAction
       return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
     case DoorAction::TOGGLE:
       // From an end a toggle goes the other way; from STOPPED or moving, either way
-      if (from == DoorState::OPEN) {
-        return DoorState::CLOSING;
-      }
-      return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
+      return state_at_end(from) ? way_for(from == DoorState::CLOSED) : DoorState::UNKNOWN;
     default:
       return DoorState::STOPPED;  // a STOP
   }

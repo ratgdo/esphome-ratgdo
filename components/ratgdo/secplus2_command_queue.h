@@ -6,6 +6,7 @@
 #include "secplus2_command.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace esphome::ratgdo::secplus2 {
 
@@ -30,11 +31,10 @@ class CommandQueue {
     return this->drop_door_();
   }
 
-  bool has_door() const { return this->door_.type() == CommandType::DOOR_ACTION; }
-  const Command &door() const { return this->door_; }
+  bool has_door() const { return this->door_ != DoorAction::UNKNOWN; }
   bool empty() const { return !this->has_door() && this->count_ == 0; }
   // The command to send: the door's first
-  const Command &next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
+  Command next() const { return this->has_door() ? door_press(this->door_) : this->entries_[0]; }
   void pop_next();
   // The commands other than the door's
   size_t size() const { return this->count_; }
@@ -52,18 +52,11 @@ class CommandQueue {
   static WhenQueued when_queued(const Command &cmd);
 
   void erase_at_(uint8_t i);
-  DoorAction drop_door_() {
-    if (!this->has_door()) {
-      return DoorAction::UNKNOWN;
-    }
-    const auto removed = this->door_.door_action();
-    this->door_ = Command();
-    return removed;
-  }
+  DoorAction drop_door_() { return std::exchange(this->door_, DoorAction::UNKNOWN); }
 
   Command entries_[SIZE];
-  Command door_{};    // type UNKNOWN when there is none
-  uint8_t count_{0};  // of entries_
+  DoorAction door_{DoorAction::UNKNOWN};  // UNKNOWN when there is none
+  uint8_t count_{0};                      // of entries_
 };
 
 }  // namespace esphome::ratgdo::secplus2
