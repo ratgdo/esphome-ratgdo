@@ -664,7 +664,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   using DoorEncoder<FakeHost>::position_stop_sent_;
   using DoorEncoder<FakeHost>::stop_called_off_;
   using DoorEncoder<FakeHost>::move_starting_;
-  using DoorEncoder<FakeHost>::stop_missed_;
   using DoorEncoder<FakeHost>::show_arrived_;
   using DoorEncoder<FakeHost>::encoder_loop_;
 
@@ -929,7 +928,6 @@ void de_press_sent(FakeHost *h, int action) { h->press_sent_(static_cast<esphome
 void de_position_stop_sent(FakeHost *h) { h->position_stop_sent_(); }
 void de_stop_called_off(FakeHost *h) { h->stop_called_off_(); }
 int de_move_starting(FakeHost *h) { return h->move_starting_(); }
-int de_stop_missed(FakeHost *h) { return h->stop_missed_(); }
 void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 // The encoder's part of DryContact::sync()
 #ifdef RATGDO_USE_ENCODER

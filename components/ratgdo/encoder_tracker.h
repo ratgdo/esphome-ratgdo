@@ -268,11 +268,15 @@ class EncoderTracker {
 
   // ratgdo sent a pulse that can stop the door mid-travel
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
-  // The door still steps after that pulse for longer than it could coast, the stopped wait, so the pulse did not
-  // stop it: it may have started it
-  bool stop_missed() const {
-    return this->moving() && this->stop_commanded_ms_ != 0 &&
-           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
+  // On a step: whether the door still moves after that pulse for longer than it could coast, the stopped wait. The
+  // pulse did not stop it then (it may have started it), and is done with
+  bool take_stop_missed() {
+    if (this->stop_commanded_ms_ == 0 ||
+        static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) <= 0) {
+      return false;
+    }
+    this->stop_commanded_ms_ = 0;
+    return true;
   }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
@@ -302,7 +306,10 @@ class EncoderTracker {
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // A press went out that starts the door, and no step has shown the move yet: until the state changes, another
   // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
-  void press_starts() { this->starting_ = true; }
+  void press_starts() {
+    this->starting_ = true;
+    this->stop_commanded_ms_ = 0;  // a pulse from before, if the door never moved after it
+  }
   void __attribute__((noinline)) clear_starting() { this->starting_ = false; }  // inlined, each use takes more flash
   bool starting() const { return this->starting_; }
   // The way the last press asked: 0 for a Toggle

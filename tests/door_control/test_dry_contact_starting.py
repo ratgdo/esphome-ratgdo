@@ -7,20 +7,17 @@ import pytest
 
 from .door import Door
 
-STARTS = [
-    pytest.param(0, "open", id="open_from_closed"),
-    pytest.param(0, "toggle", id="toggle_from_closed"),
-    pytest.param(100, "close", id="close_from_open"),
-    pytest.param(100, "toggle", id="toggle_from_open"),
-    pytest.param(50, "open", id="open_from_partway"),
-    pytest.param(50, "close", id="close_from_partway"),
-    pytest.param(50, "toggle", id="toggle_from_partway"),
-]
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
     pytest.param(100, "close", id="close_from_open"),
     pytest.param(50, "open", id="open_from_partway"),
     pytest.param(50, "close", id="close_from_partway"),
+]
+STARTS = [
+    *PRESSED_AGAIN,
+    pytest.param(0, "toggle", id="toggle_from_closed"),
+    pytest.param(100, "toggle", id="toggle_from_open"),
+    pytest.param(50, "toggle", id="toggle_from_partway"),
 ]
 
 
@@ -88,13 +85,6 @@ def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> No
     m = dc.mark()
     dc.open().wait(700).close().wait(300).steps(5, +1, 120).wait(12000)
     assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
-
-
-def test_open_right_after_a_close_from_open_goes_out(dc: Door) -> None:
-    dc.calibrated(at=100)
-    m = dc.mark()
-    dc.close().wait(700).open().wait(1000)
-    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
 
 
 def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -> None:
@@ -299,3 +289,34 @@ def test_an_open_output_turns_a_door_that_has_not_left_the_end(dc: Door) -> None
     m = dc.mark()
     dc.close().wait(700).open().wait(700).stop().wait(1000)
     assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_stop_of_a_door_that_never_moved_is_no_missed_stop_later(dc: Door) -> None:
+    """Open and Stop with no step, then a move whose first steps come while the Open's press is still held."""
+    dc.calibrated(at=50).open().wait(700).stop().wait(20_000)
+    m = dc.mark()
+    dc.open().wait(200).steps(1, +1, 100).close().steps(3, +1, 100).wait(1500)
+    assert dc.actions(m)[:2] == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.actions(m).count("STOP") == 1, dc.trace(m)
+
+
+def test_a_stop_goes_out_again_only_once_the_door_can_not_coast_any_more(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=20)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().steps(13, +1, 150).stop().wait(10)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    dc.steps(4, +1, 150).stop().wait(10)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+def test_an_open_that_got_its_way_is_not_sent_again_after_a_later_stop(
+    dc: Door,
+) -> None:
+    """The opener missed the Close, so the Open's press sent the door up. Someone stops it with a remote."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().wait(700).open().steps(25, +1, 150).wait(12_000)
+    assert dc.state == "STOPPED", dc.trace(m)
+    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
