@@ -15,6 +15,7 @@ from .door import (
     OBSTRUCTION_RATE as RATE,
     PULSE_AVERAGE_CHECKS as BLOCK,
     Door,
+    learn_obstruction_rate as learn,
 )
 
 # How many 50 ms checks a reported beam break holds at most
@@ -26,11 +27,6 @@ def dc(dc: Door, request: pytest.FixtureRequest) -> Door:
     """Every encoder case also with Encoder Reverse on: the encoder counts down toward open, and
     the hold must read the door's direction the same way."""
     return dc.reverse_counting() if request.param else dc
-
-
-def learn(d: Door, rate: int = RATE, checks: int = BLOCK, elapsed_ms: int = 50) -> None:
-    for _ in range(checks):
-        assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
 
 
 def closing(d: Door) -> Door:
@@ -819,22 +815,23 @@ def test_a_short_beam_loss_while_closing_is_no_reversal(
 
 
 @pytest.mark.parametrize(
-    ("rate", "pulses", "estimated_ms"), [(10, 6, 20), (16, 9, 22), (16, 8, 25)]
+    ("rate", "loss", "lost_ms"),
+    [(10, [6], 20), (16, [9], 22), (16, [8], 25), (16, [12, 12], 26)],
 )
 def test_a_brief_beam_loss_while_closing_can_be_the_reversal(
-    dry: Door, rate: int, pulses: int, estimated_ms: int
+    dry: Door, rate: int, loss: list[int], lost_ms: int
 ) -> None:
-    """A real opener can reverse at or just above the new threshold."""
+    """A loss of REVERSAL_BREAK_MS or more is the reversal, in one check or added up over two."""
     dry.durations(10, 10).open_limit(True)
     m = dry.mark()
     beam_reads(dry, [rate] * BLOCK)
-    beam_reads(beam_reads(dry.open_limit(False), [rate] * 10), [pulses])
+    beam_reads(beam_reads(dry.open_limit(False), [rate] * 10), loss)
     beam_reads(dry, [rate] * 5)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert len(dry.logs("Beam reversal inferred", m)) == 1, dry.trace(m)
     assert dry.logs(
-        f"Beam reversal inferred (estimated beam interruption: {estimated_ms} ms)", m
+        f"Beam reversal inferred (beam missing for at least ~{lost_ms} ms)", m
     ), dry.trace(m)
 
 

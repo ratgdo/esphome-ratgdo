@@ -1285,6 +1285,7 @@ ENCODER_CONSTANTS = {
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
+
 # How long the line must be low before the opener counts the next rise as a new press: a Genie
 # CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms
 OPENER_RELEASE_MS = 100
@@ -1295,11 +1296,16 @@ CLOSE_PLAN_SETTLE_MS = 10000
 WRONG_WAY_MAX_MS = 2000
 
 
-def learn_obstruction_rate(door: Door) -> Door:
+def learn_obstruction_rate(
+    d: Door,
+    rate: int = OBSTRUCTION_RATE,
+    checks: int = PULSE_AVERAGE_CHECKS,
+    elapsed_ms: int = 50,
+) -> Door:
     """Teach the beam its clear pulse rate without advancing the simulated clock."""
-    for _ in range(PULSE_AVERAGE_CHECKS):
-        assert not door.beam_break(OBSTRUCTION_RATE)
-    return door
+    for _ in range(checks):
+        assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
+    return d
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
