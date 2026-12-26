@@ -526,7 +526,7 @@ def test_secplus1_toggle_takes_over_the_unsent_press_of_the_open_sequence(
     assert sp1.presses(m) == 2, sp1.trace(m)
 
 
-# Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot)
+# Wall panel search and emulation (Secplus1Panel, started by sync() after boot)
 
 
 def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:

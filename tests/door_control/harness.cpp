@@ -223,9 +223,11 @@ template<size_t N> void packet_event(const uint8_t (&packet)[N]) {
 // Secplus1 with its real door sequencing, command handling, wall panel emulation, transmit queue
 // and packet reader; bytes sent are recorded
 struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
+                      public secplus1::Secplus1Panel<FakeProtocol>,
                       public secplus1::Secplus1Receive<FakeProtocol>,
                       public secplus1::Secplus1Transmit<FakeProtocol> {
   friend class secplus1::Secplus1Door<FakeProtocol>;
+  friend class secplus1::Secplus1Panel<FakeProtocol>;
   friend class secplus1::Secplus1Receive<FakeProtocol>;
   friend class secplus1::Secplus1Transmit<FakeProtocol>;
   using Door = secplus1::Secplus1Door<FakeProtocol>;
@@ -808,11 +810,15 @@ template class Secplus2Ttc<FakeProtocol>;
 #define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
 
+#define RATGDO_SECPLUS1_PANEL_IMPL
+#include "secplus1_panel_impl.h"
+
 #define RATGDO_SECPLUS1_TRANSMIT_IMPL
 #include "secplus1_transmit_impl.h"
 
 namespace esphome::ratgdo::secplus1 {
 template class Secplus1Door<FakeProtocol>;
+template class Secplus1Panel<FakeProtocol>;
 template class Secplus1Receive<FakeProtocol>;
 template class Secplus1Transmit<FakeProtocol>;
 }  // namespace esphome::ratgdo::secplus1

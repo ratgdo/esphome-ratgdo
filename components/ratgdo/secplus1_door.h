@@ -6,12 +6,12 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus1_button.h"
+#include "secplus1_panel.h"
 #include "secplus_door.h"
 #include "short_time.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <type_traits>
 #include <utility>
 
@@ -58,46 +58,6 @@ struct RxCommand {
   uint8_t resp{0};
 };
 
-enum class WallPanelEmulationState : uint8_t {
-  WAITING,
-  RUNNING,
-  PANEL_SEEN,  // until a restart
-};
-
-// The emulate_wall_panel option
-enum class EmulateWallPanel : uint8_t {
-  AUTO,
-  ALWAYS,
-  NEVER,
-};
-#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::ALWAYS;
-#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::NEVER;
-#else
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::AUTO;
-#endif
-inline constexpr WallPanelEmulationState EMULATION_AT_BOOT = EMULATE_WALL_PANEL == EmulateWallPanel::NEVER
-                                                                 ? WallPanelEmulationState::PANEL_SEEN
-                                                                 : WallPanelEmulationState::WAITING;
-
-// The bytes an emulated wall panel sends: a startup burst, then the polls from SECPLUS1_POLLS_START on, repeated
-static const uint8_t SECPLUS1_STATES[] PROGMEM = {0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38,
-                                                  0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39};
-static constexpr size_t SECPLUS1_POLLS_START = 15;
-static constexpr uint32_t EMULATION_SLOT_MS = 250;  // between two of them
-
-// How long ratgdo looks for a wall panel before it emulates one, checking every PANEL_CHECK_MS
-static constexpr uint32_t PANEL_SEARCH_MS = 35000;
-static constexpr uint32_t PANEL_CHECK_MS = 2000;
-static_assert(PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS < UINT16_MAX, "its start is kept in 16 bits");
-
-// A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
-// LATE_PANEL_WINDOW slots of EMULATION_SLOT_MS, end the emulation; a panel sends about 12 in that time
-static constexpr uint8_t LATE_PANEL_POLLS = 5;
-static constexpr uint8_t LATE_PANEL_WINDOW = 12;
-static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counted in 4 bits");
-
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
 static constexpr uint32_t DOOR_MOVING_TIMEOUT = 100000;
@@ -120,7 +80,7 @@ static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
               "a light press must follow the last release");
 
-// The door command sequencing, door status, received command and wall panel emulation handling
+// The door command sequencing, door status and received command handling
 // of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
 // DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
 // Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
@@ -203,14 +163,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // opener's 0x39 answer stays fresh until its poll goes out
   void poll_slot_taken();
 
-  bool emulating() {
-    return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER &&
-           this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING;
-  }
   void set_door_moving(bool moving);
   void set_door_state_expiry();
   void cancel_door_state_expiry();
-  // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
+  // Forgets the states and starts the search for a wall panel (secplus1_panel.h), for sync()
   void start_wall_panel_search();
   // A command from the transmit queue goes out
   void on_send(CommandType cmd);
@@ -326,7 +282,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   inline void ESPHOME_ALWAYS_INLINE position_move_reported_(DoorState door_state, DoorState before);
   // A command read from the bus, sent by the opener or the wall panel
   void handle_command_(const RxCommand &cmd);
-  void wall_panel_emulation_(size_t index = 0);
   // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel.
   // Keeps the reading in maybe for the next poll
   template<typename T> bool confirm_(T state, T &maybe);
@@ -336,9 +291,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
 
   // A poll with 0x37: notes that kind of panel; unless emulating, sends a lock press or asks for the status
   inline void ESPHOME_ALWAYS_INLINE poll_0x37_heard_();
-  void panel_poll_heard_();
-  // There is a wall panel: ratgdo does not emulate one until it restarts
-  void panel_seen_();
 
   Host *host_() { return static_cast<Host *>(this); }
   // The hub the protocol reports to. auto: its members are looked up only where it is complete
@@ -357,7 +309,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
-  ShortTime wall_panel_emulation_start_;
   ShortTime last_status_query_;                // after a silent 0x37 panel, the wrap makes one query up to 10 s late
   bool door_press_queued_{false};              // a door press is in the transmit queue, one at most
   bool replaces_open_{false};                  // the last command called off an Open before its press went out
@@ -365,10 +316,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   DoorAction waiting_{DoorAction::UNKNOWN};    // the command wait_for_answer_() holds back
   void (*next_)(Secplus1Door &, DoorState){nullptr};  // on_door_state()'s step, or none
   uint8_t own_byte_{0};  // the last byte sent, until its echo is read; every board reads its polls back
-  struct {
-    uint8_t window_slots : 4;  // emulation slots until polls starts over
-    uint8_t polls : 4;         // polls read that ratgdo did not send
-  } late_panel_{};
   // press_for_'s next presses are ratgdo's own: given up if someone else stops the door
   bool correcting_{false};
   bool to_position_{false};  // press_for_ is a move to a position
@@ -382,7 +329,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   LightState maybe_light_state_{LightState::UNKNOWN};
   LockState lock_state_{LockState::UNKNOWN};
   LockState maybe_lock_state_{LockState::UNKNOWN};
-  WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
   struct {
     bool door_moving : 1;
     bool is_0x37_panel : 1;
