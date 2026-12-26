@@ -1040,6 +1040,17 @@ def test_position_while_opening_during_a_held_back_toggle_cancels_the_toggle(
     assert dc_delay.actions(m) == ["STOP", "CLOSE", "STOP"], dc_delay.trace(m)
 
 
+def test_stop_calls_off_a_toggle_held_back_behind_an_unanswered_stop(
+    dc_delay: Door,
+) -> None:
+    """The opener ignores a move and its STOP. The Toggle the closing delay holds back meanwhile
+    must not start the door after the Stop."""
+    dc_delay.durations(10, 10).closing_delay(5).calibrated(at=50)
+    m = dc_delay.mark()
+    dc_delay.position(0.7).wait(2500).toggle().wait(500).stop().wait(20000)
+    assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
+
+
 def test_secplus2_toggles_while_opening_keep_the_status_query(sp2_delay: Door) -> None:
     """Security+ 2.0: an Open queries the door's status once the move should be over. Toggles
     during the delay while the door opens do not stop that move, so the query still goes out.
