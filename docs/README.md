@@ -6,7 +6,7 @@ The manufacturers don't publish these protocols. What is known comes from people
 
 ## Which one does an opener use?
 
-On Chamberlain and LiftMaster openers, and other brands made by the same company, look at the learn button:
+On Chamberlain and LiftMaster openers, and others made by the same company, such as many from Craftsman, look at the learn button:
 
 | Learn button | Protocol |
 | --- | --- |
