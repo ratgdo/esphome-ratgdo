@@ -306,7 +306,7 @@ void FakeSecplus2::end_case() {
     ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
              (unsigned) this->held_rolling_);
   this->held_ = false;
-  ESP_LOGI(TAG, "CASE END");  // always, and last: the driver waits for it
+  ESP_LOGI(TAG, "CASE OVER");  // always, and last: the driver waits for it
 }
 
 void FakeSecplus2::ratgdo_reset() {

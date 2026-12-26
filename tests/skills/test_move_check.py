@@ -150,6 +150,11 @@ def test_the_first_position_after_a_turn_is_not_the_end_of_the_move_before(check
     assert check(turned(UP[:7], [0.4, 0.2, 0.1]), "--moves", "2")[0] == 0
 
 
+def test_a_jump_right_before_a_turn_is_bad(check):
+    """The first position of the new move is not between the ends of the one before."""
+    assert check(turned([0.0, 0.4], [0.05, 0.02]))[0] == 1
+
+
 def test_a_gap_in_the_log_is_not_a_jump(check):
     assert check(drive_log(0.0, 0.09, 0.5, 0.57, 0.63, 0.7, 0.76, 0.82))[0] == 0
 
@@ -194,6 +199,27 @@ def test_a_move_without_steps_puts_the_count_off(check):
     log = FOLLOWS + rest + JUMP_UP.replace(STEPS, "") + JUMP_DOWN
     assert [bool(x) for x in skipped(log)] == [False, True, True]
     assert skipped(log + UNLEARNED + UPPER + LOWER + JUMP_UP)[-1] == ""
+
+
+@pytest.mark.parametrize(
+    ("flags", "why"),
+    [
+        ("min_cal=7 max_cal=1", ""),
+        ("min_cal=6 max_cal=1", "nothing learned yet"),
+        ("min_cal=7 max_cal=0", "nothing learned yet"),
+    ],
+)
+def test_a_boot_says_which_ends_are_learned(flags, why):
+    """Bit 0 is the end; the others are the direction."""
+    boot = f"rst:0xc\nEncoder: loaded cal min=0 max=72 last=0 {flags}\n"
+    assert skipped(UNLEARNED + boot + JUMP_UP) == [why]
+    assert skipped(boot + JUMP_UP) == [why]
+
+
+def test_the_end_that_the_boot_lacks_is_learned_later():
+    boot = "Encoder: loaded cal min=0 max=72 last=72 min_cal=6 max_cal=1\n"
+    log = boot + JUMP_DOWN + LOWER + JUMP_UP
+    assert skipped(log) == ["nothing learned yet", ""]
 
 
 def test_a_new_calibration_forgets_the_move_without_steps_right_before_it():
@@ -286,6 +312,14 @@ def test_the_last_steps_of_a_move_are_not_the_next_ones(end):
 )
 def test_an_encoder_line_without_a_step_is_no_step(lines):
     assert skipped(lines + JUMP_UP.replace(STEPS, "")) == ["no encoder step"]
+
+
+def test_the_count_at_rest_is_where_the_travel_starts():
+    """72 at rest, and only 52 was logged: the door went 20 steps while its position stayed."""
+    step = "Encoder: step={} min=0 max=72".format
+    log = [step(72), "Encoder stopped: step=72"]
+    log += stopped(6, step(52), op="IS_CLOSING", at=1.0).splitlines()
+    assert mc.read(log)[0]["bad"]
 
 
 def test_the_line_of_a_sync_still_gives_the_range_and_the_count():

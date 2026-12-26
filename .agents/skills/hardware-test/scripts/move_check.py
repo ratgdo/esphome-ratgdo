@@ -48,6 +48,7 @@ MILLIS = re.compile(r"\]: \[(\d+)\] ")
 # A travel of the fake encoder takes 0.2 s, too short to show a position
 BURST = re.compile(r"\bSENT (?:fwd|back)h?\b|'Enc (?:fwd|back)[^']*' Pressed")
 UNLEARNED = re.compile(r"no saved calibration|calibration and step counter cleared")
+LOADED = re.compile(r"Encoder: loaded cal .*min_cal=(\d+) max_cal=(\d+)")
 LEARNED_END = re.compile(r"Encoder: initial (upper|lower)")
 DURATION = re.compile(
     r"(?:Set |STATE )(opening|closing)[ _]duration(?:: |=)([\d.]+)", re.IGNORECASE
@@ -82,22 +83,19 @@ def door_travel(move: dict) -> float:
 
 def judge(move: dict) -> dict:
     """The move's name and travel, and what is wrong with it; "" when nothing is."""
-    shown, turned = move["shown"], move["turned"]
-    end = shown[-1] if move["end"] is None else move["end"]
-    # A jump can come with the operation, so the positions at rest count; one that comes with a turn is not at rest
-    path = [
-        p for p in (move["before"], *shown, None if turned else end) if p is not None
-    ]
-    start = path[0]
+    shown = move["shown"]
+    # A jump can come with the operation, so the positions at rest count
+    path = [p for p in (move["before"], *shown, move["after"]) if p is not None]
+    start, end = path[0], path[-1]
     steps = [(b - a) * move["dir"] for a, b in zip(path, path[1:], strict=False)]
     back = -sum(s for s in steps if s < 0)
     travel = abs(end - start)
     between = any(min(abs(p - start), abs(p - end)) > BACK_MAX for p in shown)
-    extent = max([*path, end]) - min([*path, end])
+    extent = max(path) - min(path)
     room = 1 - start if move["dir"] > 0 else start
     stuck = extent <= BACK_MAX + EPS and min(room, door_travel(move)) > TRAVEL_MIN - EPS
     bad = skipped = ""
-    if back > (TURN_BACK_MAX if turned else BACK_MAX) + EPS:
+    if back > (TURN_BACK_MAX if move["turned"] else BACK_MAX) + EPS:
         bad = f"the position ran back by {back:.2f} during the move"
     elif stuck or (travel > TRAVEL_MIN - EPS and not between):
         if {"upper", "lower", "opening" if move["dir"] > 0 else "closing"} & move[
@@ -158,7 +156,9 @@ def read(lines: list[str]) -> list[dict]:
         elif m := form.search(line):
             position, direction = float(m[1]), DIRECTION.get(m[2], 0)
             if moving and moves[-1]["dir"] != direction:
-                moves[-1].update(end=position, turned=direction != 0, to=when(line))
+                moves[-1].update(turned=direction != 0, to=when(line))
+                if not direction:
+                    moves[-1]["after"] = position
                 moving, rest = False, None
             if direction and not moving:
                 lost = lost or (
@@ -168,10 +168,10 @@ def read(lines: list[str]) -> list[dict]:
                 moves.append(
                     {
                         "dir": direction,
-                        # None after a turn: the last position of the move before it is not at rest
+                        # At rest before and after the move; None at a turn, where the door does not rest
                         "before": rest,
                         "shown": [],
-                        "end": None,
+                        "after": None,
                         "turned": False,
                         "steps": early if encoder else None,
                         "range": span,
@@ -207,8 +207,15 @@ def read(lines: list[str]) -> list[dict]:
             if "dist_closed=" not in line and (
                 "Encoder: " in m[0] or count not in (None, float(m[1]))
             ):
-                (moves[-1]["steps"] if moving else early).append(float(m[1]))
+                steps = moves[-1]["steps"] if moving else early
+                if not steps and count is not None:
+                    steps.append(count)  # the count at rest: lines can be missing
+                steps.append(float(m[1]))
             count = float(m[1])
+        elif m := LOADED.search(line):
+            # At a boot; bit 0 of each flag says that the end is learned
+            for end, flag in (("lower", m[1]), ("upper", m[2])):
+                (unlearned.discard if int(flag) & 1 else unlearned.add)(end)
         elif "Encoder stopped" in line:
             early, burst = [], False  # they were of the move that ended
         elif m := LEARNED_END.search(line) if encoder else DURATION.search(line):

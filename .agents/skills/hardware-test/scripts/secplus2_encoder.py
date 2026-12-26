@@ -1036,6 +1036,7 @@ class Run:
         self.state_since = 0
         self.closed_at = -1  # event index where ensure_closed() last proved CLOSED
         self.verdicts = []  # (case, PASS|FAIL|INVALID) in order
+        self.since = []  # for each verdict, the event that its checks start at
         # events index of a80_with_retry's latest try
         self.last_try = 0
 
@@ -1306,6 +1307,7 @@ class Run:
         note += why
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
         self.verdicts.append((name, word))
+        self.since.append(since)
         self.mark(
             f"VERDICT {name}: {word} presses={self.presses(m)} states={door_states(self.events, m)} "
             f"enc={self.enc()} cover={self.cover()} {note}"
@@ -1318,19 +1320,29 @@ class Run:
         why = None
         try:
             await self.b.action("cancel_plan")
-            if not await self.wait_for("B", r"\bCASE END\b", CASE_END_WAIT, since=at):
+            if not await self.wait_for("B", r"\bCASE OVER\b", CASE_END_WAIT, since=at):
                 why = (
-                    "the fake never logged CASE END; is it built from these templates?"
+                    "the fake never logged CASE OVER; is it built from these templates?"
                 )
         except (SetupError, APIConnectionError) as err:
             why = f"the fake never ended the case: {err}"
         for _, tag, _, text in self.events[since:]:
             if tag == "B" and "VOID: " in text:
                 why = why or f"after its verdict: {text}"
-        for i, (name, word) in enumerate(self.verdicts[before:], before):
-            if why and word != "INVALID":
-                self.verdicts[i] = (name, "INVALID")
-                self.mark(f"VERDICT {name}: INVALID ({why})")
+        # What came in since then counts too, for each verdict up to where the next one's checks start
+        ends = [*self.since[before + 1 :], len(self.events)]
+        for i, end in zip(range(before, len(self.verdicts)), ends, strict=False):
+            name, word = self.verdicts[i]
+            if word == "INVALID":
+                continue
+            ok, note = checked_verdict(
+                word == "PASS", self.events[:end], self.since[i], self.a.log_ok
+            )
+            now = "INVALID" if why or ok is None else "PASS" if ok else "FAIL"
+            if now != word:
+                self.verdicts[i] = (name, now)
+                note = f"({why})" if why else f"after its verdict{note}"
+                self.mark(f"VERDICT {name}: {now} {note}")
         return why
 
     async def a80_with_retry(self, name: str, label: str, reset) -> int | None:

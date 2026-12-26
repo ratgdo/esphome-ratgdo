@@ -2085,20 +2085,18 @@ def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
 
 def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
     """run_list() over cases that give the verdict they name; "drop" raises, "group" gives two, helpers none, but
-    "query" makes the fake log `query`. ends: what the fake logs before CASE END as it ends case number N, None when
-    it cannot be reached, "" when CASE END does not come. Returns (exit code, log)."""
+    "query" makes the fake log `query`. ends: what the fake logs before CASE OVER as it ends case number N, None when
+    it cannot be reached, "" when CASE OVER does not come. Returns (exit code, log)."""
     run = new_run(tmp_path)
     ended = iter(range(len(cases)))
 
     async def run_case(case):
         if case == "drop":
             raise OSError("the network went away")
-        if case in ("pass", "fail", "invalid"):
-            run.verdicts.append((case, case.upper()))
-            run.mark(f"CASE {case}")
-            run.mark(f"VERDICT {case}: {case.upper()}")
-        if case == "group":
-            run.verdicts += [("g1", "PASS"), ("g2", "PASS")]
+        for name in {"group": ["g1", "g2"]}.get(case, [case]):
+            if not drv.HELPER.fullmatch(name):
+                ok = {"fail": False, "invalid": None}.get(name, True)
+                run.verdict(name, run.mark(f"CASE {name}"), ok)
         if case == "query" and query:
             run.ev("B", "LOG", query)
 
@@ -2109,7 +2107,7 @@ def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
             raise drv.SetupError("not connected")
         if line:
             run.ev("B", "LOG", line)
-            run.ev("B", "LOG", "[I][fake_secplus2:310]: CASE END")
+            run.ev("B", "LOG", "[I][fake_secplus2:310]: CASE OVER")
 
     async def no_sleep(seconds):
         return None
@@ -2181,6 +2179,36 @@ def test_a_press_that_never_came_spoils_its_own_case(tmp_path, monkeypatch, ends
     assert text.index("VERDICT fail: INVALID") < text.rindex("CASE pass")
 
 
+@pytest.mark.parametrize(
+    ("line", "word"),
+    [
+        ("[W][fake_secplus2:1]: UNPAIRED: DOOR OPEN press rc=7 never released", "FAIL"),
+        ("[W][fake_secplus2:1]: RX decode failed pulse=1300", "INVALID"),
+    ],
+)
+def test_what_comes_in_after_the_verdict_counts_as_before_it(
+    tmp_path, monkeypatch, line, word
+):
+    """Only for the last verdict of a group: the checks of the one before it had ended."""
+    code, text = run_verdicts(tmp_path, monkeypatch, ["group", "pass"], {0: line})
+    assert code == 1 and f"VERDICT g2: {word} after its verdict (" in text
+    assert text.splitlines()[-1].endswith(f": g2={word}")
+
+
+def test_the_checks_after_the_case_leave_its_set_up_out(tmp_path, monkeypatch):
+    """A set-up may restart the board; the verdict's own checks start after it."""
+    run = new_run(tmp_path)
+    run.ev("A", "API", "connection lost, reconnecting")
+    run.verdict("c1", run.mark("CASE c1"), True)
+
+    async def answers(_name):
+        run.ev("B", "LOG", "CASE OVER")
+
+    monkeypatch.setattr(run.b, "action", answers)
+    assert asyncio.run(run.end_case(0, 0)) is None
+    assert run.verdicts == [("c1", "PASS")]
+
+
 def test_a_void_line_at_the_end_spoils_every_verdict_of_a_group(tmp_path, monkeypatch):
     code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "group"], {1: VOID})
     assert code == 1
@@ -2206,18 +2234,18 @@ def test_a_void_line_of_the_last_helper_makes_the_run_incomplete(
 def test_a_void_line_that_arrives_late_belongs_to_the_case_that_is_ended(
     tmp_path, monkeypatch
 ):
-    """The script waits for the fake's CASE END, not for a fixed time."""
+    """The script waits for the fake's CASE OVER, not for a fixed time."""
     run = new_run(tmp_path)
 
     async def answers_later(_name):
         def lines():
             run.ev("B", "LOG", VOID)
-            run.ev("B", "LOG", "CASE END")
+            run.ev("B", "LOG", "CASE OVER")
 
         asyncio.get_running_loop().call_later(0.05, lines)
 
     monkeypatch.setattr(run.b, "action", answers_later)
-    run.verdicts.append(("c1", "PASS"))
+    run.verdict("c1", 0, True)
     assert "VOID" in asyncio.run(run.end_case(0, 0))
     assert run.verdicts == [("c1", "INVALID")]
 
