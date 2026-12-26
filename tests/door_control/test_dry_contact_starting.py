@@ -1,0 +1,316 @@
+"""Dry contact with an encoder: door commands right after a press that starts the door, before the
+encoder has shown it move."""
+
+from __future__ import annotations
+
+import pytest
+
+from .door import Door, known_bug
+
+NOT_MOVING = "a door the encoder has not shown moving yet counts as at rest"
+
+STARTS = [
+    pytest.param(0, "open", id="open_from_closed"),
+    pytest.param(0, "toggle", id="toggle_from_closed"),
+    pytest.param(100, "close", id="close_from_open"),
+    pytest.param(100, "toggle", id="toggle_from_open"),
+    pytest.param(50, "open", id="open_from_partway"),
+    pytest.param(50, "close", id="close_from_partway"),
+    pytest.param(50, "toggle", id="toggle_from_partway"),
+]
+PRESSED_AGAIN = [
+    pytest.param(0, "open", id="open_from_closed"),
+    pytest.param(100, "close", id="close_from_open"),
+    pytest.param(50, "open", id="open_from_partway"),
+    pytest.param(50, "close", id="close_from_partway"),
+]
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize("delay_ms", [20, 700, 1900])
+@pytest.mark.parametrize(("at", "command"), STARTS)
+def test_stop_right_after_a_press_goes_out(
+    dc: Door, at: int, command: str, delay_ms: int
+) -> None:
+    dc.calibrated(at=at)
+    m = dc.mark()
+    getattr(dc, command)()
+    dc.wait(delay_ms).stop().wait(1000)
+    assert dc.actions(m)[1:] == ["STOP"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_stop_before_the_first_step_stops_the_door(dc: Door) -> None:
+    """The door starts 500 ms after the press and coasts to rest after the Stop's."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().wait(100).stop().wait(400).steps(4, +1, 120).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize(("at", "command"), PRESSED_AGAIN)
+def test_same_command_again_does_not_stop_the_door(
+    dc: Door, at: int, command: str
+) -> None:
+    dc.calibrated(at=at)
+    m = dc.mark()
+    getattr(dc, command)()
+    dc.wait(700)
+    getattr(dc, command)()
+    dc.wait(1000)
+    assert len(dc.actions(m)) == 1, dc.trace(m)
+
+
+@pytest.mark.parametrize(("at", "command"), PRESSED_AGAIN)
+def test_same_command_goes_out_again_after_a_missed_press(
+    dc: Door, at: int, command: str
+) -> None:
+    dc.calibrated(at=at)
+    m = dc.mark()
+    getattr(dc, command)()
+    dc.wait(2100)
+    getattr(dc, command)()
+    dc.wait(1000)
+    assert len(dc.actions(m)) == 2, dc.trace(m)
+
+
+@pytest.mark.parametrize(("at", "command"), STARTS)
+def test_late_stop_after_a_missed_press_does_not_start_the_door(
+    dc: Door, at: int, command: str
+) -> None:
+    dc.calibrated(at=at)
+    m = dc.mark()
+    getattr(dc, command)()
+    dc.wait(2100).stop().wait(1000)
+    assert len(dc.actions(m)) == 1, dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize("at", [0, 50])
+def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> None:
+    dc.calibrated(at=at)
+    m = dc.mark()
+    dc.open().wait(700).close().wait(300).steps(5, +1, 120).wait(12000)
+    assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -> None:
+    """Not a second Open, which would stop the door with nothing to start it again."""
+    dc.durations(10, 10).calibrated(at=20)
+    m = dc.mark()
+    dc.open().wait(700).position(0.6).wait(300).steps(5, +1, 120).wait(5000)
+    assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_toggle_right_after_a_close_stops_the_door_for_a_blocked_beam(dc: Door) -> None:
+    """The door closes from OPEN onto whatever blocks the beam."""
+    dc.obstruction_sensor().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).pin(True).wait(300).toggle().wait(1000)
+    assert dc.actions(m) == ["CLOSE", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize("at", [0, 50])
+def test_move_to_a_position_goes_out_for_a_door_stopped_before_its_first_step(
+    dc: Door, at: int
+) -> None:
+    """The opener takes the Open and the Stop before the door moves, so the encoder shows no stop: the
+    move goes out once the wait for one ends."""
+    dc.durations(10, 10).calibrated(at=at)
+    m = dc.mark()
+    dc.open().wait(200).position(0.7).wait(13_000)
+    assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_after_an_open_goes_out_for_a_door_that_never_moved(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().wait(200).close().wait(13_000)
+    assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_open_right_after_a_close_opens_the_door_in_the_end(dc: Door) -> None:
+    """The one button's press stops the closing door; the Open runs again once it is at rest."""
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).open().wait(300).steps(4, -1, 120).wait(12_000)
+    assert dc.actions(m) == ["TOGGLE", "OPEN", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize("steps_before", [0, 1])
+def test_stop_goes_out_for_a_door_a_toggle_sent_down_onto_a_blocked_beam(
+    dc: Door, steps_before: int
+) -> None:
+    """The door went up last, so the one button sends it down, before a second step shows that."""
+    dc.obstruction_sensor().calibrated(at=20).steps(30, +1, 150).wait(20_000)
+    m = dc.mark()
+    dc.toggle().wait(600).steps(steps_before, -1).pin(True).wait(200).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_toggle_that_stops_a_starting_door_teaches_no_end(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False).wait(5000)
+    m = dc.mark()
+    dc.toggle().wait(700).toggle().wait(100).steps(6, +1, 150).wait(20_000)
+    assert dc.state == "STOPPED", dc.trace(m)
+
+
+@pytest.mark.parametrize("command", ["toggle", "stop"])
+def test_stop_goes_out_for_a_door_that_the_press_after_a_missed_one_started(
+    dc: Door, command: str
+) -> None:
+    """That press was meant to stop the door: the door runs, and the Stop is not taken for a repeat."""
+    dc.calibrated(at=0).open().wait(1500)
+    getattr(dc, command)()
+    dc.wait(600).steps(25, +1, 150)
+    m = dc.mark()
+    dc.stop().wait(1000)
+    assert dc.actions(m) == ["STOP"], dc.trace()
+
+
+def test_wall_button_ends_the_wait_for_the_first_step(dc: Door) -> None:
+    """It stopped the door before it moved: the next Open is no repeat."""
+    dc.calibrated(at=0).wall_button(False).wait(60).wall_button(False)
+    m = dc.mark()
+    dc.open().wait(700).wall_button(False)  # ratgdo's own press is off the line
+    dc.wall_button(True).wait(60).wall_button(True).wait(200)
+    dc.wall_button(False).wait(60).wall_button(False).wait(200).open().wait(1000)
+    assert dc.actions(m) == ["OPEN", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_open_right_after_a_toggle_from_closed_does_not_stop_the_door(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.toggle().wait(700).open().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_right_after_a_toggle_from_open_does_not_stop_the_door(dc: Door) -> None:
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.toggle().wait(700).close().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_right_after_a_toggle_from_partway_stops_the_door_first(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().wait(700).close().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_close_once_a_toggled_door_reads_closing_sends_nothing(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().steps(6, -1, 200)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.close().wait(200)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_stop_after_a_second_toggle_sends_nothing(dc: Door) -> None:
+    """The second Toggle stopped the door: a Stop would start it again."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().wait(700).toggle().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_a_stop_the_beam_calls_off_keeps_the_correction_of_the_open(dc: Door) -> None:
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.open().wait(200).close().wait(100).pin(True).wait(400).steps(5, -1, 200)
+    dc.wait(9000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_open_after_a_toggle_from_partway_is_held_back_for_a_blocked_beam(
+    dc: Door,
+) -> None:
+    """The door came down, so the Toggle opens it: an Open would stop it."""
+    dc.obstruction_sensor().calibrated(at=60)
+    dc.close().steps(10, -1, 200).stop().wait(12_000)
+    m = dc.mark()
+    dc.toggle().wait(700).pin(True).wait(300).open().wait(500)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+@pytest.mark.parametrize("blocked", [False, True])
+def test_open_after_a_missed_close_does_not_wait_for_the_door_to_close(
+    dc: Door, blocked: bool
+) -> None:
+    """The Open's press starts the door down. It is stopped and turned once its steps show that."""
+    dc.obstruction_sensor().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).pin(blocked).wait(100).open().steps(20, -1, 150)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
+    dc.wait(12_000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().wait(800).close().steps(20, +1, 150)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+    dc.wait(12_000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).open().steps(12, -1, 150).wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
+
+
+def test_a_repeated_stop_does_not_restart_a_door_that_ran_to_its_end(dc: Door) -> None:
+    """The opener missed the first Stop."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().steps(30, +1, 150).wait(1500).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_repeated_stop_does_not_restart_a_door_that_coasted_slowly(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().wait(300).steps(1, +1).wait(900).steps(1, +1)
+    dc.wait(1300).steps(1, +1).wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_an_uncalibrated_open_counts_as_opening_before_its_first_step(dc: Door) -> None:
+    """A Toggle would stop the opening door with the beam blocked."""
+    dc.obstruction_sensor().load(0, 0, 0, False, False).wait(5000)
+    m = dc.mark()
+    dc.open().wait(700).pin(True).wait(300).toggle().wait(1000)
+    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_an_open_output_turns_a_door_that_has_not_left_the_end(dc: Door) -> None:
+    """The Open counts as sent, so a Stop goes out and no correction closes the door again."""
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).open().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
