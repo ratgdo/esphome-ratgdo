@@ -302,7 +302,8 @@ class EncoderTracker {
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // A press went out that starts the door, and no step has shown the move yet: until the state changes, another
   // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
-  void press_starts(bool starts) { this->starting_ = starts; }
+  void press_starts() { this->starting_ = true; }
+  void __attribute__((noinline)) clear_starting() { this->starting_ = false; }  // inlined, each use takes more flash
   bool starting() const { return this->starting_; }
   // The way the last press asked: 0 for a Toggle
   int8_t sent() const { return this->sent_dir_; }

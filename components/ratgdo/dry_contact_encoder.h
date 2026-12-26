@@ -65,7 +65,7 @@ class DryContactEncoder {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door &door, DoorState in_motion);
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   template<typename Door> static void door_state_changing(Door &door, DoorState, uint32_t) {
-    door.encoder_.press_starts(false);
+    door.encoder_.clear_starting();
   }
   // The config allows no limit switches with an encoder
   template<DoorState END, typename Door> static void limit_sensor_set(Door &, binary_sensor::BinarySensor *) {}
@@ -105,7 +105,7 @@ class DryContactEncoder {
   // door goes
   template<typename Door> static void wall_press(Door &door) {
     door.clear_pending_();
-    door.encoder_.press_starts(false);
+    door.encoder_.clear_starting();
   }
   // The encoder counts the reversal itself, and a press refused later does not bring the close back
   template<typename Door> static void reversal_begins(Door &door) {
