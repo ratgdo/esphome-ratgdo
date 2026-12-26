@@ -230,7 +230,7 @@ template<typename Host> void Secplus1Door<Host>::press_ignored_() {
 template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
   this->door_press_queued_ = false;
   if (this->maybe_door_state_ == DoorState::STOPPED && state_moving(this->door_state_) &&
-      this->press_for_ != DoorAction::STOP && !this->parent_()->door_command_pending()) {
+      !this->parent_()->door_command_pending()) {
     // The press counts on a first STOPPED report, so that stands. Confirmed later, or never, it would end the
     // timer of the move this press starts
     this->door_state_ = DoorState::STOPPED;

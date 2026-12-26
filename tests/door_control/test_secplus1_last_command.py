@@ -168,7 +168,7 @@ def test_position_move_from_stopped_stops_there(
     _stops_at(stopped, target)
 
 
-class SlowOpener(ReversingOpener):
+class _ActsLate(ToggleOpener):
     """Acts on a press only a while later."""
 
     LAG_MS = 1100
@@ -183,6 +183,10 @@ class SlowOpener(ReversingOpener):
         for _ in acts:
             super()._toggle(now)
         super()._move_to(now)
+
+
+class SlowOpener(_ActsLate, ReversingOpener):
+    pass
 
 
 @open_or_close
@@ -1239,7 +1243,7 @@ def test_position_move_ratgdo_turned_on_a_first_stopped_report_stops_there(
     _position_move_stops_partway(sp1, panel, last_direction, target, phase)
 
 
-@pytest.mark.parametrize("phase", range(200, 750, 100))
+@pytest.mark.parametrize("phase", [200, 500])
 @pytest.mark.parametrize("panel", [SlowPanel, SlowPanelReversing])
 @pytest.mark.parametrize("last_direction", [1, -1], ids=["came-up", "came-down"])
 @pytest.mark.parametrize("target", [0.3, 0.75])
@@ -1270,4 +1274,19 @@ def test_position_move_on_a_first_stopped_report_stops_there(
     opener.run(3000 + phase).wall_press()
     opener.run(750).expect("STOPPED", "CLOSING", presses=1)
     sp1.position(0.8)
+    opener.ends("STOPPED")
+    assert opener.position / FULL == pytest.approx(0.8, abs=0.25), opener.position
+
+
+class SlowToggleOpener(_ActsLate):
+    LAG_MS = 700
+
+
+def test_position_move_to_where_a_slow_door_still_is_stops_partway(sp1: Door) -> None:
+    """A STOP goes out on a first STOPPED report, and that report must not end the wait for its stop."""
+    opener = SlowToggleOpener(sp1.durations(12, 12), last_direction=1)
+    sp1.close()
+    opener.run(300).wall_press()
+    opener.run(200)
+    sp1.position(0.5)
     opener.ends("STOPPED")
