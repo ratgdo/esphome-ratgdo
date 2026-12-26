@@ -386,7 +386,6 @@ def test_a_light_the_opener_turns_on_runs_on_turn_on(opener: Opener) -> None:
     assert opener.shown("Light went off") == 0
 
 
-@known_bug("the light shows the report and sends that instead of the command")
 def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
     opener.received.clear()
