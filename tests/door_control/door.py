@@ -1289,8 +1289,9 @@ PRESS_RELEASE_MS = 100
 OBSTRUCTION_READ_MS = 150
 # The longest a reported beam break holds (BeamBreaks::HOLD_MS)
 HOLD_MS = 30000
-# The fewest pulses lost in a row that count as the opener's reversal (BeamBreaks::LOST_PULSES)
-LOST_PULSES = 3
+# The gap between pulses that counts as the opener's reversal, in tenths of the normal one
+# (BeamBreaks::REVERSAL_MULTIPLIER_X10)
+REVERSAL_MULTIPLIER_X10 = 35
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
@@ -1301,7 +1302,7 @@ DRY_CONSTANTS = {
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
     "HOLD_MS": HOLD_MS,
-    "LOST_PULSES": LOST_PULSES,
+    "REVERSAL_MULTIPLIER_X10": REVERSAL_MULTIPLIER_X10,
     "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # EncoderTracker's waits: the shortest and the longest for the next step before the door has stopped, and

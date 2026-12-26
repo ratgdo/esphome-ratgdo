@@ -29,14 +29,16 @@ namespace esphome::ratgdo::dry_contact {
 //
 // The reversal: an opener reverses the door for a break too short for a check's pulse count to show, or
 // split between two checks, so the gap between two pulses decides it, whichever check the pulses are in.
-// The gap of LOST_PULSES in a row or more is the opener's reversal, once until the pin reads clear.
+// A gap of 3.5 times the normal one (REVERSAL_MULTIPLIER_X10) or more is the opener's reversal, once until
+// the pin reads clear.
 class BeamBreaks {
  public:
   static constexpr uint8_t AVERAGE_CHECKS = 40;  // checks per block average, about 2 s
   static constexpr uint16_t HOLD_MS = 30000;
-  // Lost in a row, the fewest pulses that count as the opener reversing the door. A Genie CM7600IC
-  // reversed on three, and on two only some of the time
-  static constexpr uint32_t LOST_PULSES = 3;
+  // The gap that counts as the opener reversing the door: 3.5 times the normal gap learned for the sensor,
+  // times 10 to stay in whole numbers. Lost pulses make a gap 2, 3, 4... times the normal one. A Genie
+  // CM7600IC reversed at 4 times, and at 3 only some of the time
+  static constexpr uint32_t REVERSAL_MULTIPLIER_X10 = 35;
 
   // One check that counted pulses over elapsed_ms, awake when the sensor has settled: whether it is a
   // beam break. at_end: the door is at OPEN or CLOSED; closing: it closes. gap_us: the longest gap
@@ -75,7 +77,7 @@ class BeamBreaks {
   // below it two checks in three, while one walking through the beam is gone within 20 checks
   static constexpr uint8_t SLOWER_WINDOW = 30;
 
-  // Whether gap_us is that of LOST_PULSES or more. Takes the length of the interruption from it
+  // Whether gap_us is long enough for the reversal. Takes the length of the interruption from it
   bool check_gap_(uint32_t gap_us);
   // Whether a check while the door closes, or while a beam break holds (held), is below the learned
   // rate. Learns the rate of a sensor that has been below it for long: false then

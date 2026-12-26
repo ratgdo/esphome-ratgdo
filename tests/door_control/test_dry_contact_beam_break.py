@@ -786,7 +786,7 @@ def beam_reads(d: Door, pulses: Iterable[int]) -> Door:
     return d
 
 
-# Pulses missing here and there, never LOST_PULSES in a row
+# Pulses missing here and there, never a gap long enough for the reversal
 FLICKERS = [
     pytest.param([12], id="one_check"),
     pytest.param([11, 11], id="two_checks"),
