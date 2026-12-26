@@ -52,6 +52,7 @@ template<typename Host> template<typename Door> void DryContactDoor<Host>::opene
   door.clear_pending_();
   door.supersede_unsent_();
   door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+  door.protocol_.beam_.reversed();
   reversal_begins(door);
 }
 

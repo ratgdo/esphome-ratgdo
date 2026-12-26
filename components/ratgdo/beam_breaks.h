@@ -12,12 +12,12 @@ namespace esphome::ratgdo::dry_contact {
 //
 // The break: while the door closes, a gap of 3.5 times the normal one (REVERSAL_MULTIPLIER_X10) or more
 // between two pulses, whichever check they are in, or since the last pulse. It is the opener's reversal,
-// once until a check reads clear. A check without pulses, also after the reversal, or before the sensor
-// has settled awake is left to the check for asleep or obstructed.
+// once, and the break lasts until a check reads clear, whatever the door does meanwhile. A check without
+// pulses, or before the sensor has settled awake, is left to the check for asleep or obstructed.
 //
-// The normal gap: that of the average rate of AVERAGE_CHECKS clear checks in a row. It is kept while the
-// sensor sleeps. As many in a row that all have a long gap, but never without pulses, are a slower sensor:
-// its rate is learned too, or it would never be again.
+// The normal gap: that of the average rate of AVERAGE_CHECKS clear checks in a row. Nothing is learned while
+// the sensor sleeps or shows an obstruction. A check with a long gap teaches only when its pulses are evenly
+// spaced: that is a slower sensor, not an interrupted beam.
 class BeamBreaks {
  public:
   static constexpr uint8_t AVERAGE_CHECKS = 40;  // about 2 s
@@ -27,8 +27,9 @@ class BeamBreaks {
   static constexpr uint32_t REVERSAL_MULTIPLIER_X10 = 35;
 
   // One check that counted pulses over elapsed_ms, awake when the sensor has settled: whether it is a
-  // beam break. closing: the door closes. gap_us: the longest gap between two pulses, or since the last one
-  bool check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool closing);
+  // beam break. gap_us: the longest gap between two pulses, or since the last one. closing: the door closes.
+  // obstructed: the sensor shows an obstruction
+  bool check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool closing, bool obstructed);
 
   // The pin read blocked: whether that is the opener's reversal, true once for each break. A break that
   // began while the door was not closing is none, also when the door closes later
@@ -36,9 +37,11 @@ class BeamBreaks {
     if (this->loss_ms_ == 0 || this->handled_ != Handled::NO) {
       return false;
     }
-    this->handled_ = closing ? Handled::REVERSAL : Handled::NO_REVERSAL;
+    this->handled_ = Handled::NO_REVERSAL;
     return closing;
   }
+  // The opener reversed the door for the break
+  void reversed() { this->handled_ = Handled::REVERSAL; }
   // While the break that is taken as the opener's reversal lasts
   bool reversal_inferred() const { return this->handled_ == Handled::REVERSAL; }
   // The pin read clear. Not part of check(): it also ends a gap from while the sensor slept
@@ -55,19 +58,18 @@ class BeamBreaks {
 
   // Whether gap_us is long enough for a break. Takes the length of the interruption from it
   bool check_gap_(uint32_t gap_us);
-  // Adds a check's rate to the average. A check of the other kind starts it over
-  void learn_(uint32_t rate, bool interrupted);
+  // Adds a check's rate to the average
+  void learn_(uint32_t rate);
   void start_average_() {
     this->sum_ = 0;
     this->checks_ = 0;
   }
 
   // The small members last: DryContactDoor's follow them without padding
-  uint32_t rate_{0};           // learned, 0 until then
-  uint32_t sum_{0};            // of the average
-  uint16_t loss_ms_{0};        // since the last clear check, 0: no gap was long enough
-  uint8_t checks_{0};          // in the average
-  bool averages_gaps_{false};  // the checks in the average have a long gap
+  uint32_t rate_{0};     // learned, 0 until then
+  uint32_t sum_{0};      // of the average
+  uint16_t loss_ms_{0};  // since the last clear check, 0: no gap was long enough
+  uint8_t checks_{0};    // in the average
   Handled handled_{Handled::NO};
 };
 

@@ -50,6 +50,13 @@ template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now
   }
 }
 
+template<typename Host>
+bool DryContactDoor<Host>::beam_break(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake) {
+  auto &door = *this->parent_();
+  return this->beam_.check(pulses, elapsed_ms, gap_us, awake, is_closing(door),
+                           *door.obstruction_state == ObstructionState::OBSTRUCTED);
+}
+
 template<typename Host> void DryContactDoor<Host>::door_action(DoorAction action) {
   auto &door = *this->parent_();
   const DoorState end = end_shown(door);

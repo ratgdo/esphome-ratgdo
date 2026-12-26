@@ -13,26 +13,25 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool closing) {
+inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool closing,
+                              bool obstructed) {
   const bool interrupted = this->check_gap_(gap_us);
   if (!awake || pulses == 0) {
     this->start_average_();
     return false;  // a sleeping or fully blocked sensor is left to the zero-pulse check
   }
-  if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
+  // No gap is twice the check's own average or more
+  const bool even = gap_us < 2 * 1000 * elapsed_ms / pulses;
+  if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT && !obstructed && (!interrupted || even)) {
     // The product fits in 32 bits, as the pulses are counted in 16
-    this->learn_(pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms, interrupted);
+    this->learn_(pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms);
   } else {
     this->start_average_();
   }
-  return interrupted && closing;
+  return interrupted && (closing || this->reversal_inferred());
 }
 
-inline void BeamBreaks::learn_(uint32_t rate, bool interrupted) {
-  if (interrupted != this->averages_gaps_) {
-    this->averages_gaps_ = interrupted;
-    this->start_average_();
-  }
+inline void BeamBreaks::learn_(uint32_t rate) {
   this->sum_ += rate;  // fits in 32 bits: a check takes at least a check period
   if (++this->checks_ == AVERAGE_CHECKS) {
     this->rate_ = this->sum_ / AVERAGE_CHECKS;
