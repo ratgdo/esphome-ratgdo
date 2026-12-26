@@ -81,7 +81,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
   } else if (*ratgdo->motor_state == MotorState::ON) {
     // Only adds to the rest: not every opener sends MOTOR_ON
     why = LOG_STR("the motor is running");
-  } else if (state == TtcState::TTC_ENABLED_HOLDING) {
+  } else if (ttc_is_holding(state)) {
     why = LOG_STR("release the hold first");  // a limit sent while holding releases the hold
   } else if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
     why = LOG_STR("TTC state is ");

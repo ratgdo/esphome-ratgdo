@@ -1241,7 +1241,7 @@ def test_obstruction_read_after_the_release_still_calls_off_the_open_run_again(
     dry: Door, read_ms: int
 ) -> None:
     """The beam breaks just before the Open would run again (600 ms after its first press), and
-    obstruction_loop() counts it as the reversal up to 145 ms later, after that moment: with a sensor
+    ObstructionInput::loop() counts it as the reversal up to 145 ms later, after that moment: with a sensor
     fitted the second press waits for that read, so the reversal calls it off."""
     opening(dry.obstruction_sensor())
     m = dry.mark()

@@ -94,8 +94,6 @@ class RATGDOComponent : public Component,
   void dump_config() override;
   void on_shutdown() override;
 
-  void obstruction_loop();
-
   // The observables first: DoorControl uses them most, and those near the start of the component take less flash
 
   // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
@@ -195,7 +193,6 @@ class RATGDOComponent : public Component,
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void set_light(bool on);
-  LightState get_light_state() const;
 
   // lock
   void set_lock(bool locked);

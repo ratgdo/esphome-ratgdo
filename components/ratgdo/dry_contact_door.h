@@ -20,7 +20,7 @@ static constexpr uint32_t PRESS_MS = 500;
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
-// beam break just before it is read by obstruction_loop() up to two checks later (a check comes
+// beam break just before it is read by ObstructionInput::loop() up to two checks later (a check comes
 // once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
 // at the break can still read clear)
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
@@ -141,7 +141,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // door as a press of its single button
   template<typename Door> static void wall_button_pressed(Door &door);
   // Runs what is due now; while the door closes with an obstruction sensor fitted, on TIMER after
-  // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
+  // OBSTRUCTION_READ_MS, once ObstructionInput::loop() has read a beam break from just before now, so the
   // opener's reversal can call it off (opener_reversed()). run captures nothing, so the callback
   // stays within the scheduler's inline storage
   template<uint32_t TIMER, typename Door, typename Run>

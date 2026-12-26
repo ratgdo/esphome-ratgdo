@@ -50,7 +50,7 @@ def sleep(d: Door) -> None:
 
 
 def checks(d: Door, pulses: Iterable[int]) -> list[bool]:
-    """obstruction_loop() checks every 50 ms, one check for each pulse count."""
+    """ObstructionInput::loop() checks every 50 ms, one check for each pulse count."""
     out = []
     for count in pulses:
         out.append(d.beam_break(count))
@@ -86,7 +86,7 @@ def reported_while_closing(
     ends: tuple[bool, bool] | None = None,
 ) -> int:
     """closing_after_learning(), `quiet` clear checks, then a check at `blocked` pulses reads a beam
-    break, which obstruction_loop() shows as OBSTRUCTED. Returns the mark from before the Close."""
+    break, which ObstructionInput::loop() shows as OBSTRUCTED. Returns the mark from before the Close."""
     m = closing_after_learning(dc, ends)
     assert checks(dc, [RATE] * quiet) == [False] * quiet
     assert checks(dc, [blocked]) == [True]
@@ -466,7 +466,7 @@ def test_a_slower_sensor_is_learned_at_rest_stopped_without_an_obstruction(
 
 
 def test_partial_blockages_end_to_end_without_an_encoder(dry: Door) -> None:
-    """obstruction_loop()'s whole path: the rate learned at rest, a dip below it while closing to
+    """ObstructionInput::loop()'s whole path: the rate learned at rest, a dip below it while closing to
     a position shows OBSTRUCTED, the door reports the reversal and calls off the move's
     STOP, the blockage holds 1.5 s into it and CLEAR shows once the beam recovers; the next close
     to a position reads a second break the same way."""
@@ -545,7 +545,7 @@ def test_a_full_block_mid_hold_without_an_encoder_stays_obstructed(dry: Door) ->
 
 
 def beam_reads(d: Door, pulses: Iterable[int]) -> Door:
-    """obstruction_loop()'s checks, one for each pulse count, the line high without pulses."""
+    """ObstructionInput::loop()'s checks, one for each pulse count, the line high without pulses."""
     for count in pulses:
         d.obstruction_checks(50, count, line_high=True)
     return d
