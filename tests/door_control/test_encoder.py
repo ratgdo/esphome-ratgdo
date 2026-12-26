@@ -114,14 +114,13 @@ def test_stop_reported_two_seconds_after_the_last_step(dc: Door) -> None:
 
 
 def test_motion_is_reported_once_it_has_lasted_half_a_second(dc: Door) -> None:
-    """The protocol state on dry contact is what boot derived, so encoder motion needs 500 ms."""
     dc.calibrated(at=0)
     m = dc.mark()
     dc.steps(2, +1, 300)
     assert dc.state == "CLOSED"
     dc.wait(300).steps(1, +1)
     assert dc.states(m) == ["OPENING"]
-    assert dc.manually_operated
+    assert not dc.manually_operated  # no opener's report tells
 
 
 def test_closed_end_snaps_within_one_step(dc: Door) -> None:
@@ -1512,7 +1511,6 @@ def test_reverse_encoder_one_step_from_closed_after_calibrating_stays_closed(
     assert dc.state == "CLOSED"
 
 
-@known_bug("the door state stays until the next move, only the position turns")
 @pytest.mark.parametrize(
     ("first", "end", "after"),
     [
@@ -1530,7 +1528,6 @@ def test_encoder_reverse_turned_on_after_calibrating_turns_the_door_state(
     assert (dc.state, dc.door_position) == after, dc.trace(m)
 
 
-@known_bug("the switch does nothing before both ends are learned")
 @pytest.mark.parametrize(
     ("first", "after"),
     [
