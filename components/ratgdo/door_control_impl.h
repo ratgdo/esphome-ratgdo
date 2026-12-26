@@ -432,6 +432,11 @@ template<typename Host> void DoorControl<Host>::door_close() {
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
+  if (this->stop_missed_()) {
+    // With what waited for the stop, so that this Stop goes out. Before command_blocked_(), which shows a door that
+    // has run to its end since only with none pending
+    this->clear_pending_();
+  }
   if (this->command_blocked_(DoorAction::STOP)) {
     return;
   }
@@ -527,10 +532,8 @@ template<typename Host> DoorState DoorControl<Host>::effective_state_() {
 
 template<typename Host> bool DoorControl<Host>::moving_(DoorState state) {
   // An unanswered Toggle moves the door one way or the other (effective_state_())
-  if (state_moving(state) || (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()))) {
-    return true;
-  }
-  return this->move_starting_();
+  return state_moving(state) || this->move_starting_() ||
+         (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()));
 }
 
 // How long a move by delta (a share of the travel, signed) takes, in ms; 0 with no duration learned

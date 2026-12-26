@@ -29,10 +29,11 @@ class DryContactEncoder {
     if (!door.encoder_.starting()) {
       return state;
     }
-    if (const int8_t sent = door.encoder_.sent(); sent != 0) {
-      return way_for(sent > 0);
+    int way = door.encoder_.sent();
+    if (way == 0) {  // a Toggle
+      way = state == DoorState::CLOSED ? 1 : state == DoorState::OPEN ? -1 : 0;
     }
-    return state_at_end(state) ? way_from(state) : DoorState::UNKNOWN;
+    return way == 0 ? DoorState::UNKNOWN : way_for(way > 0);
   }
   template<typename Door> static bool press_unanswered(Door &door) { return door.encoder_.starting(); }
   // The STOP can halt a door before its first step, so no stop follows: what waited runs once the wait ends.
@@ -114,7 +115,7 @@ class DryContactEncoder {
   // No command runs again: multi_press()
   template<typename Door> static void rerun_called_off(Door &) {}
   template<typename Door> static void waiting_press_called_off(Door &door) {
-    if (door.encoder_.starting() || door.moving_(*door.door_state)) {
+    if (door.moving_(*door.door_state)) {
       // It set its own direction: the door goes the way the last press sent it, so a correction never
       // retries a press that did not go out
       door.encoder_.intent_called_off();

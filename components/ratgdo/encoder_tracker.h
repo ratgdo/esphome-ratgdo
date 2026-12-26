@@ -268,15 +268,11 @@ class EncoderTracker {
 
   // ratgdo sent a pulse that can stop the door mid-travel
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
-  // On a step: whether the door still moves after that pulse for longer than it could coast, the stopped wait. The
-  // pulse did not stop it then (it may have started it), and is done with
-  bool take_stop_missed() {
-    if (this->stop_commanded_ms_ == 0 ||
-        static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) <= 0) {
-      return false;
-    }
-    this->stop_commanded_ms_ = 0;
-    return true;
+  // The door still steps after that pulse for longer than it could coast, the stopped wait, so the pulse did not
+  // stop it: it may have started it
+  bool stop_missed() const {
+    return this->moving() && this->stop_commanded_ms_ != 0 &&
+           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
   }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
@@ -308,7 +304,8 @@ class EncoderTracker {
   // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
   void press_starts() {
     this->starting_ = true;
-    this->stop_commanded_ms_ = 0;  // a pulse from before, if the door never moved after it
+    // The door may never have moved after an earlier pulse: that one is not missed when this move's steps come
+    this->stop_commanded_ms_ = 0;
   }
   void __attribute__((noinline)) clear_starting() { this->starting_ = false; }  // inlined, each use takes more flash
   bool starting() const { return this->starting_; }
@@ -316,12 +313,12 @@ class EncoderTracker {
   int8_t sent() const { return this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
-  // An Open or a Close, or a Toggle at rest, went out and the count has changed since, which way ever: once is enough
-  bool started_by_press() const { return (this->sent_dir_ != 0 || this->starting_) && this->moving(); }
+  // An Open or a Close went out and the count has changed since, which way ever: once is enough
+  bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
   bool ESPHOME_ALWAYS_INLINE came_down() const {
-    return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_);
+    return !this->moving() && this->rest_dir_ == (this->reverse_ ? 1 : -1);
   }
 #endif
 

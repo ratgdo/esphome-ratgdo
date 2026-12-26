@@ -291,13 +291,16 @@ def test_an_open_output_turns_a_door_that_has_not_left_the_end(dc: Door) -> None
     assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
 
 
+# A pulse that was to stop the door and did not, or was sent to one that never moved
+
+
 def test_a_stop_of_a_door_that_never_moved_is_no_missed_stop_later(dc: Door) -> None:
-    """Open and Stop with no step, then a move whose first steps come while the Open's press is still held."""
-    dc.calibrated(at=50).open().wait(700).stop().wait(20_000)
+    """The Close comes while the press that starts the next move is still held, so its STOP waits. The steps before
+    that STOP are no sign of a missed one, which would press the button twice."""
+    dc.discrete_pins().calibrated(at=50).open().wait(700).stop().wait(20_000)
     m = dc.mark()
     dc.open().wait(200).steps(1, +1, 100).close().steps(3, +1, 100).wait(1500)
-    assert dc.actions(m)[:2] == ["OPEN", "STOP"], dc.trace(m)
-    assert dc.actions(m).count("STOP") == 1, dc.trace(m)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
 
 
 def test_a_stop_goes_out_again_only_once_the_door_can_not_coast_any_more(
@@ -311,12 +314,17 @@ def test_a_stop_goes_out_again_only_once_the_door_can_not_coast_any_more(
     assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
 
 
-def test_an_open_that_got_its_way_is_not_sent_again_after_a_later_stop(
+def test_a_stop_goes_out_though_a_move_to_a_position_waits_for_a_missed_one(
     dc: Door,
 ) -> None:
-    """The opener missed the Close, so the Open's press sent the door up. Someone stops it with a remote."""
-    dc.calibrated(at=50)
+    dc.durations(20, 20).calibrated(at=20)
     m = dc.mark()
-    dc.close().wait(700).open().steps(25, +1, 150).wait(12_000)
-    assert dc.state == "STOPPED", dc.trace(m)
-    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
+    dc.open().steps(20, +1, 150).position(0.3).steps(20, +1, 150).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False).wait(5000)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).close().steps(20, +1, 150).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)

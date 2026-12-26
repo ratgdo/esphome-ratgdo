@@ -85,6 +85,7 @@ def test_without_encoder_a_stop_waits_for_its_answer(door: Door, pending: int) -
 def test_without_encoder_no_move_starts_unseen(door: Door, state: str) -> None:
     door.received(state)
     assert not door.lib.de_move_starting(door.h)
+    assert not door.lib.de_stop_missed(door.h)
 
 
 @boards(WITHOUT)
@@ -507,6 +508,45 @@ def test_the_encoder_does_not_say_a_move_starts_where_the_opener_reports_it(
 ) -> None:
     door.calibrated(at=50).received("STOPPED").steps(2, +1, 200)
     assert not door.lib.de_move_starting(door.h)
+
+
+# A pulse meant to stop the door that did not
+
+
+def test_steps_long_after_a_stop_show_it_was_missed(dc: Door) -> None:
+    press(dc.calibrated(at=50).steps(5, +1, 150), "STOP")
+    dc.steps(15, +1, 150)
+    assert dc.lib.de_stop_missed(dc.h)
+
+
+def test_a_coast_after_a_stop_is_no_missed_one(dc: Door) -> None:
+    press(dc.calibrated(at=50).steps(5, +1, 150), "STOP")
+    dc.steps(13, +1, 150)
+    assert not dc.lib.de_stop_missed(dc.h)
+
+
+def test_a_move_without_a_stop_missed_none(dc: Door) -> None:
+    dc.calibrated(at=50).steps(30, +1, 150)
+    assert not dc.lib.de_stop_missed(dc.h)
+
+
+@pytest.mark.parametrize(
+    ("command", "way"), [("open", +1), ("close", -1), ("toggle", +1)]
+)
+def test_a_new_move_forgets_a_stop_the_door_never_moved_after(
+    dc: Door, command: str, way: int
+) -> None:
+    press(dc.calibrated(at=50), "STOP")
+    getattr(dc.wait(20_000), command)()
+    dc.steps(3, way, 100)
+    assert not dc.lib.de_stop_missed(dc.h), dc.trace()
+
+
+@boards(OPENER_REPORTS)
+def test_a_missed_stop_is_the_openers_to_report(door: Door) -> None:
+    press(door.calibrated(at=50).received("OPENING").steps(5, +1, 150), "STOP")
+    door.steps(15, +1, 150)
+    assert not door.lib.de_stop_missed(door.h)
 
 
 # What Security+ 2.0 makes of an opener that answers STOPPED at the closed end after a restart
