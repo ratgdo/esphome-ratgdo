@@ -27,4 +27,7 @@ def test_example_generates_code(
 
     yaml = (tmp_path / example.name).read_text()
     assert f"  - !include {tmp_path}/base" in yaml, "still the base YAML on GitHub"
+    for base in tmp_path.glob("base*.yaml"):
+        source = base.read_text(encoding="utf-8")
+        assert f"path: {tmp_path}/components" in source, "still the component on GitHub"
     generate_cpp(tmp_path, yaml)
