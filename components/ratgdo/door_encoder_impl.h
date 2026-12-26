@@ -139,7 +139,7 @@ template<typename Host> void DoorEncoder<Host>::show_arrived_() {
   if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     auto &host = *this->host_();
     // Not with a command waiting for the stop: it would go out ahead of the one that replaces it
-    if (host.door_pending_ == DoorPending::NONE && host.encoder_.calibrated() && host.encoder_.arrived_at(millis())) {
+    if (!host.door_command_pending() && host.encoder_.calibrated() && host.encoder_.arrived_at(millis())) {
       host.cancel_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED);
       this->check_encoder_stopped();
     }
