@@ -39,6 +39,10 @@ class ObstructionInput {
     }
     const uint32_t pulses = this->low_pulses_;  // read the ISR's count once
     const bool awake = now - this->last_asleep_ms_ > ASLEEP_SETTLE_MS;
+#ifdef PROTOCOL_DRYCONTACT
+    door.beam_gap(this->longest_gap_us_);
+    this->longest_gap_us_ = 0;
+#endif
     if (door.obstruction_check(pulses, elapsed_ms, awake, now, [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
@@ -52,6 +56,10 @@ class ObstructionInput {
   // No pin reads low, as asleep
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
+#ifdef PROTOCOL_DRYCONTACT
+  volatile uint32_t last_pulse_us_{0};
+  volatile uint32_t longest_gap_us_{0};  // between two pulses, the second since the last check
+#endif
   volatile uint16_t low_pulses_{0};  // since the last check
   ShortTime last_check_ms_;
   uint32_t last_asleep_ms_{0};

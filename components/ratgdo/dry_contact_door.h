@@ -67,6 +67,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   void read_wall_button(uint32_t now);
   // Against the learned pulse rate, see BeamBreaks
   bool beam_break(uint32_t pulses, uint32_t elapsed_ms, bool awake);
+  void beam_gap(uint32_t gap_us) { this->beam_.gap(gap_us); }
   // With discrete_controls; a stopped opener answers the single button by reversing its last move.
   // The board's discrete outputs are configured either way, so a pin alone does not say
   bool has_output_for(DoorAction action) {

@@ -46,6 +46,10 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void received(ObstructionState obstruction_state);
   // A beam pin reading; a clear one (pulses) shows the sensor is wired
   void pin_obstruction(bool obstructed);
+#ifdef PROTOCOL_DRYCONTACT
+  // The longest gap between two pulses, for the obstruction check that follows
+  void beam_gap(uint32_t gap_us) { this->host_()->protocol_.beam_gap(gap_us); }
+#endif
   // One obstruction check from obstruction_loop() at now: pulses counted over elapsed_ms, awake when
   // the sensor has not read asleep for the last ASLEEP_SETTLE_MS, and line_high reads the line when
   // no pulse came. Returns whether the sensor read asleep

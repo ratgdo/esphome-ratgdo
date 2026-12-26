@@ -145,6 +145,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
+    "dc_dry_beam_gap",
 }
 ENCODER_ONLY = {
     "de_sync",
@@ -373,6 +374,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
         ),
+        "dc_dry_beam_gap": ([h, ctypes.c_uint32], None),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
         "dc_set_reverse": ([h, ctypes.c_int], None),
         "dc_reverse": ([h], ctypes.c_int),
@@ -417,6 +419,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "oi_wire": ([h], None),
         "oi_setup": ([h], None),
         "oi_line": ([h, ctypes.c_int], None),
+        "oi_line_at": ([h, ctypes.c_int, ctypes.c_uint32], None),
         "oi_loop": (
             [h, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)],
             ctypes.c_int,
@@ -949,6 +952,11 @@ class Door:
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
         return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
+
+    def beam_gap(self, us: int) -> Door:
+        """Dry contact: the longest gap between two pulses, for the obstruction check that follows."""
+        self.lib.dc_dry_beam_gap(self.h, us)
+        return self
 
     def discrete_pins(self, controls: bool = True, open_fitted: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)

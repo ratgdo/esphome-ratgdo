@@ -64,6 +64,9 @@ static uint32_t g_now = 0;
 static std::string g_events;
 
 uint32_t millis() { return g_now; }
+// Set by oi_line_at(): an interrupt reads it
+static uint32_t g_now_us = 0;
+uint32_t micros() { return g_now_us; }
 
 // Appends "<ms> <prefix><message>" to the event list, however long the message is
 static void vevent(const char *prefix, const char *format, va_list args) {
@@ -947,6 +950,9 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
+#ifdef PROTOCOL_DRYCONTACT
+  void beam_gap(uint32_t gap_us) { this->out[5] = gap_us; }
+#endif
   bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
                          const std::function<bool()> &line_high) {
     this->made = true;
@@ -964,6 +970,11 @@ void oi_free(BeamPin *p) { delete p; }
 void oi_wire(BeamPin *p) { p->input.set_pin(&p->pin); }
 void oi_setup(BeamPin *p) { p->input.setup(); }
 void oi_line(BeamPin *p, int high) { p->pin.change(high); }
+// The line changes at a time in us
+void oi_line_at(BeamPin *p, int high, uint32_t us) {
+  esphome::g_now_us = us;
+  p->pin.change(high);
+}
 // loop() at now, the check answering asleep: whether it made one, with what it passed in out
 int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
   BeamCheck check{.asleep = asleep != 0, .out = out};
@@ -1321,6 +1332,8 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
   return h->protocol_.beam_break(pulses, elapsed_ms, awake);
 }
+// The longest gap between two pulses, for the check that follows
+void dc_dry_beam_gap(FakeHost *h, uint32_t gap_us) { h->beam_gap(gap_us); }
 #endif
 
 #ifdef RATGDO_USE_ENCODER

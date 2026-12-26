@@ -14,6 +14,8 @@
 namespace esphome::ratgdo::dry_contact {
 
 inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, bool at_end, bool closing) {
+  const uint32_t gap_us = this->gap_us_;
+  this->gap_us_ = 0;
   if (at_end) {
     this->hold_left_ms_ = 0;
   }
@@ -30,8 +32,11 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   const uint32_t rate = pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms;
   if (!held && !closing) {
     this->clear_low_run_();
-  } else if (this->rate_ > 0 && this->check_low_(rate, held)) {
-    return true;
+  } else if (this->rate_ > 0) {
+    const bool low = this->check_low_(rate, held);
+    if ((closing && this->check_gap_(gap_us)) || low) {
+      return true;
+    }
   }
   if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
     this->hold_left_ms_ = 0;  // the beam is clear, also with no rate learned yet
@@ -48,6 +53,19 @@ inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms)
   // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
   const uint32_t seen_ms = whole_pulses != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / whole_pulses : pulses * elapsed_ms;
   return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
+}
+
+inline bool BeamBreaks::check_gap_(uint32_t gap_us) {
+  const uint32_t period_us = OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_;
+  if (gap_us <= period_us * GAP_PERIODS_X2 / 2) {
+    return false;
+  }
+  this->gap_break_ = true;
+  if (this->blocked_ms_ != COUNTED) {
+    // Less the period that is there without a break
+    this->blocked_ms_ = std::min<uint32_t>((gap_us - period_us) / 1000, COUNTED - 1);
+  }
+  return true;
 }
 
 inline bool BeamBreaks::check_low_(uint32_t rate, bool held) {
