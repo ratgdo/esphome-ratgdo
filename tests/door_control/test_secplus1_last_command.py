@@ -1314,18 +1314,7 @@ def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
     _position_move_stops_partway(d, PanelAndEncoder, 1, 0.75, phase)
 
 
-@pytest.mark.parametrize(
-    "phase",
-    [
-        pytest.param(
-            0,
-            marks=known_bug(
-                "A poll just before the first step leaves the next to report the move"
-            ),
-        ),
-        *range(150, 750, 150),
-    ],
-)
+@pytest.mark.parametrize("phase", range(0, 750, 150))
 def test_a_door_ratgdo_opens_is_not_manual_with_an_encoder(
     sp1_enc: Door, phase: int
 ) -> None:
