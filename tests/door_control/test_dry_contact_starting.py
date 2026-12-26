@@ -405,3 +405,59 @@ def test_stop_after_a_toggle_stopped_a_door_that_missed_the_stop_sends_nothing(
     m = dc.mark()
     dc.toggle().wait(600).stop().wait(1000)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+# An opener that reverses a closing door on the Stop's press
+
+
+@pytest.mark.parametrize("wait_ms", [100, 1500])
+def test_stop_after_a_toggle_stopped_a_reversed_door_sends_nothing(
+    dc: Door, wait_ms: int
+) -> None:
+    """The Toggle stops the opening door: a Stop after it would start it again."""
+    dc.calibrated(at=60).close().steps(10, -1, 150).stop().steps(5, +1, 150)
+    assert dc.state == "OPENING", dc.trace()
+    m = dc.mark()
+    dc.toggle().wait(wait_ms).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_a_repeated_stop_stops_a_reversed_door(dc: Door) -> None:
+    dc.calibrated(at=60).close().steps(10, -1, 150).stop().steps(5, +1, 150)
+    m = dc.mark()
+    dc.stop().wait(1000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+# A Toggle around the wrong-direction correction, or called off
+
+
+def test_stop_goes_out_after_a_toggle_that_followed_the_corrections_stop(
+    dc: Door,
+) -> None:
+    """The door went up for a Close; the correction stopped it and the Toggle starts it again."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().wait(700).steps(6, +1, 150).wait(500)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.toggle().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_a_toggle_calls_off_the_corrections_stop_after_a_stop_replaced_its_retry(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().wait(700).steps(3, +1, 100).stop().toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+def test_a_toggle_that_replaced_a_waiting_close_and_is_called_off_leaves_one_stop(
+    dc: Door,
+) -> None:
+    """The Close's STOP is still pressed: the Toggle waits for its release, and the Stop calls it off."""
+    dc.calibrated(at=50).open().steps(10, +1, 150)
+    m = dc.mark()
+    dc.close().wait(100).toggle().wait(100).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)

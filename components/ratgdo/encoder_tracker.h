@@ -81,6 +81,12 @@ class EncoderTracker {
     } else if (begins || ++this->reverse_count_ >= REVERSAL_STEPS) {
       this->travel_dir_ = dir;
       this->reverse_count_ = 0;
+#ifdef PROTOCOL_DRYCONTACT
+      // Turned after a pulse that was to stop it, as some openers do when closing: missed now, not after its coast
+      if (!begins && this->stop_commanded_ms_ != 0) {
+        this->stop_commanded_ms_ = now - STOPPED_WAIT_MAX_MS - 1;
+      }
+#endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
       this->dir_new_ = true;
 #endif
