@@ -964,6 +964,16 @@ def test_close_that_replaces_an_unsent_open_closes(sp1: Door) -> None:
     opener.ends("CLOSED")
 
 
+def test_delayed_close_that_replaces_an_unsent_open_closes(sp1_delay: Door) -> None:
+    """The same with a closing delay."""
+    opener = _stopped_after_leaving(sp1_delay, ToggleOpener, "closed", 5000)
+    opener.last_direction = -1
+    sp1_delay.closing_delay(3).open()
+    opener.run(50, busy=True)
+    sp1_delay.close()
+    opener.ends("CLOSED")
+
+
 @pytest.mark.parametrize(
     ("start", "stopped_at", "end"),
     [("stopped-going-down", 300, "CLOSED"), ("stopped-going-up", 400, "OPEN")],

@@ -220,9 +220,15 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
   }
-  // cmd, at the front of the queue, is a cancelled light, lock or door press: true, and it counts as gone.
-  // So is a door press the blocked beam rules out (press_ruled_out_()), however long it waited there
-  bool take_cancelled(CommandType cmd);
+  // The door press is the next byte to go out. True if the blocked beam rules it out, however long it waited: it has
+  // left the queue then
+  bool door_press_ruled_out() {
+    if (!this->press_ruled_out_()) {
+      return false;
+    }
+    this->give_up_press_();
+    return true;
+  }
   // Every byte ratgdo sends goes out here, so its echo is known as its own
   void send_byte(uint8_t byte) {
     this->own_byte_ = byte;
@@ -238,13 +244,23 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   ObstructionState obstruction_shown_() const;
   // Once the pin is detected, show obstruction_shown_()
   void publish_obstruction_sources_();
-  // Stores the state asked for, unless the state is unknown. True if that takes a new press in the transmit queue
-  template<typename T> static bool ask_button(ButtonPresses &presses, T &state, T asked) {
+  // Stores the state asked for, unless the state is unknown. True if that takes a press in the transmit queue; one
+  // still there is called off instead
+  template<typename T> bool ask_button_(ButtonPresses &presses, T &state, T asked, CommandType press) {
     if (state == asked || state == T::UNKNOWN) {
       return false;
     }
     state = asked;
-    return presses.ask();
+    if (presses.ask()) {
+      return true;
+    }
+    this->host_()->remove_transmit_(press);
+    return false;
+  }
+  // Calls off the door press waiting in the transmit queue, if there is one
+  void remove_door_press_() {
+    this->door_press_queued_ = false;
+    this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
@@ -342,10 +358,11 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
   ShortTime wall_panel_emulation_start_;
-  ShortTime last_status_query_;  // after a silent 0x37 panel, the wrap makes one query up to 10 s late
-  QueuedPress door_press_{QueuedPress::NONE};
-  DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
-  DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
+  ShortTime last_status_query_;                // after a silent 0x37 panel, the wrap makes one query up to 10 s late
+  bool door_press_queued_{false};              // a door press is in the transmit queue, one at most
+  bool replaces_open_{false};                  // the last command called off an Open before its press went out
+  DoorAction press_for_{DoorAction::UNKNOWN};  // the command of the last press, queued or sent
+  DoorAction waiting_{DoorAction::UNKNOWN};    // the command wait_for_answer_() holds back
   void (*next_)(Secplus1Door &, DoorState){nullptr};  // on_door_state()'s step, or none
   uint8_t own_byte_{0};  // the last byte sent, until its echo is read; every board reads its polls back
   struct {
