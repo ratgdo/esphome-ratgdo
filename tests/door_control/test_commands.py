@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
+from .door import BEAM_SENSOR_OR_NONE, Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -672,7 +672,6 @@ def test_secplus2_short_position_close_with_a_longer_closing_delay_stops_after_t
     assert 1500 <= acts[1].t - acts[0].t <= 2100, sp2_delay.trace(m)
 
 
-@known_bug("the Open only stops the door")
 def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     """The Open replaces the move, and on a single-button opener it stops the door first: the move's
     timer must not send a STOP that restarts it.
@@ -779,7 +778,6 @@ def test_open_queued_behind_an_ignored_moves_stop_runs_at_rest(sp2: Door) -> Non
     assert sp2.actions(m) == ["OPEN", "STOP", "OPEN"], sp2.trace(m)
 
 
-@known_bug("the Open only stops the door")
 def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
     """On a single-button opener the Open stops the closing door, which coasts one more step down:
     that step is not the door going the wrong way, so the Open runs again only once it is at rest.

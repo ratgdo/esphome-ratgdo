@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug
+from .door import SOFT_STOP_GAPS, Door
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -620,7 +620,6 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     assert opener.position == end, dc.trace(opener.mark)
 
 
-@known_bug("the Open only stops the door")
 @pytest.mark.parametrize("open_after_ms", [1500, 6000])
 @pytest.mark.parametrize("first", ["toggle", "close"])
 def test_open_stops_a_closing_door_and_then_opens_it(
