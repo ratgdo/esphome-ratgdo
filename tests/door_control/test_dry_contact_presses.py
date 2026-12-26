@@ -13,6 +13,8 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
+    flickers,
+    learn_obstruction_rate,
     opener_presses,
 )
 
@@ -359,13 +361,13 @@ def test_open_replacing_a_waiting_stop_stops_where_its_press_went_out(
 
 
 def test_a_glitch_as_a_waiting_stop_goes_out_delays_it_once(dry: Door) -> None:
-    """A Stop inside the Close's press is due once the obstruction checks cover the release. The beam is
-    lost for one check just before that, and then reads clear: the Stop goes out one wait later."""
-    left = closing_from_open(dry.obstruction_sensor())
+    """A Stop inside the Close's press is due once the obstruction checks cover the release. The beam
+    flickers for one check just before that, and then reads clear: the Stop goes out one wait later."""
+    left = closing_from_open(learn_obstruction_rate(dry.obstruction_sensor()))
     m = dry.mark()
     due = left - 50 + NEXT_PRESS_MS + OBSTRUCTION_READ_MS
     dry.wait(50).stop()
-    dry.wait(due - 60 - dry.now).obstruction_checks(50, 0, line_high=True)
+    flickers(dry.wait(due - 60 - dry.now), [10])
     dry.obstruction_checks(PRESSES_SETTLE_MS, OBSTRUCTION_RATE)
     assert opener_presses(dry, m) == [due + OBSTRUCTION_READ_MS], dry.trace(m)
     assert dry.states(m) == ["STOPPED"], dry.trace(m)

@@ -13,13 +13,14 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, bool at_end, bool closing) {
+inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool at_end,
+                              bool closing) {
   if (at_end) {
     this->hold_left_ms_ = 0;
   }
   const bool held = this->held();
   this->hold_left_ms_ -= std::min<uint32_t>(this->hold_left_ms_, elapsed_ms);
-  this->blocked_for_(this->blocked_ms_in_(pulses, elapsed_ms));
+  const bool interrupted = this->check_gap_(gap_us);
   if (!awake || pulses == 0) {
     // A sleeping or fully blocked sensor is left to the zero-pulse check
     this->clear_low_run_();
@@ -30,8 +31,11 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   const uint32_t rate = pulses * (OBSTRUCTION_CHECK_PERIOD * PULSE) / elapsed_ms;
   if (!held && !closing) {
     this->clear_low_run_();
-  } else if (this->rate_ > 0 && this->check_low_(rate, held)) {
-    return true;
+  } else if (this->rate_ > 0) {
+    const bool low = this->check_low_(rate, held);
+    if (low || (closing && interrupted)) {
+      return true;
+    }
   }
   if (pulses > OBSTRUCTION_PULSES_LOWER_LIMIT) {
     this->hold_left_ms_ = 0;  // the beam is clear, also with no rate learned yet
@@ -43,11 +47,16 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, 
   return false;
 }
 
-inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const {
-  const uint32_t whole_pulses = this->rate_ / PULSE;  // rounded down: a few ms a check too short
-  // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
-  const uint32_t seen_ms = whole_pulses != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / whole_pulses : pulses * elapsed_ms;
-  return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
+inline bool BeamBreaks::check_gap_(uint32_t gap_us) {
+  // 0 with no rate learned yet, or one too fast to be a sensor: then only a check without a pulse counts
+  const uint32_t normal_gap_us = this->rate_ != 0 ? OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_ : 0;
+  const uint32_t limit_us =
+      normal_gap_us != 0 ? normal_gap_us * REVERSAL_MULTIPLIER_X10 / 10 : OBSTRUCTION_CHECK_PERIOD * 1000;
+  if (gap_us < limit_us) {
+    return false;
+  }
+  this->loss_ms_ = std::min<uint32_t>((gap_us - normal_gap_us) / 1000, UINT16_MAX);
+  return true;
 }
 
 inline bool BeamBreaks::check_low_(uint32_t rate, bool held) {

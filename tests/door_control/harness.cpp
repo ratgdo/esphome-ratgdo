@@ -64,6 +64,9 @@ static uint32_t g_now = 0;
 static std::string g_events;
 
 uint32_t millis() { return g_now; }
+// Set by oi_line_at(): an interrupt reads it
+static uint32_t g_now_us = 0;
+uint32_t micros() { return g_now_us; }
 
 // Appends "<ms> <prefix><message>" to the event list, however long the message is
 static void vevent(const char *prefix, const char *format, va_list args) {
@@ -530,6 +533,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<LightState> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
+  ObstructionInput obstruction_input_{};
   ShortTime wall_button_ms_;
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
@@ -843,7 +847,7 @@ int dc_const(const char *name) {
       {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
       {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
       {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
-      {"REVERSAL_BREAK_MS", dry_contact::BeamBreaks::REVERSAL_MS},
+      {"REVERSAL_MULTIPLIER_X10", dry_contact::BeamBreaks::REVERSAL_MULTIPLIER_X10},
       {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
 #endif
 #ifdef PROTOCOL_SECPLUSV2
@@ -947,7 +951,7 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
                          const std::function<bool()> &line_high) {
     this->made = true;
     this->out[0] = pulses;
@@ -955,6 +959,7 @@ struct BeamCheck {
     this->out[2] = awake;
     this->out[3] = line_high();
     this->out[4] = now;
+    this->out[5] = gap_us;
     return this->asleep;
   }
 };
@@ -964,6 +969,13 @@ void oi_free(BeamPin *p) { delete p; }
 void oi_wire(BeamPin *p) { p->input.set_pin(&p->pin); }
 void oi_setup(BeamPin *p) { p->input.setup(); }
 void oi_line(BeamPin *p, int high) { p->pin.change(high); }
+// The line changes at a time in us
+void oi_line_at(BeamPin *p, int high, uint32_t us) {
+  esphome::g_now_us = us;
+  p->pin.change(high);
+}
+// The time in us, for a check that comes after the last change
+void oi_time_us(BeamPin *, uint32_t us) { esphome::g_now_us = us; }
 // loop() at now, the check answering asleep: whether it made one, with what it passed in out
 int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
   BeamCheck check{.asleep = asleep != 0, .out = out};
@@ -1102,15 +1114,16 @@ void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(st
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
   if (obstructed) {
-    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, /* awake= */ true);
+    h->protocol_.beam_break(0, esphome::ratgdo::OBSTRUCTION_CHECK_PERIOD, /* gap_us= */ 1000000, /* awake= */ true);
   }
 #endif
   h->pin_obstruction(obstructed);
 }
 // One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
-int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake, int line_high) {
-  return h->obstruction_check(pulses, elapsed_ms, awake, esphome::millis(), [line_high]() { return line_high != 0; });
+int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
+  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
+                              [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
@@ -1319,7 +1332,7 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 }
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
-  return h->protocol_.beam_break(pulses, elapsed_ms, awake);
+  return h->protocol_.beam_break(pulses, elapsed_ms, /* gap_us= */ 0, awake);
 }
 #endif
 

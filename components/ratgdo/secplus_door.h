@@ -26,7 +26,7 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
     return press.unanswered() && press.sent_within(millis(), decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS);
   }
   // A brief beam break is not looked for: the opener reports the reversal it causes
-  static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
+  static constexpr bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   // The wrong-direction correction is dry contact's
   template<typename Door> static void direction_intended(Door &, int8_t) {}
   template<typename Door> static void correction_dir_set(Door &, DoorPending) {}

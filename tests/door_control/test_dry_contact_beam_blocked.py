@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import Door
+from .door import Door, flickers, learn_obstruction_rate
 
 Command = Callable[[Door], Door]
 
@@ -130,8 +130,8 @@ def test_a_refused_command_does_not_go_out_after_the_closing_delay(
 
 
 def block_briefly(door: Door) -> Door:
-    """One check: too short for ratgdo to take the opener to have reversed a closing door."""
-    return door.obstruction_checks(50, 0, line_high=True)
+    """The beam flickers for one check: ratgdo does not take the opener to have reversed a closing door."""
+    return flickers(learn_obstruction_rate(door), [10])
 
 
 @pytest.mark.parametrize("command", [Door.stop, Door.toggle, Door.open])

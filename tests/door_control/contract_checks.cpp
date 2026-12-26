@@ -45,7 +45,7 @@ struct Probe {
   static void correction_called_off(auto &) {}
   static void correct_direction(auto &, DoorState) {}
   static void obstruction_checked(auto &, uint32_t) {}
-  static bool beam_break(uint32_t, uint32_t, bool) { return false; }
+  static bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   static ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
@@ -173,7 +173,7 @@ REJECTS(
     static bool obstruction_checked(auto &, uint32_t) { return false; });
 REJECTS(
     BeamBreakWrongResult, "beam_break() must return bool",
-    static int beam_break(uint32_t, uint32_t, bool) { return 0; });
+    static int beam_break(uint32_t, uint32_t, uint32_t, bool) { return 0; });
 REJECTS(
     PinObstructionStateWrongResult, "pin_obstruction_state() must return ObstructionState",
     static int pin_obstruction_state(auto &, bool) { return 0; });
@@ -284,17 +284,20 @@ REJECTS(ObstructionCheckedWrongArgs, "obstruction_checked() must take (Door&, ui
 REJECTS(ObstructionCheckedMutableRef, "obstruction_checked() must take its uint32_t by value or const reference",
         static void obstruction_checked(auto &, uint32_t &){});
 REJECTS(
-    BeamBreakWrongArgs, "beam_break() must take (uint32_t, uint32_t, bool)",
+    BeamBreakWrongArgs, "beam_break() must take (uint32_t, uint32_t, uint32_t, bool)",
     static bool beam_break(uint32_t, bool) { return false; });
 REJECTS(
     BeamBreakPulsesMutableRef, "beam_break() must take the pulses by value or const reference",
-    static bool beam_break(uint32_t &, uint32_t, bool) { return false; });
+    static bool beam_break(uint32_t &, uint32_t, uint32_t, bool) { return false; });
 REJECTS(
     BeamBreakElapsedMutableRef, "beam_break() must take the elapsed time by value or const reference",
-    static bool beam_break(uint32_t, uint32_t &, bool) { return false; });
+    static bool beam_break(uint32_t, uint32_t &, uint32_t, bool) { return false; });
+REJECTS(
+    BeamBreakGapMutableRef, "beam_break() must take the gap by value or const reference",
+    static bool beam_break(uint32_t, uint32_t, uint32_t &, bool) { return false; });
 REJECTS(
     BeamBreakAwakeMutableRef, "beam_break() must take awake by value or const reference",
-    static bool beam_break(uint32_t, uint32_t, bool &) { return false; });
+    static bool beam_break(uint32_t, uint32_t, uint32_t, bool &) { return false; });
 REJECTS(
     PinObstructionStateWrongArgs, "pin_obstruction_state() must take (Door&, bool)",
     static ObstructionState pin_obstruction_state(auto &) { return ObstructionState::UNKNOWN; });
