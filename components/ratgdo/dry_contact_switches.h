@@ -57,7 +57,6 @@ class DryContactSwitches {
   template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
   template<typename Door> static void correction_called_off(Door &) {}
   template<typename Door> static void correct_direction(Door &, DoorState) {}
-  template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
