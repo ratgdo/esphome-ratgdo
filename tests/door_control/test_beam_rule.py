@@ -15,6 +15,7 @@ ANOTHER_COMMAND = (
     "POSITION",
     "RETRY_OPEN",
     "RETRY_CLOSE",
+    "RETRY_POSITION",
 )
 
 # Whatever else is known of the door: a closing door may be stopped or turned, a closed one opened
