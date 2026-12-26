@@ -28,11 +28,15 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
     if (door.protocol_.has_output_for(action) || !(starting || door.moving_(*door.door_state))) {
       door.encoder_.press_starts();
       door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.clear_starting(); });
+      if (action != DoorAction::TOGGLE) {
+        // Also of a correction's retry, which has no intent left: not taken for a Toggle
+        door.encoder_.way_sent(action == DoorAction::OPEN ? 1 : -1);
+        return;
+      }
     } else {
-      // A press while the door moves with no output of its own is a press of the single button, which stops the
-      // opener (or reverses it, on some): what comes next waits for it to settle, and the encoder sees where it
-      // goes. An Open right after a Close or a Toggle stops the door, or starts one whose opener missed that
-      // press: it runs again once the door is at rest
+      // The single button stops the opener (or reverses it, on some): what comes next waits for it to settle, and
+      // the encoder sees where it goes. An Open right after a Close or a Toggle stops the door, or starts one whose
+      // opener missed that press: it runs again once the door is at rest
       door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
       // The press stops the door rather than moving it the named way: its coast is not a wrong way
       door.encoder_.intend(0);
@@ -83,9 +87,11 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
       intended = -1;
     }
   }
+  // Not for a press that still waits to go out: the steps are an earlier one's.
   // Only once the latest step agrees with the latch: a slow door's latch can still hold the
   // last move's direction when the next move starts
-  if (intended == 0 || !door.encoder_.steady() || !door.encoder_.calibrated()) {
+  if (intended == 0 || (door.door_pending_ == DoorPending::NONE && intended != door.encoder_.sent()) ||
+      !door.encoder_.steady() || !door.encoder_.calibrated()) {
     return;
   }
   const bool wants_open = intended > 0;
