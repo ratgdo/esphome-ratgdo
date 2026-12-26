@@ -436,6 +436,13 @@ def test_the_led_can_be_switched(garage: Garage) -> None:
     assert not garage.command("LED", 0).pin(LED_PIN)
 
 
+def test_the_led_is_off_after_a_restart(library: Path, tmp_path: Path) -> None:
+    """An ESP32 keeps the level of a pin over a restart that does not cut the power."""
+    with boot(library, tmp_path, high=[LED_PIN]) as firmware:
+        garage = Garage(firmware)
+        assert (garage.shown("LED"), garage.pin(LED_PIN)) == (0, False)
+
+
 def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> None:
     garage.opened().closes_after(10)
     assert garage.songs_in(9900) == 4  # one every SONG_MS + 500 ms
