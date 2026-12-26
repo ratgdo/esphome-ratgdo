@@ -44,12 +44,10 @@ class BeamBreaks {
   // gap of 3 periods, three leave 4. A Genie CM7600IC reversed on three, and on two only some of the time
   static constexpr uint32_t GAP_PERIODS_X2 = 7;
 
-  // The longest gap between two pulses in the check that follows
-  void gap(uint32_t gap_us) { this->gap_us_ = gap_us; }
-
   // One check that counted pulses over elapsed_ms, awake when the sensor has settled: whether it is a
-  // beam break. at_end: the door is at OPEN or CLOSED; closing: it closes
-  bool check(uint32_t pulses, uint32_t elapsed_ms, bool awake, bool at_end, bool closing);
+  // beam break. at_end: the door is at OPEN or CLOSED; closing: it closes. gap_us: the longest gap
+  // between two pulses
+  bool check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool at_end, bool closing);
 
   // The opener reversed the door for the beam break
   void hold() { this->hold_left_ms_ = HOLD_MS; }
@@ -115,7 +113,6 @@ class BeamBreaks {
   uint32_t sum_{0};           // of the block average
   uint32_t low_sum_{0};       // of the beam break checks since the latest run of them began
   uint32_t low_history_{0};   // the recent checks compared with the rate, newest in bit 0; set: a beam break
-  uint32_t gap_us_{0};        // the longest gap between two pulses in the check that follows
   uint16_t low_checks_{0};    // how many low_sum_ adds up
   uint16_t hold_left_ms_{0};  // how much longer the beam break holds; 0: none does
   uint8_t checks_{0};         // of the block average

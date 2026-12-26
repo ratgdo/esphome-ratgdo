@@ -1063,7 +1063,7 @@ PERIOD_US = 50000 // RATE
 
 def gap_read(d: Door, us: int, pulses: int = RATE - 3) -> Door:
     """obstruction_loop()'s check after a gap between two pulses of us."""
-    return beam_reads(d.beam_gap(us), [pulses])
+    return d.obstruction_checks(50, pulses, gap_us=us)
 
 
 def test_a_gap_of_three_lost_pulses_while_closing_is_the_reversal(dry: Door) -> None:
@@ -1145,6 +1145,6 @@ def test_a_check_not_settled_awake_ignores_the_gap(dry: Door) -> None:
     """The first pulse after a sleep ends a gap as long as the sleep."""
     dry.open_limit(True)
     beam_reads(dry, [RATE] * BLOCK)
-    leave_open(dry).beam_gap(2000000).obstruction_checks(50, RATE, awake=False)
+    leave_open(dry).obstruction_checks(50, RATE, awake=False, gap_us=2000000)
     beam_reads(dry, [RATE] * 5)
     assert dry.state == "CLOSING", dry.trace()

@@ -13,9 +13,8 @@
 
 namespace esphome::ratgdo::dry_contact {
 
-inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, bool awake, bool at_end, bool closing) {
-  const uint32_t gap_us = this->gap_us_;
-  this->gap_us_ = 0;
+inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, bool at_end,
+                              bool closing) {
   if (at_end) {
     this->hold_left_ms_ = 0;
   }

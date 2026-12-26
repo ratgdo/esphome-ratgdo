@@ -950,10 +950,7 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
-#ifdef PROTOCOL_DRYCONTACT
-  void beam_gap(uint32_t gap_us) { this->out[5] = gap_us; }
-#endif
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, bool awake, uint32_t now,
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
                          const std::function<bool()> &line_high) {
     this->made = true;
     this->out[0] = pulses;
@@ -961,6 +958,7 @@ struct BeamCheck {
     this->out[2] = awake;
     this->out[3] = line_high();
     this->out[4] = now;
+    this->out[5] = gap_us;
     return this->asleep;
   }
 };
@@ -1113,15 +1111,17 @@ void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(st
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
   if (obstructed) {
-    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, /* awake= */ true);
+    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, /* gap_us= */ 0,
+                            /* awake= */ true);
   }
 #endif
   h->pin_obstruction(obstructed);
 }
 // One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
-int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake, int line_high) {
-  return h->obstruction_check(pulses, elapsed_ms, awake, esphome::millis(), [line_high]() { return line_high != 0; });
+int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
+  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
+                              [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
@@ -1330,10 +1330,8 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 }
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
-  return h->protocol_.beam_break(pulses, elapsed_ms, awake);
+  return h->protocol_.beam_break(pulses, elapsed_ms, /* gap_us= */ 0, awake);
 }
-// The longest gap between two pulses, for the check that follows
-void dc_dry_beam_gap(FakeHost *h, uint32_t gap_us) { h->beam_gap(gap_us); }
 #endif
 
 #ifdef RATGDO_USE_ENCODER

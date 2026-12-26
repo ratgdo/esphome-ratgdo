@@ -39,11 +39,8 @@ class ObstructionInput {
     }
     const uint32_t pulses = this->low_pulses_;  // read the ISR's count once
     const bool awake = now - this->last_asleep_ms_ > ASLEEP_SETTLE_MS;
-#ifdef PROTOCOL_DRYCONTACT
-    door.beam_gap(this->longest_gap_us_);
-    this->longest_gap_us_ = 0;
-#endif
-    if (door.obstruction_check(pulses, elapsed_ms, awake, now, [this] { return this->line_high_(); })) {
+    if (door.obstruction_check(pulses, elapsed_ms, this->take_gap_us_(), awake, now,
+                               [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
     this->last_check_ms_.set(now);
@@ -57,8 +54,17 @@ class ObstructionInput {
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
 #ifdef PROTOCOL_DRYCONTACT
+  // The longest gap between two pulses, the second since the last check. Timed for dry contact only, the
+  // one protocol whose beam_break() uses it
+  uint32_t take_gap_us_() {
+    const uint32_t gap_us = this->longest_gap_us_;
+    this->longest_gap_us_ = 0;
+    return gap_us;
+  }
   volatile uint32_t last_pulse_us_{0};
-  volatile uint32_t longest_gap_us_{0};  // between two pulses, the second since the last check
+  volatile uint32_t longest_gap_us_{0};
+#else
+  static constexpr uint32_t take_gap_us_() { return 0; }
 #endif
   volatile uint16_t low_pulses_{0};  // since the last check
   ShortTime last_check_ms_;
