@@ -43,6 +43,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass
 import re
+import time
 
 from _api import (
     RunFailed,
@@ -235,6 +236,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         "want": None,  # the direction an Open or Close against the motion asked for
     }
 
+    def saw(text: str) -> None:
+        seen.append(f"{time.time():.3f} {text}")
+
     def on_state(s) -> None:
         obj = name.get(s.key)
         value = door_state(s) if obj == "door" else getattr(s, "state", None)
@@ -252,12 +256,12 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             state[obj] = value
             if obj == "encoder" and "encoder_start" not in state:
                 state["encoder_start"] = value
-            seen.append(f"STATE {obj}={value}")
-            ev(seen[-1])
+            saw(f"STATE {obj}={value}")
+            ev(f"STATE {obj}={value}")
 
     def on_log(msg) -> None:
         text = log_text(msg)
-        seen.append(text)
+        saw(text)
         if m := re.search(r"Door state=([A-Z]+)", text):
             decoded_state[0] = m.group(1)
         # "already fully open/closed. Ignoring door action: X" is the firmware refusing the command: it
@@ -612,8 +616,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 )
             elif verb in DOOR_VERBS or door_pulse:
                 track.update(moved=True, stop=None, reversal=False)
-            seen.append(f"SENT {step.text}")
-            ev(seen[-1])
+            saw(f"SENT {step.text}")
+            ev(f"SENT {step.text}")
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
         await asyncio.sleep(args.settle)

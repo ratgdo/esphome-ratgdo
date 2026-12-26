@@ -13,7 +13,7 @@ ended with END FAIL or END incomplete is refused. So is one with a `VOID:` line:
 could not do what the row asked.
 
 Two rows whose stimulus never acted say the same: nothing. A row starts at a `===== name` line (fk::mark()) or
-a `H MARK CASE name` line (secplus2_encoder.py; a retry belongs to its first try). Both captures must have the same rows, and
+a `H MARK CASE name` line (secplus2_encoder.py; the one its verdict follows). Both captures must have the same rows, and
 a row with no --only line is void unless --proof shows its stimulus: `--proof 'beam=BEAM .*blocked'` wants a line that matches
 `BEAM .*blocked` in every row whose name matches `beam`. Name one for each stimulus the rows send.
 
@@ -42,9 +42,9 @@ STAMP = re.compile(r"^\s*(?:\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?|\d{9,}\.\d{3}(?=\s))\
 SERIAL_STAMP = re.compile(r"^([ABH] SERIAL )\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
 VOID = re.compile(r"\bVOID: ")
 NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
-ROW = re.compile(r"===== (.+)|\bH MARK CASE (\S+)(?!.* try=[1-9])")
+ROW = re.compile(r"===== (.+)|\bH MARK CASE (\S+)")
 # Marks around the rows, not rows of their own
-NOT_A_ROW = re.compile(r"(?:START|END|DONE)\b")
+NOT_A_ROW = {"START", "END", "DONE"}
 RUN_START = re.compile(r"\bRUN START$")
 LINE_NUMBER = re.compile(r"(\[[A-Z]\]\[[\w.\-]+):\d+\]")
 # The fake opener's preamble length: it varies by a few µs
@@ -72,13 +72,19 @@ def counts(line: str, only: re.Pattern) -> bool:
 
 def check_rows(path: Path, lines: list[str], only, proofs) -> list[str]:
     """The names of the capture's rows; exits 2 when a row shows no sign of its stimulus."""
-    rows: list[tuple[str, list[str]]] = []
+    marks: list[tuple[str, bool, list[str]]] = []
     for line in lines:
         if m := ROW.search(ANSI.sub("", line)):
-            rows.append(((m[1] or m[2]).strip(), []))
-        elif rows:
-            rows[-1][1].append(line)
-    rows = [(name, body) for name, body in rows if not NOT_A_ROW.match(name)]
+            marks.append(((m[1] or m[2]).strip(), bool(m[2]), []))
+        elif marks:
+            marks[-1][2].append(line)
+    rows = [
+        (name, body)
+        for name, is_case, body in marks
+        if name not in NOT_A_ROW
+        # Each case has one verdict; the marks of its set-up, a try before the last or a group of cases have none
+        and (not is_case or any(f" H MARK VERDICT {name}: " in x for x in body))
+    ]
     for which, _ in proofs:
         if not any(which.search(name) for name, _ in rows):
             fail(f"{path}: no row matches the --proof for {which.pattern!r}")

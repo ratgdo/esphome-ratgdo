@@ -167,8 +167,10 @@ def test_a_void_line_of_the_simulated_opener_refuses_the_capture(diff):
 CASES = """\
 1766397600.123 H MARK CASE c1 A80 enc=0.0 try=0
 1766397601.123 A LOG [D][ratgdo:1]: Door state=OPENING
+1766397601.223 H MARK VERDICT c1: PASS
 1766397602.123 H MARK CASE c2 A80 enc=1.0 try=0
 1766397603.123 A LOG [D][ratgdo:1]: Door state=CLOSED
+1766397603.223 H MARK VERDICT c2: PASS
 1766397604.123 H DONE
 """
 
@@ -180,9 +182,30 @@ def test_the_cases_of_the_encoder_kit_are_rows(diff):
     code, out = diff(empty, empty, end="DONE")
     assert code == 2 and "row 'c2' is void" in out
     retry = CASES.replace(
-        "Door state=CLOSED\n", "Door state=CLOSED\n0 H MARK CASE c2 A80 try=1\n"
+        "1766397602.123 H", "1766397602.023 H MARK CASE c2 A80 try=0\n1766397602.123 H"
     )
     assert diff(CASES, retry, end="DONE")[0] == 0
+
+
+def test_the_parent_and_set_up_marks_of_a_case_are_no_rows(diff):
+    """`CASE c6` only groups the cases after it, and a set-up mark can have nothing behind it."""
+    marks = CASES.replace(
+        "1766397600.123 H MARK CASE c1",
+        "1 H MARK CASE c6\n1 H MARK CASE c1 setup: open, then a close\n1 H MARK CASE c1",
+    )
+    code, out = diff(marks, marks, end="DONE")
+    assert code == 0 and "not checked" not in out
+    twice = CASES.replace("1766397604.123 H DONE\n", "") + CASES
+    assert diff(CASES, twice, end="DONE")[0] == 2
+
+
+@pytest.mark.parametrize(
+    "name", ["END stop, beam blocked", "START at open", "DONE twice"]
+)
+def test_a_row_can_begin_with_the_word_of_a_bare_mark(diff, name):
+    empty = ROWS.replace("===== DONE", f"===== {name}\n[I][fk:1]: [301] ===== DONE")
+    code, out = diff(empty, empty, end="===== DONE$")
+    assert code == 2 and f"row '{name}' is void" in out
 
 
 def test_a_capture_without_rows_says_that_none_was_checked(diff):

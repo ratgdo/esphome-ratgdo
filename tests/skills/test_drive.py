@@ -789,3 +789,17 @@ def test_a_jump_that_learns_the_end_is_counted_and_not_a_failure(monkeypatch, ca
     client.cover_command = learns
     asyncio.run(run_plan(monkeypatch, client, "open"))
     assert "the position in 1 of 1 moves was not judged" in capsys.readouterr().out
+
+
+def test_a_move_too_short_to_judge_is_counted(monkeypatch, capsys):
+    client = SwappedEncoder(start=0.5)
+    client.cover_command = lambda key, position=None, stop=False: [
+        client.on_state(
+            SimpleNamespace(
+                key=0, position=0.5, current_operation=SimpleNamespace(name=name)
+            )
+        )
+        for name in ("IS_OPENING", "IDLE")
+    ]
+    asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert "the position in 1 of 1 moves was not judged" in capsys.readouterr().out

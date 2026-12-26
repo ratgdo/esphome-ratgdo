@@ -150,7 +150,8 @@ def test_a_position_that_runs_back_is_bad_before_a_calibration_too(check):
 
 def test_a_move_without_steps_puts_the_count_off(check):
     """A restart during a move: the simulated door goes on without its encoder."""
-    log = FOLLOWS + STEPS + JUMP_UP.replace(STEPS, "") + JUMP_DOWN
+    rest = STEPS + "Encoder stopped: step=5\n"
+    log = FOLLOWS + rest + JUMP_UP.replace(STEPS, "") + JUMP_DOWN
     assert [bool(x) for x in skipped(log)] == [False, True, True]
     assert skipped(log + UNLEARNED + UPPER + LOWER + JUMP_UP)[-1] == ""
 
@@ -170,3 +171,78 @@ def test_a_burst_of_the_fake_encoder_is_not_judged():
     for burst in ("SENT back\n", "[D][button:23]: 'Enc back' Pressed.\n"):
         assert [bool(x) for x in skipped(burst + JUMP_UP + JUMP_DOWN)] == [True, False]
         assert skipped(JUMP_UP.replace(STEPS, burst + STEPS))[0]
+
+
+@pytest.mark.parametrize("before", ["", "Encoder stopped: step=5\n"])
+def test_a_step_before_the_report_belongs_to_the_next_move(before):
+    """The encoder can be ahead of the opener's report; the move before it still had no step."""
+    dead = JUMP_UP.replace(STEPS, "")
+    log = FOLLOWS.replace("IS_OPENING')\n", f"IS_OPENING')\n{STEPS}", 1) + before + dead
+    assert skipped(log + STEPS + JUMP_DOWN) == [
+        "",
+        "no encoder step",
+        "the door moved without encoder steps before, so the count is off",
+    ]
+
+
+@pytest.mark.parametrize(
+    "end", ["Encoder stopped: step=72\n", "rst:0xc (SW_CPU_RESET)\n"]
+)
+def test_the_last_steps_of_a_move_are_not_the_next_ones(end):
+    log = FOLLOWS + STEPS + end + JUMP_UP.replace(STEPS, "")
+    assert skipped(log)[-1] == "no encoder step"
+
+
+def test_the_first_encoder_state_is_no_step():
+    log = "STATE encoder=-117.0\n" + JUMP_UP.replace(STEPS, "")
+    assert skipped(log) == ["no encoder step"]
+
+
+def test_a_bad_move_wins_over_too_few_moves(check):
+    code, out = check(drive_log(*UP[::-1]), "--moves", "5")
+    assert code == 1 and "INCOMPLETE" in out
+
+
+def stopped(seconds: int, *extra, op="IS_OPENING", at=0.0, moved=0.0) -> str:
+    """A door stopped on its way, with its position shown at `at`, then `moved` on."""
+    return "".join(
+        f"{line}\n"
+        for line in (
+            "23:59:58.000 STATE opening_duration=13.5",
+            "23:59:58.000 STATE closing_duration=13.5",
+            f"23:59:58.500 STATE door=({at}, '{op}')",
+            *extra,
+            f"00:00:{seconds - 1.5:06.3f} STATE door=({at + moved}, 'IDLE')",
+        )
+    )
+
+
+def test_a_door_that_moves_while_its_position_stays_is_bad(check):
+    """No encoder: the time against the known duration says how far it went."""
+    code, out = check(stopped(6))
+    assert code == 1 and "did not follow" in out
+    assert check(stopped(6, op="IS_CLOSING", at=1.0))[0] == 1
+
+
+@pytest.mark.parametrize(
+    "log",
+    [
+        stopped(2),  # 0.15 of the travel
+        stopped(6, moved=0.1),
+        stopped(6, at=1.0),  # shown at the end it opens to
+        stopped(6).replace("duration=13.5", "duration=0.0"),
+        "\n".join(x.split(" ", 1)[1] for x in stopped(6).splitlines()),  # no clock
+    ],
+)
+def test_a_short_move_is_not_judged(check, log):
+    code, out = check(log)
+    assert code == 2 and "too short to judge" in out
+
+
+@pytest.mark.parametrize(("last", "why"), [(-30, ""), (-5, "too short to judge")])
+def test_the_count_says_how_far_a_door_went(last, why):
+    """Swapped wires from CLOSED: the count leaves the range, the position stays at 0. The time says nothing here:
+    the move ends seconds after its last step."""
+    steps = [f"Encoder: step={i} min=0 max=72" for i in (-1, last)]
+    (verdict,) = mc.read(stopped(20, *steps).splitlines())
+    assert verdict["skipped"] == why and bool(verdict["bad"]) == (not why)

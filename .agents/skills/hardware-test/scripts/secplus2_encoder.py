@@ -397,6 +397,19 @@ def checked_verdict(
     return ok, ""
 
 
+def late_voids(events: list) -> list[tuple[int, str]]:
+    """The fake's VOID: lines between a verdict and the next case, each with the number of that verdict."""
+    found, verdicts, owned = [], 0, False
+    for _, tag, _, text in events:
+        if tag == "H" and text.startswith("VERDICT "):
+            verdicts, owned = verdicts + 1, True
+        elif tag == "H" and text.startswith("CASE "):
+            owned = False
+        elif tag == "B" and "VOID: " in text and owned:
+            found.append((verdicts - 1, text))
+    return found
+
+
 def uncalibrated_ok(
     a80_presses: list[str], shown: str | None, close_presses: list[str]
 ) -> bool:
@@ -1310,6 +1323,22 @@ class Run:
             f"enc={self.enc()} cover={self.cover()} {note}"
         )
 
+    async def end_last_case(self) -> None:
+        """The fake says only at the case's end that a press to miss never came, often after the verdict."""
+        if not self.verdicts:
+            return
+        try:
+            await self.b.action("cancel_plan")
+            await asyncio.sleep(1)
+        except (SetupError, APIConnectionError) as err:
+            name = self.verdicts[-1][0]
+            self.verdicts[-1] = (name, "INVALID")
+            self.mark(f"VERDICT {name}: INVALID (the fake never ended the case: {err})")
+        for i, line in late_voids(self.events):
+            name = self.verdicts[i][0]
+            self.verdicts[i] = (name, "INVALID")
+            self.mark(f"VERDICT {name}: INVALID (after its verdict: {line})")
+
     async def a80_with_retry(self, name: str, label: str, reset) -> int | None:
         """Mark the case `name label` and run the A80, up to 4 tries; the event index of the valid try,
         or None. reset(attempt) sets the door up before each try."""
@@ -2094,8 +2123,8 @@ async def run_list(r: Run, cases: list[str]) -> int:
         except BaseException:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
+    await r.end_last_case()
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
-    await asyncio.sleep(1)
     if bad:
         # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
         failed = any(word == "FAIL" for _, word in r.verdicts)

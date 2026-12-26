@@ -2083,7 +2083,7 @@ def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
     assert run.verdicts == verdicts
 
 
-def run_verdicts(tmp_path, monkeypatch, cases):
+def run_verdicts(tmp_path, monkeypatch, cases, late=None, dead=False):
     """run_list() over cases that give the verdict they name; "drop" raises, helpers give none. Returns (exit code, log)."""
     run = new_run(tmp_path)
 
@@ -2092,11 +2092,21 @@ def run_verdicts(tmp_path, monkeypatch, cases):
             raise OSError("the network went away")
         if case in ("pass", "fail", "invalid"):
             run.verdicts.append((case, case.upper()))
+            run.mark(f"CASE {case}")
+            run.mark(f"VERDICT {case}: {case.upper()}")
+
+    async def action(name, **_values):
+        assert name == "cancel_plan"
+        if dead:
+            raise drv.SetupError("not connected")
+        if late:
+            run.ev("B", "LOG", late)
 
     async def no_sleep(seconds):
         return None
 
     monkeypatch.setattr(run, "run_case", run_case)
+    monkeypatch.setattr(run.b, "action", action)
     monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
     code = 0
     try:
@@ -2146,3 +2156,29 @@ def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatc
         asyncio.run(drv.run(args))
     ends = [x for x in (tmp_path / "run.txt").read_text().splitlines() if " END " in x]
     assert len(ends) == 1 and "END incomplete" in ends[0]
+
+
+VOID = "[W][fake_secplus2:292]: VOID: 1 presses to ignore never came"
+
+
+@pytest.mark.parametrize("kw", [{"late": VOID}, {"dead": True}])
+def test_a_press_that_never_came_makes_the_last_case_invalid(tmp_path, monkeypatch, kw):
+    """The fake says it only when the case is ended, and nothing follows the last case."""
+    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "fail"], **kw)
+    assert code == 1 and "VERDICT fail: INVALID" in text
+    assert "END incomplete: fail=INVALID" in text
+
+
+def test_a_late_void_line_belongs_to_the_case_before_it():
+    events = [
+        ev("H", "CASE a", "MARK"),
+        ev("B", VOID),  # inside the case: its own verdict sees it
+        ev("H", "VERDICT a: INVALID", "MARK"),
+        ev("H", "CASE b", "MARK"),
+        ev("H", "VERDICT b: PASS", "MARK"),
+        ev("B", VOID),  # the next case's reset ended b
+        ev("H", "ensure_closed: ok=True", "MARK"),
+        ev("H", "CASE c", "MARK"),
+        ev("H", "VERDICT c: PASS", "MARK"),
+    ]
+    assert drv.late_voids(events) == [(1, VOID)]
