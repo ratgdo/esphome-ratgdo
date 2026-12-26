@@ -56,14 +56,12 @@ void RATGDOComponent::setup() {
 }
 
 void RATGDOComponent::loop() {
-  // obstruction_loop() must run before protocol_.loop() because it uses
-  // App.get_loop_component_start_time() and protocol_.loop() may block
-  // for up to 1.3ms (secplus2 transmit collision wait), which would make
-  // the cached timestamp stale.
-  this->obstruction_loop();
+  const uint32_t now = App.get_loop_component_start_time();
+  // Ahead of protocol_.loop(), which blocks for about 23 ms when Security+ 2.0 sends a packet: the pulses
+  // counted meanwhile would not match the time up to now
+  this->obstruction_input_.loop(now, *this);
   this->protocol_.loop();
-
-  this->encoder_loop_();
+  this->encoder_loop_(now);
 }
 
 void RATGDOComponent::sync_failed() {
@@ -136,15 +134,6 @@ void RATGDOComponent::set_distance_measurement(int16_t distance) {
   this->vehicle_distance_(distance);
 }
 #endif
-
-/*************************** OBSTRUCTION DETECTION ***************************/
-
-void RATGDOComponent::obstruction_loop() {
-  // Safe to use cached loop timestamp here because obstruction_loop()
-  // runs before protocol_.loop() which contains the 1.3ms blocking
-  // transmit in secplus2. The 50ms OBSTRUCTION_CHECK_PERIOD has ample margin.
-  this->obstruction_input_.loop(App.get_loop_component_start_time(), *this);
-}
 
 void RATGDOComponent::sync() { this->protocol_.sync(); }
 
