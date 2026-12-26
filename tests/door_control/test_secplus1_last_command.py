@@ -14,6 +14,7 @@ import pytest
 from .door import Door, known_bug
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
+    BUS_STEP,
     POLL_MS,
     TRAVEL_MS,
     ReversingOpener,
@@ -1172,3 +1173,61 @@ def test_command_after_a_wall_move_ratgdo_missed(
     _, opener.last_direction = STARTS[start]
     last(sp1)
     opener.ends(start.upper())
+
+
+class SlowPanel(ToggleOpener):
+    """The wall panel asks for the door's status every 750 ms, as one that polls 0x38, 0x39 and 0x3A in turn."""
+
+    def run(self, ms: int, *, busy: bool = False) -> SlowPanel:
+        for _ in range(ms // BUS_STEP):
+            self.ms += BUS_STEP
+            polled = self.ms % 750 == 0
+            self.bus(BUS_STEP, busy=busy or polled)
+            if polled:
+                self._answer("38", self.sp1.now)
+        return self
+
+
+class SlowPanelReversing(SlowPanel, ReversingOpener):
+    pass
+
+
+def _position_move_stops_partway(
+    sp1: Door, panel: type[SlowPanel], last_direction: int, target: float, phase: int
+) -> None:
+    opener = panel(sp1.durations(12, 12), last_direction=last_direction)
+    opener.ms = phase
+    sp1.position(target)
+    opener.ends("STOPPED")
+    # Wider than _stops_at(): the reports come up to 750 ms late
+    assert opener.position / FULL == pytest.approx(target, abs=0.25), opener.position
+
+
+@known_bug(
+    "A move to a position that ratgdo turned on a first STOPPED report runs to the end"
+)
+@pytest.mark.parametrize("phase", range(0, 200, 50))
+@pytest.mark.parametrize(
+    ("panel", "last_direction", "target"),
+    [
+        (SlowPanel, 1, 0.75),
+        (SlowPanel, -1, 0.3),
+        (SlowPanelReversing, -1, 0.3),
+    ],
+    ids=["up", "down", "down-reversing"],
+)
+def test_position_move_ratgdo_turned_on_a_first_stopped_report_stops_there(
+    sp1: Door, panel: type[SlowPanel], last_direction: int, target: float, phase: int
+) -> None:
+    """The next report shows the door on its way, so none confirms STOPPED."""
+    _position_move_stops_partway(sp1, panel, last_direction, target, phase)
+
+
+@pytest.mark.parametrize("phase", range(200, 750, 50))
+@pytest.mark.parametrize("panel", [SlowPanel, SlowPanelReversing])
+@pytest.mark.parametrize("last_direction", [1, -1], ids=["came-up", "came-down"])
+@pytest.mark.parametrize("target", [0.3, 0.75])
+def test_position_move_with_a_panel_that_polls_slowly_stops_there(
+    sp1: Door, panel: type[SlowPanel], last_direction: int, target: float, phase: int
+) -> None:
+    _position_move_stops_partway(sp1, panel, last_direction, target, phase)
