@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -243,6 +244,16 @@ def boot(
             yield firmware
         finally:
             _ctypes.dlclose(firmware._handle)
+
+
+def replace_saved(saved: Path, old: float, new: float) -> None:
+    """Change a number an earlier start saved to the folder saved."""
+    (prefs,) = saved.glob("*.prefs")
+    data = prefs.read_bytes()
+    before, after = struct.pack("<f", old), struct.pack("<f", new)
+    if data.count(before) != 1:
+        raise RuntimeError(f"{old} is saved {data.count(before)} times")
+    prefs.write_bytes(data.replace(before, after))
 
 
 MINUTE_MS = 60_000
