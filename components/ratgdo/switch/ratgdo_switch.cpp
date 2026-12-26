@@ -38,6 +38,7 @@ void RATGDOSwitch::setup() {
   }
 #endif
   this->pin_->setup();
+  this->restore(false);  // the pin of an ESP32 can still be on from before a restart
 }
 
 void RATGDOSwitch::write_state(bool state) {
