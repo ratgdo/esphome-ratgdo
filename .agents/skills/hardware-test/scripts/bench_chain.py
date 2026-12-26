@@ -109,13 +109,13 @@ def compile_one(command: list[str], log: Path, allow_downloads: bool) -> None:
 def built_image(config: Path) -> Path:
     """The image ESPHome recorded for this config's last build."""
     storage = config.parent / ".esphome" / "storage" / f"{config.name}.json"
-    return Path(json.loads(storage.read_text())["firmware_bin_path"])
+    return Path(json.loads(storage.read_text(encoding="utf-8"))["firmware_bin_path"])
 
 
 def write_result(directory: Path, name: str, result: dict) -> None:
     """Renamed into place, so a waiting chain never reads half a result."""
     partial = directory / f"{name}.result.part"
-    partial.write_text(json.dumps(result))
+    partial.write_text(json.dumps(result), encoding="utf-8")
     partial.rename(directory / f"{name}.result")
 
 
@@ -170,7 +170,7 @@ def wait_for_image(directory: Path, name: str, seconds: float) -> dict:
         if time.monotonic() >= end:
             raise RuntimeError(f"no build result in {seconds:.0f} s")
         time.sleep(POLL)
-    result = json.loads(path.read_text())
+    result = json.loads(path.read_text(encoding="utf-8"))
     if "error" in result:
         raise RuntimeError(f"its build failed ({result['error']})")
     check_image(result)
@@ -252,7 +252,7 @@ def run_step(
     )  # the upload picks the file itself: another build may have replaced it
     command = [sys.executable, args.capture, args.port, str(seconds), str(capture)]
     call([*command, "--reset"], log, seconds + 60, "capture")
-    lines = capture.read_text(errors="replace").splitlines()
+    lines = capture.read_text(encoding="utf-8", errors="replace").splitlines()
     if not any(args.end.search(line) for line in lines):
         raise RuntimeError(f"INCOMPLETE, no line in {capture} matches the end marker")
 

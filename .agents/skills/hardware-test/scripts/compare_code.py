@@ -160,7 +160,9 @@ def find_objdump(build: Path, override: str | None) -> str:
     if override:
         return override
     for cc_json in build.rglob("compile_commands.json"):
-        match = re.search(r"[^'\" ]*-elf-g(?:cc|\+\+)", cc_json.read_text())
+        match = re.search(
+            r"[^'\" ]*-elf-g(?:cc|\+\+)", cc_json.read_text(encoding="utf-8")
+        )
         if match:
             candidate = re.sub(r"-g(?:cc|\+\+)$", "-objdump", match.group(0))
             if Path(candidate).exists():

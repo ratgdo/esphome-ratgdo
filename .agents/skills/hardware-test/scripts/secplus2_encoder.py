@@ -1068,7 +1068,7 @@ class Run:
         if not path.exists():
             return
         try:
-            d = json.loads(path.read_text())
+            d = json.loads(path.read_text(encoding="utf-8"))
             closed_end, closed_dir = d["closed_end"], d["closed_dir"]
             cal = d.get("cal")
             self.partial_cal = bool(d.get("partial_cal"))
@@ -1130,7 +1130,8 @@ class Run:
                     "cal": self.cal,
                     "partial_cal": self.partial_cal,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     def mark(self, text: str) -> int:
@@ -1840,7 +1841,11 @@ class Run:
             ingest(final=True)
             if proc.returncode == 0:
                 self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
-        lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
+        lines = (
+            cap.read_text(encoding="utf-8", errors="replace").splitlines()
+            if cap.exists()
+            else []
+        )
         return proc.returncode, lines
 
     async def boot_case(

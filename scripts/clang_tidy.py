@@ -112,7 +112,9 @@ def main() -> int:
     component_dir = source_dir / "esphome" / COMPONENT
     entries = [
         entry
-        for entry in json.loads(find_compile_commands(options.build_dir).read_text())
+        for entry in json.loads(
+            find_compile_commands(options.build_dir).read_text(encoding="utf-8")
+        )
         if Path(entry["file"]).resolve().is_relative_to(component_dir)
     ]
     if not entries:
