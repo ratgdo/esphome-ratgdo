@@ -6,7 +6,7 @@
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STATE, LOG_STR_ARG, DoorState_to_string,
-// DoorAction_to_string, ObstructionState_to_string, millis(), clamp() and round(). Through Host it also calls
+// DoorAction_to_string, ObstructionState_to_string, millis(), clamp() and roundf(). Through Host it also calls
 // ESPHome-shaped members: set_timeout(), cancel_timeout(), set_interval(), cancel_interval() and obstruction_state.
 //
 // Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
@@ -93,7 +93,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
     return;
   }
   const uint32_t elapsed_ms = arrived_ms - host.door_start_moving;
-  this->set_duration_(opens, round(elapsed_ms / 100.0f) / 10);
+  this->set_duration_(opens, roundf(elapsed_ms / 100.0f) / 10);
 }
 
 // The door moves, OPENING or CLOSING
