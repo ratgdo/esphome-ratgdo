@@ -1223,11 +1223,9 @@ def _position_move_stops_partway(
     sp1.position(target)
     opener.ends("STOPPED")
     # Wider than _stops_at(): the reports come up to 750 ms late
-    reached = opener.position / FULL
-    assert reached == pytest.approx(target, abs=0.25), opener.position
-    assert (reached > 0.5) == (target > 0.5), (
-        opener.position
-    )  # it left the middle, that way
+    assert opener.position / FULL == pytest.approx(target, abs=0.25), opener.position
+    # It left the middle, that way
+    assert (opener.position - HALF) * (target - 0.5) > 0, opener.position
 
 
 @known_bug(
