@@ -427,7 +427,8 @@ template<typename Host> void DoorControl<Host>::door_close() {
   }
   // A protocol that picks the TOGGLE fallback as the press goes out (Security+ 2.0, door_press_due()) is
   // given the CLOSE
-  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : close_action, true);
+  this->send_or_hold_back_(protocol_t<Host>::CLOSE_FALLBACK_AS_SENT ? DoorAction::CLOSE : close_action,
+                           /* closes= */ true);
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
@@ -451,7 +452,7 @@ template<typename Host> void DoorControl<Host>::door_stop() {
     return;  // the Stop only calls off what was unsent
   }
   this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // its STOP would restart the door
-  this->stop_then_(DoorPending::STOP, true);
+  this->stop_then_(DoorPending::STOP, /* asked= */ true);
 }
 
 template<typename Host> void DoorControl<Host>::door_command_removed(DoorAction removed) {
@@ -623,7 +624,8 @@ template<typename Host> bool DoorControl<Host>::door_position_update() {
     return false;
   }
   auto now = millis();
-  const float duration = door_state == DoorState::OPENING ? this->duration_(true) : -this->duration_(false);
+  const float duration =
+      door_state == DoorState::OPENING ? this->duration_(/* opens= */ true) : -this->duration_(/* opens= */ false);
   if (duration == 0) {
     return false;
   }

@@ -311,9 +311,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // A command read from the bus, sent by the opener or the wall panel
   void handle_command_(const RxCommand &cmd);
   void wall_panel_emulation_(size_t index = 0);
-  // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
-  // or with force. Keeps the reading in maybe for the next poll
-  template<typename T> bool confirm_(T state, T &maybe, bool force);
+  // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel.
+  // Keeps the reading in maybe for the next poll
+  template<typename T> bool confirm_(T state, T &maybe);
   // The light's or lock's state in a poll's answer, published once it is confirmed and ratgdo's own
   // presses have settled. The first one after them is published as is, then two polls confirm again
   template<typename T> void button_status_(ButtonPresses &presses, T reported, T &maybe, T &state);
@@ -367,10 +367,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   LockState maybe_lock_state_{LockState::UNKNOWN};
   WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
   struct {
-    uint8_t door_moving : 1;
-    uint8_t is_0x37_panel : 1;
-    uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
-    uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
+    bool door_moving : 1;
+    bool is_0x37_panel : 1;
+    bool obstruction_pin : 1;     // the beam pin's last reading was a break
+    bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
   } flags_{};
   ShortTime obstruction_opener_ms_;  // when the opener's last 0x39 answer came
 };

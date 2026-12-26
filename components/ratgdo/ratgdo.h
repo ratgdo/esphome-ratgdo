@@ -268,16 +268,15 @@ class RATGDOComponent : public Component,
   // The small members DoorControl reads most, ahead of protocol_: ESP8266 loads a byte within the
   // first 256 in one instruction, further on in two
 
-  // Bool members packed into bitfield
   struct {
-    uint8_t obstruction_sensor_detected : 1;
-    uint8_t move_to_position : 1;  // door_pending_position_'s move waits to go out (door_sent_())
+    bool obstruction_sensor_detected : 1;
+    bool move_to_position : 1;  // door_pending_position_'s move waits to go out (door_sent_())
 #ifdef PROTOCOL_DRYCONTACT
-    uint8_t wall_button_pending : 1;    // a read different from button_state is being debounced
-    uint8_t wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
-                                        // held through it gave the opener no press of its own
+    bool wall_button_pending : 1;    // a read different from button_state is being debounced
+    bool wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
+                                     // held through it gave the opener no press of its own
 #endif
-  } flags_{0};
+  } flags_{};
 
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};

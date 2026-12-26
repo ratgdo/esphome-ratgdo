@@ -49,8 +49,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
   int percent = this->in_range_.count() * 100 / this->in_range_.size();
 
   if (percent >= PRESENCE_DETECTION_ON_THRESHOLD && *this->vehicle_detected_state != VehicleDetectedState::YES) {
-    this->vehicle_detected_state = VehicleDetectedState::YES;
-    this->presence_change_(true);
+    this->presence_change_(VehicleDetectedState::YES);
   }
 
   if (percent == 0 && *this->vehicle_detected_state == VehicleDetectedState::YES) {
@@ -59,8 +58,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
 
     if (this->presence_off_counter_ >= OFF_READINGS) {
       this->presence_off_counter_ = 0;
-      this->vehicle_detected_state = VehicleDetectedState::NO;
-      this->presence_change_(false);
+      this->presence_change_(VehicleDetectedState::NO);
     }
   }
 
@@ -71,7 +69,9 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
   }
 }
 
-void HubVehicle::presence_change_(bool detected) {
+void HubVehicle::presence_change_(VehicleDetectedState state) {
+  this->vehicle_detected_state = state;
+  const bool detected = state == VehicleDetectedState::YES;
   ESP_LOG1(TAG, "Presence change: detected=%d window_active=%d", detected, this->window_active_);
   if (!this->window_active_) {
     return;

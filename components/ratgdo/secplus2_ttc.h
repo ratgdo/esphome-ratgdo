@@ -54,7 +54,7 @@ template<typename Host> class Secplus2Ttc {
       this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
       return;
     }
-    this->query_missing_(state, false, true);
+    this->query_missing_(state, /* limit_stale= */ false, /* countdown_stale= */ true);
   }
 
  protected:

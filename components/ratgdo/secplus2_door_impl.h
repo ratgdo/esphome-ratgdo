@@ -178,7 +178,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
   // The release keeps the press's code: a sync can move the counter in between
   Command cmd;
   uint32_t code;
-  uint8_t intent = 0;  // a press's DoorAction as queued, before DoorControl picked what goes out
+  DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before DoorControl picked what goes out
   if (this->door_flags_.release_pending) {
     cmd = door_release(this->door_flags_.press_nibble);
     code = this->press_code_;
@@ -216,7 +216,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
     this->door_flags_.release_pending = true;
     this->door_flags_.press_nibble = cmd.nibble();
     this->press_code_ = code;
-    door_press_sent(*this->parent_(), static_cast<DoorAction>(intent), now);
+    door_press_sent(*this->parent_(), intent, now);
   } else {
     this->host_()->increment_rolling_code_counter_(1);
   }
@@ -349,11 +349,11 @@ template<typename Host> void Secplus2Door<Host>::check_battery_(uint8_t status_b
   }
 }
 
-template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, uint8_t &intent) {
+template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAction &intent) {
   if (cmd.type() == CommandType::DOOR_ACTION) {
     // door_press_due() picks what goes out, or cancels it
-    intent = cmd.nibble();
-    const DoorAction due = door_press_due(*this->parent_(), static_cast<DoorAction>(intent));
+    intent = cmd.door_action();
+    const DoorAction due = door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
       cmd.set_nibble(static_cast<uint8_t>(due));
       return true;

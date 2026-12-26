@@ -459,11 +459,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     // The state text sensor, the limit sensor and the select
     this->ttc_state.subscribe([](TtcState s) {
       event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-      host_shown->select_event_(false);
+      host_shown->select_event_(/* always= */ false);
     });
     this->ttc_limit.subscribe([](uint16_t s) {
       event("publish limit %d", seconds_or_minus_one(s));
-      host_shown->select_event_(true);
+      host_shown->select_event_(/* always= */ true);
     });
     // The hub's countdown, and "Auto close at" from the test's clock
     this->ttc_countdown.subscribe([](uint16_t s) {
@@ -542,11 +542,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   Protocol protocol_{};
 
   struct {
-    uint8_t obstruction_sensor_detected : 1;
-    uint8_t move_to_position : 1;
+    bool obstruction_sensor_detected : 1;
+    bool move_to_position : 1;
 #ifdef PROTOCOL_DRYCONTACT
-    uint8_t wall_button_pending : 1;
-    uint8_t wall_button_held_over : 1;
+    bool wall_button_pending : 1;
+    bool wall_button_held_over : 1;
 #endif
   } flags_{0};
 
@@ -1102,7 +1102,7 @@ void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(st
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
   if (obstructed) {
-    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, true);
+    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, /* awake= */ true);
   }
 #endif
   h->pin_obstruction(obstructed);
@@ -1367,8 +1367,8 @@ void dc_reset_calibration(FakeHost *h) { h->reset_encoder_calibration(); }
 int dc_enc_min(FakeHost *h) { return h->encoder_.min_count(); }
 int dc_enc_max(FakeHost *h) { return h->encoder_.max_count(); }
 int dc_enc_last(FakeHost *h) { return h->encoder_.count(); }
-int dc_enc_min_cal(FakeHost *h) { return h->encoder_.end_known(true); }
-int dc_enc_max_cal(FakeHost *h) { return h->encoder_.end_known(false); }
+int dc_enc_min_cal(FakeHost *h) { return h->encoder_.end_known(/* lower= */ true); }
+int dc_enc_max_cal(FakeHost *h) { return h->encoder_.end_known(/* lower= */ false); }
 // Whether the next stop is taken for one ratgdo sent, or for the end of a move to a position
 int de_take_stop_sent(FakeHost *h) { return h->encoder_.take_stop_sent(); }
 int de_take_position_stop(FakeHost *h) { return h->encoder_.take_position_stop(); }

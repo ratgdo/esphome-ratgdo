@@ -119,7 +119,7 @@ class EncoderTracker {
   // The latest step goes the way of the move, which can be one before a turn not confirmed yet
   bool steady() const { return this->moving() && this->last_dir_ == this->travel_dir_; }
   // The way of the move, as the door goes; only while moving()
-  bool opening() const { return (this->travel_dir_ > 0) != static_cast<bool>(this->reverse_); }
+  bool opening() const { return (this->travel_dir_ > 0) != this->reverse_; }
 
   // How long to wait for the next step before the door is taken as stopped. Openers slow down near
   // the limit to arrive quietly (soft stop), so the gaps grow at the end of every move: the largest
@@ -148,8 +148,8 @@ class EncoderTracker {
     return this->moving_at(now) && this->move_gaps_ != 0 && this->steady();
   }
 
-  // A stop at each end was learned
-  bool ends_known() const { return this->min_cal_ && this->max_cal_; }
+  // A stop at each end was learned. & rather than &&: one test of both bits
+  bool ends_known() const { return this->min_cal_ & this->max_cal_; }
   // Both ends are known and apart, so the count gives a position
   bool calibrated() const { return this->ends_known() && this->max_ != this->min_; }
   // The count is past an end learned: a saved one no longer fits
@@ -295,15 +295,13 @@ class EncoderTracker {
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const {
-    return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != static_cast<bool>(this->reverse_);
+    return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != this->reverse_;
   }
   // An Open or a Close went out and the count has changed since, which way ever: once is enough
   bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
-  bool came_down() const {
-    return !this->moving() && this->rest_dir_ != 0 && (this->rest_dir_ > 0) == static_cast<bool>(this->reverse_);
-  }
+  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && (this->rest_dir_ > 0) == this->reverse_; }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -341,16 +339,16 @@ class EncoderTracker {
 #ifdef PROTOCOL_DRYCONTACT
   int8_t intended_dir_{0};  // intended motion: +1=open, -1=close, 0=none
 #endif
-  uint8_t reverse_ : 1 {0};  // the count goes down as the door opens
-  uint8_t min_cal_ : 1 {0};
-  uint8_t max_cal_ : 1 {0};
-  uint8_t first_update_ : 1 {1};  // the saved count is not checked yet
-  uint8_t position_stop_pending_ : 1 {0};
+  bool reverse_ : 1 {false};  // the count goes down as the door opens
+  bool min_cal_ : 1 {false};
+  bool max_cal_ : 1 {false};
+  bool first_update_ : 1 {true};  // the saved count is not checked yet
+  bool position_stop_pending_ : 1 {false};
 #ifdef PROTOCOL_SECPLUSV2
-  uint8_t dir_known_ : 1 {0};  // reverse_ learned from a move, now or before the boot
+  bool dir_known_ : 1 {false};  // reverse_ learned from a move, now or before the boot
 #endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-  uint8_t dir_new_ : 1 {0};  // travel_dir_ was latched since the opener's last report
+  bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   // intended_dir_ as the last press went out: a waiting press called off leaves it so

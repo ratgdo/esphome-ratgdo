@@ -183,7 +183,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
       this->parent_()->arm_pending_expiry_();
     } else {
       this->press_for_ = action;
-      this->time_command_(false);
+      this->time_command_(/* pressed= */ false);
     }
   }
 }
@@ -242,11 +242,11 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
     direction = way_for(!this->moved_down_);
   }
-  this->press_out_.sent(direction, false, this->maybe_door_state_, millis());
+  this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, millis());
   if (this->next_ != nullptr) {
     this->set_door_state_expiry();  // a busy bus can hold the press
   }
-  this->time_command_(true);
+  this->time_command_(/* pressed= */ true);
 }
 
 // The door is left as it is, also by the STOP of a move to a position
@@ -300,7 +300,7 @@ template<typename Host> void Secplus1Door<Host>::door_status_received_(uint8_t r
   }
 
   const bool changed = this->maybe_door_state_ != door_state;
-  const bool confirmed = this->confirm_(door_state, this->maybe_door_state_, false);
+  const bool confirmed = this->confirm_(door_state, this->maybe_door_state_);
   // First: it answers the press and may queue the next one, which decides whether the door still reads moving
   if (changed) {
     this->door_state_changed_(door_state);
@@ -361,7 +361,7 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::position_move_reported_(Do
   if (before == way_for(!opens)) {
     if (asked && this->press_out_.before() == before) {
       // ratgdo's press turned the door, which ended the move's timer
-      this->time_command_(false);
+      this->time_command_(/* pressed= */ false);
       this->correcting_ = true;  // so its STOP is known not to be a user's
     }
     this->to_position_ = false;  // a later turn is not ratgdo's
@@ -472,8 +472,8 @@ template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd) {
   }
 }
 
-template<typename Host> template<typename T> bool Secplus1Door<Host>::confirm_(T state, T &maybe, bool force) {
-  bool confirmed = force || this->flags_.is_0x37_panel || state == maybe;
+template<typename Host> template<typename T> bool Secplus1Door<Host>::confirm_(T state, T &maybe) {
+  const bool confirmed = this->flags_.is_0x37_panel || state == maybe;
   maybe = state;
   return confirmed;
 }
@@ -481,7 +481,8 @@ template<typename Host> template<typename T> bool Secplus1Door<Host>::confirm_(T
 template<typename Host>
 template<typename T>
 void Secplus1Door<Host>::button_status_(ButtonPresses &presses, T reported, T &maybe, T &state) {
-  if (this->confirm_(reported, maybe, presses.unpublished()) && !presses.settling()) {
+  const bool confirmed = this->confirm_(reported, maybe);
+  if ((confirmed || presses.unpublished()) && !presses.settling()) {
     presses.published();
     state = reported;
     this->parent_()->received(reported);

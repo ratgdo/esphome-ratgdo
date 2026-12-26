@@ -372,7 +372,7 @@ template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
 
   // The encoder's state, not the opener's: an end it shows is read again
   const DoorState state = host.encoder_.end_here();
-  host.received(state, false);
+  host.received(state, /* from_opener= */ false);
   protocol_t<Host>::encoder_end_inferred(host, state);
 }
 

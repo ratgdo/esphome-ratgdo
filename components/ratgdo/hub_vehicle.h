@@ -41,8 +41,8 @@ class HubVehicle {
   RATGDOComponent *hub_();
   // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
-  // Call once per change of vehicle_detected_state
-  void presence_change_(bool detected);
+  // Sets vehicle_detected_state; call only when it changes
+  void presence_change_(VehicleDetectedState state);
 
   // The last readings: whether each was within the target distance
   std::bitset<256> in_range_;

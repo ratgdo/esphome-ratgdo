@@ -273,7 +273,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   void line_busy_(uint32_t now);
 
   // Whether the next queued packet is still wanted (false: dropped); a door press gets DoorControl's action
-  bool send_due_(Command &cmd, uint8_t &intent);
+  bool send_due_(Command &cmd, DoorAction &intent);
   // Two bytes of flags
   struct DoorFlags {
     uint8_t press_nibble : 2;           // the last press's DoorAction, for its release; never UNKNOWN

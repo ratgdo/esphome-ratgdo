@@ -32,8 +32,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void set_door_position(float position);
 
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
-  void set_opening_duration(float duration) { this->set_duration_(true, duration); }
-  void set_closing_duration(float duration) { this->set_duration_(false, duration); }
+  void set_opening_duration(float duration) { this->set_duration_(/* opens= */ true, duration); }
+  void set_closing_duration(float duration) { this->set_duration_(/* opens= */ false, duration); }
   // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
   void schedule_door_position_sync();
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is

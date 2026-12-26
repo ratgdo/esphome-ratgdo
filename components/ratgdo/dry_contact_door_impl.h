@@ -108,10 +108,10 @@ template<typename Host> void DryContactDoor<Host>::press_(DoorAction action) {
   this->pressed_ = action;
   this->parent_()->flags_.wall_button_pending = false;  // start a fresh debounce after our press
   this->parent_()->flags_.wall_button_held_over = true;
-  this->write_outputs_(action, true);
+  this->write_outputs_(action, /* level= */ true);
   door_press_out(*this->parent_(), action);
   this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
-    this->write_outputs_(this->pressed_, false);
+    this->write_outputs_(this->pressed_, /* level= */ false);
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
       if (this->waiting_ == DoorAction::UNKNOWN) {
         this->line_free_();  // nothing to hold back
