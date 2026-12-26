@@ -392,7 +392,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
     # is the same STOP, so it must not add a third toggle that restarts the door
     sp1.stop().run(600).opener("OPENING").stop().run(600).opener("STOPPED").wait(3000)
-    assert sp1.toggles(m) == 2, sp1.trace(m)
+    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
 
 
 def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:

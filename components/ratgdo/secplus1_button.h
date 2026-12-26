@@ -13,36 +13,17 @@ namespace esphome::ratgdo::secplus1 {
 // is ignored while a press or its releases wait to go out, and this long after the last byte goes out
 static constexpr uint32_t BUTTON_SETTLE_TIMEOUT = 2000;
 
-// The door, light or lock press in the transmit queue, one of each at most
-enum class QueuedPress : uint8_t {
-  NONE,
-  QUEUED,
-  CANCELLED,  // dropped instead of sent
-};
-
 // ratgdo's presses of the light or the lock button, from the command until the opener's status can be
 // trusted again. Each press changes the light or the lock, so while one waits to go out the last
-// command wins by calling it off, or by sending it after all. The caller keeps the state asked for
+// command wins by calling it off. The caller keeps the state asked for
 class ButtonPresses {
  public:
-  // The state asked for changed. True if that takes a new press in the transmit queue
-  bool ask() {
-    const QueuedPress before = this->press_;
-    this->press_ = before == QueuedPress::QUEUED ? QueuedPress::CANCELLED : QueuedPress::QUEUED;
-    return before == QueuedPress::NONE;
-  }
-  // The press is the next byte to go out: true if it was called off, and is dropped instead
-  bool take_cancelled() {
-    if (this->press_ != QueuedPress::CANCELLED) {
-      return false;
-    }
-    this->press_ = QueuedPress::NONE;
-    return true;
-  }
+  // The state asked for changed. True if that takes a press in the transmit queue, false if the one there leaves it
+  bool ask() { return this->queued_ = !this->queued_; }
   // The press went out (releases: how many follow it), or one of its releases (0)
   void byte_sent(uint8_t releases, uint32_t now) {
     if (releases != 0) {
-      this->press_ = QueuedPress::NONE;
+      this->queued_ = false;
       this->stage_ = TIMING + releases;
     } else {
       this->stage_--;
@@ -55,7 +36,7 @@ class ButtonPresses {
     return this->stage_ >= TIMING && since < spacing ? spacing - since : 0;
   }
   // The status polled can still be the one from before the press: the state is the one asked for
-  bool settling() const { return this->stage_ >= TIMING || this->press_ == QueuedPress::QUEUED; }
+  bool settling() const { return this->stage_ >= TIMING || this->queued_; }
   // No status was published since the last byte: the first one after settling() needs no second poll
   bool unpublished() const { return this->stage_ != PUBLISHED; }
   void published() { this->stage_ = PUBLISHED; }
@@ -67,8 +48,8 @@ class ButtonPresses {
   }
 
  private:
-  ShortTime byte_at_;  // when the last byte went out, from TIMING on
-  QueuedPress press_{QueuedPress::NONE};
+  ShortTime byte_at_;                      // when the last byte went out, from TIMING on
+  bool queued_{false};                     // a press is in the transmit queue, one at most
   static constexpr uint8_t PUBLISHED = 0;  // a status was published since the last byte
   static constexpr uint8_t SETTLED = 1;    // none yet, and the settle time is over
   static constexpr uint8_t TIMING = 2;     // the settle time runs; above it, by the releases not sent yet
