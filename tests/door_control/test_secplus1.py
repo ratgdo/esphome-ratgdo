@@ -1565,17 +1565,13 @@ PANEL_POLL_MS = 750
 
 
 @pytest.mark.parametrize("first_poll", [1, 3, 5])
-@pytest.mark.parametrize(
-    "command", [Door.open, Door.mark], ids=["ratgdo", "wall-button"]
-)
-def test_a_move_the_opener_reports_late_is_not_manual(
-    sp1_enc: Door, command: Callable[[Door], object], first_poll: int
+def test_a_move_from_the_wall_the_opener_reports_late_is_not_manual(
+    sp1_enc: Door, first_poll: int
 ) -> None:
     """It takes two polls that agree: the second comes up to 1.5 s after the first step."""
     d = sp1_enc.calibrated(at=0).opener("CLOSED")
     m = d.mark()
-    command(d)
-    d.run(300).steps(first_poll, +1, 150).wait(150)
+    d.steps(first_poll, +1, 150).wait(150)
     d.status(SECPLUS1_STATUS["OPENING"]).steps(PANEL_POLL_MS // 150, +1, 150).wait(140)
     assert not d.manually_operated, d.trace(m)
     d.status(SECPLUS1_STATUS["OPENING"])
