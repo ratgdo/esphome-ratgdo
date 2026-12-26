@@ -93,6 +93,9 @@ def test_only_the_configured_vehicle_sensor_is_observed(
         ("sensor", "paired_devices_wall_controls", "PAIRED_WALL_CONTROLS"),
         ("sensor", "paired_devices_accessories", "PAIRED_ACCESSORIES"),
         ("switch", "learn", "LEARN_STATE"),
+        ("number", "opening_duration", "OPENING_DURATION"),
+        ("number", "closing_duration", "CLOSING_DURATION"),
+        ("number", "rolling_code_counter", "ROLLING_CODE_COUNTER"),
     ],
 )
 def test_an_entity_observes_its_own_value(

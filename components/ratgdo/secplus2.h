@@ -65,7 +65,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void sync();
 
   void set_rolling_code_counter(uint32_t counter);
-  SingleObservable<uint32_t> &rolling_code_counter() { return this->rolling_code_counter_; }
+  auto &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);
 
  protected:
@@ -102,7 +102,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   uint32_t last_status_ms_{0};
 
   // Larger structures
-  SingleObservable<uint32_t> rolling_code_counter_{0};
+  SingleObservable<uint32_t, RATGDO_ROLLING_CODE_COUNTER_OBSERVED> rolling_code_counter_{0};
 };
 }  // namespace esphome::ratgdo::secplus2
 
