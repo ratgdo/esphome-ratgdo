@@ -1129,3 +1129,49 @@ def test_a_check_not_settled_awake_ignores_the_gap(dry: Door) -> None:
     leave_open(dry).obstruction_checks(50, RATE, awake=False, gap_us=2000000)
     beam_reads(dry, [RATE] * 5)
     assert dry.state == "CLOSING", dry.trace()
+
+
+def stays_blocked(d: Door, ms: int) -> Door:
+    return d.obstruction_checks(ms, 0, line_high=True)
+
+
+def clears_once(d: Door, m: int) -> None:
+    """OBSTRUCTED never dropped out, and the beam's first pulses clear it."""
+    assert d.obstructions(m) == ["CLEAR", "OBSTRUCTED"], d.trace(m)
+    beam_reads(d, [5, RATE, RATE])
+    assert d.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], d.trace(m)
+
+
+@pytest.mark.parametrize("first", [0, 4, 13])
+def test_a_beam_blocked_until_the_door_is_open_stays_obstructed(
+    dry: Door, first: int
+) -> None:
+    """Blocked during a check that still counts `first` pulses, through the reversal and the opening,
+    and for a minute at the open limit."""
+    dry.durations(10, 10).open_limit(True)
+    m = dry.mark()
+    beam_reads(dry, [RATE] * BLOCK)
+    beam_reads(dry.open_limit(False), [RATE] * 10 + [first])
+    stays_blocked(dry, 10000)
+    assert dry.state == "OPENING", dry.trace(m)
+    stays_blocked(dry.open_limit(True), 60000)
+    assert dry.states(m) == ["CLOSING", "OPENING", "OPEN"], dry.trace(m)
+    clears_once(dry, m)
+
+
+@pytest.mark.parametrize("pause", [0, 1000, 1500])
+def test_a_beam_blocked_until_the_encoder_reads_open_stays_obstructed(
+    dc: Door, pause: int
+) -> None:
+    """The opener pauses before it reverses, at 1.5 s long enough to read STOPPED."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.obstruction_checks(BLOCK * 50, RATE).close().steps(4, -1, 300)
+    stays_blocked(dc.obstruction_checks(750, RATE), 50 + pause)
+    for _ in range(3):
+        stays_blocked(dc.steps(1, +1), 450)
+    dc.soft_stop_steps(51, +1)
+    stays_blocked(dc, 60000)
+    assert dc.state == "OPEN", dc.trace(m)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+    clears_once(dc, m)
