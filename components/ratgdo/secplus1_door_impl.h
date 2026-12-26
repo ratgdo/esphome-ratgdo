@@ -4,11 +4,10 @@
 // includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
-// Host supplies enqueue_transmit_(), settle_front_(), do_transmit_if_pending_() and transmit_byte_();
-// the hub received() for each state, obstruction_state, flags_.move_to_position,
-// door_pending_, set_timeout() and cancel_timeout().
-// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
-// door_command_removed().
+// Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_() and
+// transmit_byte_(); the hub received() for each state, obstruction_state, flags_.move_to_position, door_pending_,
+// set_timeout() and cancel_timeout(). DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(),
+// effective_state_() and door_command_removed().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -108,9 +107,9 @@ template<typename Host> void Secplus1Door<Host>::door_press_skipped() {
 template<typename Host> DoorAction Secplus1Door<Host>::cancel_queued_door_commands() {
   this->to_position_ = false;
   this->correcting_ = false;  // every new command comes by here, one ratgdo sends after a delay does not
-  this->replaces_open_ = false;
   DoorAction removed = this->stop_waiting_();
   const bool queued = this->door_press_queued_;
+  this->replaces_open_ = queued && this->press_for_ == DoorAction::OPEN;
   if (queued) {
     this->remove_door_press_();
     removed = this->press_for_;
@@ -137,10 +136,9 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
   ESP_LOG1(TAG, "Door action: %s, door state: %s", LOG_STR_ARG(DoorAction_to_string(action)),
            LOG_STR_ARG(DoorState_to_string(state)));
   this->drop_sequence();
-  // The last command wins: it calls off a press not sent yet
-  if (this->door_press_queued_) {
-    this->remove_door_press_();
-  }
+  // The last command wins. A new one has called off a press not sent yet; the STOP that ends a move to a position
+  // comes straight here
+  this->remove_door_press_();
 
   if (action == DoorAction::STOP && this->to_position_) {
     this->correcting_ = true;  // the one that ends the move: a user's Stop has ended it already
@@ -215,10 +213,8 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   if (state_at_rest(this->door_state_)) {
     this->set_door_moving(true);
   }
-  if (!this->door_press_queued_) {  // else the press still waiting is its press
-    this->door_press_queued_ = true;
-    this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
-  }
+  this->door_press_queued_ = true;
+  this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
 }
 
 // No answer to the last press comes any more: the door did not move, and its last move is the one before

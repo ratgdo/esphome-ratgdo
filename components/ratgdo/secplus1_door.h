@@ -220,8 +220,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
   }
-  // The door press is the next byte to go out. True if the blocked beam rules it out (press_ruled_out_()), however
-  // long it waited: it is called off
+  // The door press is the next byte to go out. True if the blocked beam rules it out, however long it waited: it has
+  // left the queue then
   bool door_press_ruled_out() {
     if (!this->press_ruled_out_()) {
       return false;
@@ -257,10 +257,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->host_()->remove_transmit_(press);
     return false;
   }
-  // The door press waiting in the transmit queue is called off
+  // Calls off the door press waiting in the transmit queue, if there is one
   void remove_door_press_() {
     this->door_press_queued_ = false;
-    this->replaces_open_ = this->press_for_ == DoorAction::OPEN;
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
   // One more press for action, for the last command or the next step of its sequence

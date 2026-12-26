@@ -21,6 +21,7 @@ from .test_secplus1 import _emulated_panel
 
 DOOR_PRESS = "30"
 DOOR_RELEASE = "31"
+LIGHT_PRESS = "32"
 LOCK_PRESS = "34"
 LOCK_RELEASE = "35"
 QUERY_DOOR_STATUS = "38"

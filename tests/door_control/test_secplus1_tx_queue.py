@@ -9,11 +9,10 @@ from random import Random
 import pytest
 
 from .door import Door
-from .test_secplus1_press_order import DOOR_PRESS, LOCK_PRESS
+from .test_secplus1_press_order import DOOR_PRESS, LIGHT_PRESS, LOCK_PRESS
 
 FULL = "Queue full"
 PLACES = 9
-LIGHT_PRESS = "32"
 PRESSES = {DOOR_PRESS, LIGHT_PRESS, LOCK_PRESS}
 # What a user and the bus do to it; the door presses come often, for their queries
 STEPS = [
@@ -52,20 +51,20 @@ def test_bytes_due_together_go_out_in_the_order_given(sp1: Door) -> None:
     assert sp1.sent(mark) == [LOCK_PRESS, DOOR_PRESS]
 
 
-def test_a_press_called_off_and_asked_for_again_goes_out_once(sp1: Door) -> None:
+def _called_off(sp1: Door, light_presses: int) -> list[str]:
+    """The presses sent after a lock, a light and a door press and more light presses, all while the bus is busy."""
     sp1.other_status()
     mark = sp1.mark()
     sp1.toggle_lock().toggle_light().toggle().run(50, busy=True)
-    sp1.toggle_light().run(50, busy=True)
-    sp1.toggle_light().run(3000)
-    sent = [byte for byte in sp1.sent(mark) if byte in PRESSES]
-    assert sent == [LOCK_PRESS, DOOR_PRESS, LIGHT_PRESS]
+    for _ in range(light_presses):
+        sp1.toggle_light().run(50, busy=True)
+    sp1.run(3000)
+    return [byte for byte in sp1.sent(mark) if byte in PRESSES]
 
 
 def test_a_press_called_off_leaves_the_others_in_their_order(sp1: Door) -> None:
-    sp1.other_status()
-    mark = sp1.mark()
-    sp1.toggle_lock().toggle_light().toggle().run(50, busy=True)
-    sp1.toggle_light().run(3000)
-    sent = [byte for byte in sp1.sent(mark) if byte in PRESSES]
-    assert sent == [LOCK_PRESS, DOOR_PRESS]
+    assert _called_off(sp1, light_presses=1) == [LOCK_PRESS, DOOR_PRESS]
+
+
+def test_a_press_called_off_and_asked_for_again_goes_out_once(sp1: Door) -> None:
+    assert _called_off(sp1, light_presses=2) == [LOCK_PRESS, DOOR_PRESS, LIGHT_PRESS]

@@ -392,7 +392,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
     # is the same STOP, so it must not add a third toggle that restarts the door
     sp1.stop().run(600).opener("OPENING").stop().run(600).opener("STOPPED").wait(3000)
-    assert sp1.sent(m).count("30") == 2, sp1.trace(m)
+    assert sp1.presses(m) == 2, sp1.trace(m)
 
 
 def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
@@ -669,7 +669,7 @@ def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) ->
 
 
 def test_light_status_after_a_cancelled_press_is_not_held(sp1: Door) -> None:
-    """A cancelled press goes nowhere, so the polls while it waits for its slot are not held: a
+    """A cancelled press goes nowhere, so the polls after it are not held: a
     wall button press meanwhile is published once two polls confirm it."""
     sp1.other_status(LIGHT_OFF)
     m = sp1.mark()
@@ -828,9 +828,8 @@ def _light_off(sp1: Door) -> Door:
 def test_cancelled_light_press_does_not_delay_a_door_press(
     sp1: Door, panel: Callable[[Door], Door]
 ) -> None:
-    """A light press cancelled before it goes out is dropped without taking its turn: the door
-    press queued behind it goes out first, in the same emulation slot (250 ms apart) or at once,
-    not a slot later."""
+    """A cancelled light press does not hold up the door press asked for after it: that goes out in
+    the same emulation slot (250 ms apart) or at once, not a slot later."""
     panel(sp1)
     m, start = sp1.mark(), sp1.now
     sp1.light(True).light(False).toggle().run(1000)
@@ -844,7 +843,7 @@ def test_cancelled_light_press_does_not_take_an_emulation_slot_before_loop(
     sp1: Door,
 ) -> None:
     """The emulation's slot timer can fire before loop() has run since the light press was
-    cancelled: the slot still drops it and sends the door press queued behind it."""
+    cancelled: the slot sends the door press."""
     _emulated_panel(sp1)
     m = sp1.mark()
     # wait() runs the timers but not loop()
@@ -857,7 +856,7 @@ def test_cancelled_light_press_keeps_the_0x37_lock_press_gate(
     sp1: Door, loop_ms: int
 ) -> None:
     """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 poll. A
-    light press cancelled ahead of it sends nothing and does not hide it: loop() does not send
+    light press cancelled ahead of it sends nothing: loop() does not send
     the lock press between polls, and the next 0x37 poll sends it, not a door status query."""
     _panel_0x37(sp1)
     m = sp1.mark()

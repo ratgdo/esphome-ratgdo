@@ -18,7 +18,7 @@ static constexpr uint32_t BUTTON_SETTLE_TIMEOUT = 2000;
 // command wins by calling it off. The caller keeps the state asked for
 class ButtonPresses {
  public:
-  // The state asked for changed. True if that takes a press in the transmit queue, false if the one there leaves it
+  // The state asked for changed. True: queue a press. False: take out the one that waits
   bool ask() { return this->queued_ = !this->queued_; }
   // The press went out (releases: how many follow it), or one of its releases (0)
   void byte_sent(uint8_t releases, uint32_t now) {
