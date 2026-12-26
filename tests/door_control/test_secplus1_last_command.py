@@ -1311,9 +1311,6 @@ class CoarseEncoder(SlowPanel):
         return self
 
 
-@known_bug(
-    "With an encoder, the steps of a door ratgdo turned count as someone moving it by hand"
-)
 @pytest.mark.parametrize("phase", range(200, 750, 50))
 def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
     sp1_enc: Door, phase: int
