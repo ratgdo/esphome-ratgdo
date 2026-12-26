@@ -200,10 +200,12 @@ def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> Non
 def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     sp2: Door,
 ) -> None:
+    """The door reached OPEN before the STOP acted, so the log does not say that it stopped."""
     sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
     assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+    assert sp2.log_texts("sending CLOSE", m) == ["D Door came to rest, sending CLOSE"]
 
 
 def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
