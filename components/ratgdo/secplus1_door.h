@@ -6,11 +6,9 @@
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus1_button.h"
-#include "secplus1_panel.h"
 #include "secplus_door.h"
 #include "short_time.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 #include <utility>
@@ -80,10 +78,9 @@ static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
               "a light press must follow the last release");
 
-// The door command sequencing, door status and received command handling
-// of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
-// DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// The door command sequencing, door status and received command handling of Secplus1, split out so unit tests can build
+// it against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class that derives from
+// this one (CRTP): Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template<typename Host> class Secplus1Door : public SecplusSharedHooks {
  public:
@@ -322,6 +319,12 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   bool to_position_{false};  // press_for_ is a move to a position
   bool move_seen_{false};    // a report showed the last move: moved_down_ is not a guess
   bool moved_down_{false};   // the last move was down: from STOPPED a press opens the door
+  struct {
+    bool door_moving : 1;
+    bool is_0x37_panel : 1;
+    bool obstruction_pin : 1;     // the beam pin's last reading was a break
+    bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
+  } flags_{};
   // The state confirmed by the opener's reports (for the light and lock, the one asked for until they
   // settle), and in maybe_ the last report
   DoorState door_state_{DoorState::UNKNOWN};
@@ -330,12 +333,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   LightState maybe_light_state_{LightState::UNKNOWN};
   LockState lock_state_{LockState::UNKNOWN};
   LockState maybe_lock_state_{LockState::UNKNOWN};
-  struct {
-    bool door_moving : 1;
-    bool is_0x37_panel : 1;
-    bool obstruction_pin : 1;     // the beam pin's last reading was a break
-    bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
-  } flags_{};
 };
 
 }  // namespace esphome::ratgdo::secplus1

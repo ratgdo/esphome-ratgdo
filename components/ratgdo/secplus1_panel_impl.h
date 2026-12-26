@@ -15,38 +15,39 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::start_panel_search_() {
+template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::start_search_() {
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
-    if (this->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
-      this->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
+    if (this->emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
+      this->emulation_state_ = WallPanelEmulationState::WAITING;
     }
-    this->wall_panel_emulation_start_.set(millis());
+    this->search_start_.set(millis());
     this->late_panel_ = {};
     this->host_()->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
-    this->wall_panel_emulation_();
+    this->panel_step_();
   }
 }
 
-template<typename Host> void Secplus1Panel<Host>::wall_panel_emulation_(size_t index) {
-  auto &host = *this->host_();
-  if (this->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
-#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-    ESP_LOGD(TAG, "Forced wall panel emulation mode.");
-    // The first byte still waits for the next check, so the opener has settled after boot
-    this->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
-#else
-    ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
-
-    if (this->wall_panel_emulation_start_.age(millis()) > PANEL_SEARCH_MS) {
-      ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
-      this->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
-    }
-#endif
-
-    host.parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, PANEL_CHECK_MS,
-                                [this] { this->wall_panel_emulation_(); });
+template<typename Host> void Secplus1Panel<Host>::panel_step_(size_t index) {
+  if (this->emulation_state_ == WallPanelEmulationState::PANEL_SEEN) {
     return;
-  } else if (this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING) {
+  }
+  auto &host = *this->host_();
+  uint32_t delay = EMULATION_SLOT_MS;
+  if (this->emulation_state_ == WallPanelEmulationState::WAITING) {
+    delay = PANEL_CHECK_MS;
+    if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::ALWAYS) {
+      ESP_LOGD(TAG, "Forced wall panel emulation mode.");
+      // The first byte still waits for the next check, so the opener has settled after boot
+      this->emulation_state_ = WallPanelEmulationState::RUNNING;
+    } else {
+      ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
+
+      if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
+        ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
+        this->emulation_state_ = WallPanelEmulationState::RUNNING;
+      }
+    }
+  } else {
     if (this->late_panel_.window_slots-- == 0) {
       this->late_panel_ = {.window_slots = LATE_PANEL_WINDOW - 1, .polls = 0};
     }
@@ -60,25 +61,26 @@ template<typename Host> void Secplus1Panel<Host>::wall_panel_emulation_(size_t i
         index = SECPLUS1_POLLS_START;
       }
     }
-    host.parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, EMULATION_SLOT_MS,
-                                [this, index] { this->wall_panel_emulation_(index); });
   }
+  host.parent_()->set_timeout(TIMEOUT_WALL_PANEL_EMULATION, delay, [this, index] { this->panel_step_(index); });
 }
 
 template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::panel_poll_heard_(bool state_known) {
-  if (this->emulating()) {
-    if (++this->late_panel_.polls == LATE_PANEL_POLLS) {
+  if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::AUTO) {
+    if (this->emulating()) {
+      if (++this->late_panel_.polls == LATE_PANEL_POLLS) {
+        this->panel_seen_();
+      }
+    } else if (this->emulation_state_ == WallPanelEmulationState::WAITING && state_known) {
       this->panel_seen_();
     }
-  } else if (this->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING && state_known) {
-    this->panel_seen_();
   }
 }
 
 template<typename Host> void Secplus1Panel<Host>::panel_seen_() {
   if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::AUTO) {
     ESP_LOGD(TAG, "Wall panel detected");
-    this->wall_panel_emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
+    this->emulation_state_ = WallPanelEmulationState::PANEL_SEEN;
   }
 }
 

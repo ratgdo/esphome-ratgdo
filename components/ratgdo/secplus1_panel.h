@@ -60,32 +60,31 @@ static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counte
 template<typename Host> class Secplus1Panel {
  public:
   bool emulating() {
-    return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER &&
-           this->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING;
+    return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER && this->emulation_state_ == WallPanelEmulationState::RUNNING;
   }
 
  protected:
-  // If neither the door nor the light state comes in from a wall panel's polls and no panel starts up within
-  // PANEL_SEARCH_MS, emulate one. emulate_wall_panel "always" skips the search; "never" starts as if a panel was seen
-  inline void ESPHOME_ALWAYS_INLINE start_panel_search_();
+  // Emulates a panel if none is found within PANEL_SEARCH_MS. emulate_wall_panel "always" skips the search; "never"
+  // starts as if a panel was seen
+  inline void ESPHOME_ALWAYS_INLINE start_search_();
   // The next check of the search, or the emulated panel's next slot, which sends byte index of SECPLUS1_STATES
-  void wall_panel_emulation_(size_t index = 0);
+  void panel_step_(size_t index = 0);
   // A poll that ratgdo did not send: a wall panel's, or noise. During the search a panel is there once
   // the door or light state is known, while emulating after LATE_PANEL_POLLS of them
   inline void ESPHOME_ALWAYS_INLINE panel_poll_heard_(bool state_known);
   // A door release that ratgdo did not send: during the search it is a panel that starts up
   inline void ESPHOME_ALWAYS_INLINE panel_release_heard_() {
-    if (this->wall_panel_emulation_state_ == WallPanelEmulationState::WAITING) {
+    if (this->emulation_state_ == WallPanelEmulationState::WAITING) {
       this->panel_seen_();
     }
   }
-  // There is a wall panel: ratgdo does not emulate one until it restarts
+  // There is a wall panel
   void panel_seen_();
 
   Host *host_() { return static_cast<Host *>(this); }
 
-  ShortTime wall_panel_emulation_start_;
-  WallPanelEmulationState wall_panel_emulation_state_{EMULATION_AT_BOOT};
+  ShortTime search_start_;
+  WallPanelEmulationState emulation_state_{EMULATION_AT_BOOT};
   struct {
     uint8_t window_slots : 4;  // emulation slots until polls starts over
     uint8_t polls : 4;         // polls read that ratgdo did not send

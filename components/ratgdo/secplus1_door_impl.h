@@ -5,9 +5,10 @@
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(),
-// transmit_byte_() and what Secplus1Panel has; the hub received() for each state, obstruction_state,
-// flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout(). DoorControl supplies door_action(),
-// door_sent_(), arm_pending_expiry_(), effective_state_() and door_command_removed().
+// transmit_byte_(), emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received()
+// for each state, obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
+// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
+// door_command_removed().
 
 #ifdef RATGDO_SECPLUS1_DOOR_IMPL
 
@@ -365,7 +366,7 @@ template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
   this->light_state_ = LightState::UNKNOWN;
   // No 0x39 poll goes out while the search runs, so the opener's answer would not be renewed
   this->drop_opener_obstruction();
-  this->host_()->start_panel_search_();
+  this->host_()->start_search_();
 }
 
 template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd) {
@@ -466,7 +467,7 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
     this->parent_()->received(ButtonState::PRESSED);
   }
   // After its answer was read, which can be what makes the state known
-  if (EMULATE_WALL_PANEL == EmulateWallPanel::AUTO && !own && is_poll(static_cast<uint8_t>(cmd.req))) {
+  if (!own && is_poll(static_cast<uint8_t>(cmd.req))) {
     this->host_()->panel_poll_heard_(this->door_state_ != DoorState::UNKNOWN ||
                                      this->light_state_ != LightState::UNKNOWN);
   }

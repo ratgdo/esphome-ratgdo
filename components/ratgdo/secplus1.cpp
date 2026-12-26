@@ -83,10 +83,10 @@ void Secplus1::transmit_byte_(uint32_t value) {
 
 }  // namespace esphome::ratgdo::secplus1
 
-// The wall panel search and emulation (secplus1_panel.h); it uses TAG
+// The wall panel search and emulation (secplus1_panel.h)
 #define RATGDO_SECPLUS1_PANEL_IMPL
 #include "secplus1_panel_impl.h"
-// Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
+// Secplus1's door sequencing (secplus1_door.h)
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
 // Secplus1's packet reader (secplus1_receive.h)

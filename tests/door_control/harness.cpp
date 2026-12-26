@@ -45,6 +45,7 @@
 #ifdef ECHO_HANDLING  // the reader and received commands as on an ESP8266; the rest is not an ESP8266's
 #define USE_ESP8266
 #endif
+#include "secplus1_panel.h"
 #include "secplus1_receive.h"
 #undef USE_ESP8266
 #include "secplus1_transmit.h"
