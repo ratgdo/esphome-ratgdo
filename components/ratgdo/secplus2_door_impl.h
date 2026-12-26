@@ -224,9 +224,6 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
   switch (cmd.type()) {
     case CommandType::STATUS:
       this->status_received_(cmd);
-      if (to_DoorState(cmd.nibble(), DoorState::UNKNOWN) == DoorState::CLOSED) {
-        ratgdo->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
-      }
       return;
     case CommandType::LIGHT:
       ratgdo->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
@@ -279,6 +276,9 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   }
   if constexpr (RATGDO_BATTERY_STATE_OBSERVED) {
     this->check_battery_(cmd.byte1);
+  }
+  if (door_state == DoorState::CLOSED) {
+    ratgdo->close_refused = CloseRefusedState::NO;  // the OBST_2 that says so is sent once and may be lost
   }
 }
 
