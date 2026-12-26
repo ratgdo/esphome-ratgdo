@@ -1212,25 +1212,23 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     assert pressed(sp2, m) == [press_packet(OPEN)] * 2
 
 
+def stopped_halfway(door: Door) -> Door:
+    """At 50 %, 20 s from end to end."""
+    door.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    door.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    return door
+
+
 @pytest.mark.parametrize("down", [0.0, 0.2], ids=["same", "lower"])
 def test_position_move_against_an_unanswered_press_stops_first(
     sp2: Door, down: float
 ) -> None:
     """After an Open from part way, a move to the same position or a lower one before OPENING is
     reported stops the door first."""
-    sp2.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2.open().wait(300)
+    stopped_halfway(sp2).open().wait(300)
     m = sp2.mark()
     sp2.position(sp2.door_position - down).wait(300)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
-
-
-def stopped_halfway(door: Door) -> Door:
-    """At 50 %, 20 s from end to end."""
-    door.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    door.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    return door
 
 
 BOTH_WAYS = pytest.mark.parametrize(
@@ -1274,9 +1272,7 @@ def test_position_move_reported_late_is_stopped(
 def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
     """A move whose OPEN got no answer is replaced by a move down held back by the closing delay:
     the first move's STOP must not go out in its place, and the CLOSE gets its own STOP."""
-    sp2_delay.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2_delay.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2_delay.position(0.7).wait(2600)
+    stopped_halfway(sp2_delay).position(0.7).wait(2600)
     m = sp2_delay.mark()
     sp2_delay.closing_delay(5).position(0.3).wait(5300)
     sp2_delay.sp2_status("CLOSING").wait(5000)
