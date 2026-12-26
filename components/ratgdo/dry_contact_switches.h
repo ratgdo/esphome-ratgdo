@@ -4,6 +4,7 @@
 
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
+#include "hook_bases.h"
 #include "ratgdo_state.h"
 #include "scheduler_ids.h"
 
@@ -19,8 +20,9 @@ namespace esphome::ratgdo::dry_contact {
 // and between them only the presses sent say where the door goes, as nothing shows what a press does.
 // DryContactEncoder (dry_contact_encoder.h) has the same functions for a board with one. A base of
 // DryContactDoor, whose DoorControl hooks the public functions are. The definitions are in
-// dry_contact_switches_impl.h, compiled with DoorControl's by door_control.cpp
-class DryContactSwitches {
+// dry_contact_switches_impl.h, compiled with DoorControl's by door_control.cpp.
+// No encoder shows a door that goes the wrong way: NoWrongWayCorrection
+class DryContactSwitches : public NoWrongWayCorrection {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   // Limit switches report only the ends
@@ -56,12 +58,6 @@ class DryContactSwitches {
   // The one button starts a door at rest: the opener missed the press, reversed the door before its
   // limit switch released, or the door has arrived
   template<typename Door> static bool stop_starts_door(Door &door) { return state_at_end(*door.door_state); }
-  // No encoder shows a door that goes the wrong way
-  template<typename Door> static void direction_intended(Door &, int8_t) {}
-  template<typename Door> static void correction_dir_set(Door &, DoorPending) {}
-  template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
-  template<typename Door> static void correction_called_off(Door &) {}
-  template<typename Door> static void correct_direction(Door &, DoorState) {}
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
