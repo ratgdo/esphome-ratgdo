@@ -51,6 +51,8 @@ class TxQueue {
  public:
   // False when there is no room, which the size rules out
   bool add(TxCommand added);
+  // Takes request out; the others keep their order
+  void remove(CommandType request);
   bool empty() const { return this->count_ == 0; }
   TxCommand front() const { return this->entries_[this->count_ - 1]; }
   void pop() { this->count_--; }
@@ -77,6 +79,8 @@ template<typename Host> class Secplus1Transmit {
   // Queues a byte due at time; any value, 0 included, is a due time (the clock wraps to 0). Dropped with a
   // warning when the queue has no room
   void enqueue_transmit_(CommandType cmd, uint32_t time);
+  // A press not sent yet is called off
+  void remove_transmit_(CommandType press) { this->pending_tx_.remove(press); }
   // The front of the queue if it is due, which settle_front_() may still hold back or drop
   optional<CommandType> due_front_();
   bool do_transmit_if_pending_();
@@ -85,7 +89,7 @@ template<typename Host> class Secplus1Transmit {
   // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)
   static constexpr uint8_t held_bit(CommandType cmd) { return (1 << ((static_cast<uint8_t>(cmd) >> 1) & 7)) & 0b101; }
   // The byte to send next, if one is due. First clears the front of what cannot go out, so that does
-  // not take the turn of the byte after it: a cancelled press leaves the queue, and a
+  // not take the turn of the byte after it: a door press the beam rules out leaves the queue, and a
   // press whose last release still waits is looked at again PRESS_RETRY_MS later (a status query due by then
   // may go ahead of it)
   optional<CommandType> settle_front_();

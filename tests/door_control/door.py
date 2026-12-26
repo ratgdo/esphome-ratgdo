@@ -290,7 +290,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_subscribe_twice": ([ctypes.c_int], None),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
-        "dc_set_closing_delay": ([h, ctypes.c_uint32], None),
+        "dc_set_closing_delay": ([h, ctypes.c_uint8], None),
         "dc_set_obstruction_detected": ([h, ctypes.c_int], None),
         "dc_duration": ([h, ctypes.c_int], ctypes.c_float),
         "dc_open": ([h], None),
