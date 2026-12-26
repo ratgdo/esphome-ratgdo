@@ -208,7 +208,7 @@ class EncoderTracker {
     this->min_ = this->max_ = this->last_ = 0;
     this->min_cal_ = this->max_cal_ = false;
   }
-  // The steps taken were no move, or one that is over: end_move() then finds none
+  // No move is under way: the steps taken were none, or it is over
   void forget_move() {
     this->travel_dir_ = 0;
     this->move_gaps_ = 0;
