@@ -41,8 +41,6 @@ void RATGDOComponent::setup() {
 
   this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
-  this->encoder_setup_();
-
   // many things happening at startup, use some delay for sync
   this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
   ESP_LOGD(TAG, " _____ _____ _____ _____ ____  _____ ");
