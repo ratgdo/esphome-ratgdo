@@ -72,6 +72,15 @@ class EncoderDoor(Board):
         """The door goes that far on a command."""
         return self.command("Door", up).steps([STEP_MS] * steps, up=up)
 
+    def until_pressed(self) -> EncoderDoor:
+        """The next press of the button, once the door is seen at rest."""
+        waited = 0
+        while not self.pin(BUTTON_PIN):
+            assert waited < AT_REST_MS
+            self.wait(100)
+            waited += 100
+        return self
+
     def moves(self, *, up: bool) -> EncoderDoor:
         """The door goes all the way on a command, and stays there."""
         return self.command("Door", up).steps(WHOLE_MOVE, up=up).wait(AT_REST_MS)
@@ -115,6 +124,25 @@ def test_a_position_asked_for_stops_the_door_on_the_way(door: EncoderDoor) -> No
     assert not door.pin(BUTTON_PIN)
     door.steps([gap] * 2, up=True)
     assert door.pin(BUTTON_PIN)
+
+
+def test_a_position_behind_a_moving_door_stops_and_turns_it(door: EncoderDoor) -> None:
+    door.moves(up=True).moves(up=False).part_way(30, up=True)
+    door.command("Door", 0.3).wait(100)
+    assert door.pin(BUTTON_PIN)  # stops it
+    door.wait(PRESS_MS)
+    assert not door.pin(BUTTON_PIN)
+    door.until_pressed()
+    door.steps([STEP_MS] * 5, up=False).wait(100)
+    assert door.cover[1] == COVER_CLOSING
+
+
+def test_the_last_position_wins_while_the_door_stops(door: EncoderDoor) -> None:
+    door.moves(up=True).moves(up=False).part_way(20, up=True)
+    door.command("Door", 0.1).wait(PRESS_MS + 200)
+    door.command("Door", 0.8).until_pressed()
+    door.steps([STEP_MS] * 5, up=True).wait(100)
+    assert door.cover[1] == COVER_OPENING
 
 
 def test_the_durations_of_whole_moves_show(door: EncoderDoor) -> None:
