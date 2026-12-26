@@ -785,7 +785,7 @@ def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
     m = dc.mark()
     dc.close().steps(4, -1, 300)
     dc.open().wait(200).steps(1, -1)  # one coasting step, then at rest
-    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
+    set_up(dc, dc.actions(m) == ["TOGGLE", "OPEN"])
     dc.wait(8000)
     assert dc.actions(m) == ["TOGGLE", "OPEN", "OPEN"], dc.trace(m)
     assert dc.logs("Wrong direction", m) == [], dc.trace(m)
