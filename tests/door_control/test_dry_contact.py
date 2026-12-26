@@ -274,6 +274,9 @@ def test_stop_mid_travel_without_an_encoder_settles_to_stopped(dry: Door) -> Non
     m = dry.mark()
     dry.stop().wait(3000)
     assert dry.state == "STOPPED", dry.trace(m)
+    assert dry.log_texts("No stop report", m) == [
+        "D No stop report on this board; taking the door as stopped"
+    ]
 
 
 def test_second_stop_after_a_settled_stop_without_an_encoder_is_not_sent(
