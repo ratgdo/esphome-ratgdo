@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door
+from .door import SOFT_STOP_GAPS, Door, known_bug
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -328,6 +328,157 @@ def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) 
     m = dc.mark()
     dc.open().steps(20, +1, 150).close().steps(20, +1, 150).stop().wait(1000)
     assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+# A Toggle that starts the door a Stop has just stopped
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+@pytest.mark.parametrize("stop_after_ms", [600, 1500])
+@pytest.mark.parametrize("toggle_after_ms", [700, 1500])
+def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
+    dc: Door, toggle_after_ms: int, stop_after_ms: int
+) -> None:
+    """The first step comes later than the Stop, or the door reads STOPPED between the two presses."""
+    dc.calibrated(at=50).open().steps(10, +1, 150).stop().wait(toggle_after_ms)
+    m = dc.mark()
+    dc.toggle().wait(stop_after_ms).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+@pytest.mark.parametrize("command", ["open", "close"])
+def test_stop_goes_out_after_a_toggle_replaced_what_waited_for_the_stop(
+    dc: Door, command: str
+) -> None:
+    """The Close or the Open sent a STOP first, and the Toggle starts the door that one stopped."""
+    way = {"open": -1, "close": +1}[command]
+    first = {"open": "close", "close": "open"}[command]
+    getattr(dc.calibrated(at=50), first)()
+    dc.steps(10, way, 150)
+    getattr(dc, command)()
+    dc.wait(700)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+def test_stop_goes_out_after_a_toggle_replaced_a_position_move_that_waited(
+    dc: Door,
+) -> None:
+    dc.durations(15, 15).calibrated(at=50).open().steps(10, +1, 150).position(0.2)
+    dc.wait(700)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_a_stop_does_not_open_a_door_that_just_closed_the_last_steps(dc: Door) -> None:
+    """The move is too short to read CLOSING first."""
+    dc.calibrated(at=3)
+    m = dc.mark()
+    dc.close().wait(300).steps(3, -1, 150).wait(750).stop().wait(1000)
+    assert len(dc.actions(m)) == 1, dc.trace(m)
+    assert dc.state == "CLOSED", dc.trace(m)
+
+
+def test_stop_goes_out_after_a_toggle_once_the_door_reads_stopped(dc: Door) -> None:
+    dc.calibrated(at=50).open().steps(10, +1, 150).stop().wait(2500)
+    assert dc.state == "STOPPED", dc.trace()
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+def test_stop_goes_out_after_a_toggle_started_a_door_stopped_before_its_first_step(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=50).open().wait(700).stop().wait(2000)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_stop_after_a_toggle_stopped_a_door_that_missed_the_stop_sends_nothing(
+    dc: Door,
+) -> None:
+    """The door steps for longer than it could coast, so the Toggle stopped it: a Stop would start it again."""
+    dc.calibrated(at=20).open().steps(10, +1, 150).stop().steps(20, +1, 150)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+# An opener that reverses a closing door on the Stop's press
+
+
+@pytest.mark.parametrize("wait_ms", [100, 1500])
+def test_stop_after_a_toggle_stopped_a_reversed_door_sends_nothing(
+    dc: Door, wait_ms: int
+) -> None:
+    """The Toggle stops the opening door: a Stop after it would start it again."""
+    dc.calibrated(at=60).close().steps(10, -1, 150).stop().steps(5, +1, 150)
+    assert dc.state == "OPENING", dc.trace()
+    m = dc.mark()
+    dc.toggle().wait(wait_ms).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug("A Stop the opener answered by reversing the door is not pressed again")
+def test_a_repeated_stop_stops_a_reversed_door(dc: Door) -> None:
+    dc.calibrated(at=60).close().steps(10, -1, 150).stop().steps(5, +1, 150)
+    m = dc.mark()
+    dc.stop().wait(1000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+# A Toggle around the wrong-direction correction, or called off
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+def test_stop_goes_out_after_a_toggle_that_followed_the_corrections_stop(
+    dc: Door,
+) -> None:
+    """The door went up for a Close; the correction stopped it and the Toggle starts it again."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().wait(700).steps(6, +1, 150).wait(500)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+    dc.toggle().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP", "TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug("The correction's STOP follows a Toggle that replaced it")
+def test_a_toggle_calls_off_the_corrections_stop_after_a_stop_replaced_its_retry(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.close().wait(700).steps(3, +1, 100).stop().toggle().wait(3000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+@known_bug("A Toggle that replaced a waiting Close forgets its STOP went out")
+def test_a_toggle_that_replaced_a_waiting_close_and_is_called_off_leaves_one_stop(
+    dc: Door,
+) -> None:
+    """The Close's STOP is still pressed: the Toggle waits for its release, and the Stop calls it off."""
+    dc.calibrated(at=50).open().steps(10, +1, 150)
+    m = dc.mark()
+    dc.close().wait(100).toggle().wait(100).stop().wait(3000)
+    assert dc.actions(m) == ["STOP"], dc.trace(m)
 
 
 class OneButton:
