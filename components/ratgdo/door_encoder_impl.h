@@ -140,7 +140,6 @@ template<typename Host> void DoorEncoder<Host>::show_arrived_() {
     auto &host = *this->host_();
     // Not with a command waiting for the stop: it would go out ahead of the one that replaces it
     if (!host.door_command_pending() && host.encoder_.calibrated() && host.encoder_.arrived_at(millis())) {
-      host.cancel_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED);
       this->check_encoder_stopped();
     }
   }
@@ -310,6 +309,8 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
   ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", host.encoder_.count(), host.encoder_.min_count(),
            host.encoder_.max_count(), host.encoder_.direction());
   if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    // Called before its time: shown as arrived, or a press starts the next move
+    host.cancel_timeout(TIMEOUT_ENCODER_STOPPED);
     // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
     // move's timer would now restart it. A move queued behind a STOP arms its own below
     host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);

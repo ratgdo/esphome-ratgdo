@@ -17,7 +17,6 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
     // The pulse before this one stopped the door, so this one starts it, and a Stop after it is no repeat. The
     // move before ends here: its end, shown later, would be taken for the new one's
     if (door.encoder_.moving()) {
-      door.cancel_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED);
       door.check_encoder_stopped();
     }
     door.clear_pending_();
