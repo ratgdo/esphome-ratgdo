@@ -82,6 +82,10 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
     return;  // at an end no read is armed, and a reversal keeps the one its move armed
   }
   const bool opens = state == DoorState::OPENING;
+  if (door.protocol_.press_out_.direction() == way_for(!opens)) {
+    // Someone else's move, after a press the opener ignored: a move to a position does not stop it
+    door.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  }
   // #298: a close from CLOSED keeps the read its CLOSE armed
   if (opens || from != DoorState::CLOSED || !door.protocol_.door_flags_.status_read_armed) {
     read_status_unless_at(door, end_for(opens), door.duration_(opens));
@@ -155,11 +159,6 @@ template<typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door &door, DoorState door_state, bool from_opener) {
   if (from_opener) {
     door.protocol_.press_out_.reported(door_state);  // a state from the encoder count is not the opener's answer
-    if (state_moving(door_state) &&
-        door.protocol_.press_out_.direction() == way_for(door_state == DoorState::CLOSING)) {
-      // The door moves against the last press: the STOP of a move to a position is not for this move
-      door.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-    }
     door_state = closed_mark_shown(door, door_state);
     encoder_direction_reported(door, door_state);
   }
