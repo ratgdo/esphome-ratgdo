@@ -93,6 +93,7 @@ Useful entry points:
 | `components/ratgdo/hub_vehicle.{h,cpp}`         | `HubVehicle`: the vehicle sensors, a base of `RATGDOComponent`: whether a car is within the target distance of the distance sensor, and whether it arrives or leaves; empty, and its `.cpp` left out, without a vehicle sensor configured |
 | `components/ratgdo/hub_secplus2.{h,cpp}`       | `HubSecplus2`: the values only Security+ 2.0 reports (openings, paired devices, learn, auto close, battery, light button, close refused) and what stores them, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty, and its `.cpp` left out, on the other protocols |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
+| `components/ratgdo/hook_bases.h`                | the empty answers to the DoorControl hooks of a feature more than one protocol class does without, in bases a class names |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by both door classes |
 | `components/ratgdo/secplus_encoder{,_impl}.h`   | `SecplusEncoderHooks`: the encoder direction both Security+ versions learn from the opener's reports, nothing on a board without an encoder; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_encoder.h`          | `Secplus2Encoder`: what Security+ 2.0 asks the encoder about the closed end, and the answers without one |
@@ -276,7 +277,11 @@ or the `_impl.h` compiled with it) and call it through a hook:
   `DoorControl` passes a value. The contract has no defaults:
   every protocol states its answer.
 - An answer both Security+ protocols share goes in
-  `SecplusSharedHooks` (`secplus_door.h`).
+  `SecplusSharedHooks` (`secplus_door.h`). A group of hooks for
+  one feature that classes of different protocols do without (the
+  wrong-direction correction, press planning) goes in a base in
+  `hook_bases.h`, which each class names. A hook that is empty for a
+  reason of the protocol's own stays in its class.
 - A flag may select code in `DoorControl` with `if constexpr` when
   it is named for a behaviour any protocol could have
   (`REPORTS_STOPS`), not for a protocol, and the code

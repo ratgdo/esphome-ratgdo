@@ -3,6 +3,7 @@
 #ifdef PROTOCOL_DRYCONTACT
 
 #include "esphome/core/helpers.h"
+#include "hook_bases.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -17,8 +18,9 @@ namespace esphome::ratgdo::dry_contact {
 // state, and shows where each press sends the door, so one that goes the wrong way is corrected. The YAML
 // check allows no limit switches with it. DryContactSwitches (dry_contact_switches.h) has the same functions
 // for a board without one. A base of DryContactDoor, whose DoorControl hooks the public functions are. The
-// definitions are in dry_contact_encoder_impl.h, compiled with DoorControl's by door_control.cpp
-class DryContactEncoder {
+// definitions are in dry_contact_encoder_impl.h, compiled with DoorControl's by door_control.cpp.
+// The encoder sees where a press sends the door: NoPressPlanning
+class DryContactEncoder : public NoPressPlanning {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = true;
   // Its stopped watchdog reports a stop mid-travel
@@ -42,10 +44,6 @@ class DryContactEncoder {
     door.door_at_rest_(*door.door_state);
     return true;
   }
-  // The encoder sees where a press sends the door
-  template<typename Door> static constexpr bool multi_press(Door &, DoorAction, DoorAction) { return false; }
-  template<typename Door> static constexpr bool move_press_reverses(Door &, float, float) { return false; }
-  template<typename Door> static constexpr bool stop_press_reversed(Door &, DoorState, DoorPending) { return false; }
   // The one button starts a door at rest: the opener missed the press, or the door has arrived
   template<typename Door> static bool stop_starts_door(Door &door) {
     return !door.encoder_.moving() && state_at_end(*door.door_state);  // moving: its first steps from the end
@@ -113,7 +111,7 @@ class DryContactEncoder {
     door.encoder_.intend(0);
     door.encoder_.intent_sent();
   }
-  // No command runs again: multi_press()
+  // No command runs again: NoPressPlanning
   template<typename Door> static void rerun_called_off(Door &) {}
   template<typename Door> static void waiting_press_called_off(Door &door) {
     if (door.moving_(*door.door_state)) {
