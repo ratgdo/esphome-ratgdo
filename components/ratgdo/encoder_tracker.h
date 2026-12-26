@@ -281,7 +281,7 @@ class EncoderTracker {
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
   // reversed), and stopped by itself later
   bool take_stop_sent() {
-    const bool stopped = this->stop_commanded_ms_ != 0 && !this->past_coast_();
+    const bool stopped = this->stop_commanded_ms_ != 0 && !this->stop_missed();
     this->stop_commanded_ms_ = 0;
     return stopped;
   }
