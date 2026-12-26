@@ -1,11 +1,10 @@
 #pragma once
 
-// Secplus1Door's obstruction sources: the beam pin and the opener's answer to the wall panel's 0x39
-// poll, shown together. These definitions are compiled once, with DoorControl's, by door_control.cpp, which
-// defines RATGDO_SECPLUS1_OBSTRUCTION_IMPL (the guard keeps them out of ESPHome's main.cpp).
+// Secplus1Door's obstruction sources: the beam pin and the opener's answer to the wall panel's 0x39 poll, shown
+// together. These definitions are compiled once, with DoorControl's, by door_control.cpp.
 // The hub, which shows the result, lets Secplus1Door in as a friend.
 
-#ifdef RATGDO_SECPLUS1_OBSTRUCTION_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus1_door.h"
 
@@ -61,4 +60,4 @@ template<typename Host> void Secplus1Door<Host>::publish_obstruction_sources_() 
 
 }  // namespace esphome::ratgdo::secplus1
 
-#endif  // RATGDO_SECPLUS1_OBSTRUCTION_IMPL
+#endif  // RATGDO_IMPL

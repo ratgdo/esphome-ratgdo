@@ -1,8 +1,8 @@
 #pragma once
-// Definitions of DoorControl (door_control.h). Compiled once, by door_control.cpp, which defines
-// RATGDO_DOOR_CONTROL_IMPL and has TAG, the scheduler IDs and the logging macros in scope.
-// ESPHome includes every component header in main.cpp, where none of these exist, so without the
-// define this file is empty.
+// Definitions of DoorControl (door_control.h). Compiled once, by door_control.cpp, which has TAG, the
+// scheduler IDs and the logging macros in scope.
+// ESPHome includes every component header in main.cpp, where none of these exist, so every _impl.h is
+// empty without RATGDO_IMPL. The .cpp that compiles it defines that ahead of its first _impl.h.
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STATE, LOG_STR_ARG, DoorState_to_string,
@@ -12,7 +12,7 @@
 // Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
 // door header (DoorProtocolContract), and what a door encoder adds is a call into the base,
 // DoorEncoder (door_encoder.h), which has an answer for a board without one.
-#ifdef RATGDO_DOOR_CONTROL_IMPL
+#ifdef RATGDO_IMPL
 
 #include "door_control.h"
 
@@ -680,4 +680,4 @@ template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks()
 
 }  // namespace esphome::ratgdo
 
-#endif  // RATGDO_DOOR_CONTROL_IMPL
+#endif  // RATGDO_IMPL

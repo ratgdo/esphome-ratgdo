@@ -1,5 +1,5 @@
 // DoorControl, DoorEncoder and the protocols' code that DoorControl calls, compiled once for
-// RATGDOComponent: each _impl.h is empty without the define ahead of it.
+// RATGDOComponent: each _impl.h is empty without RATGDO_IMPL.
 
 #include "common.h"
 #include "ratgdo.h"
@@ -16,9 +16,8 @@ ESPHOME_LOG_TAG(TAG, "ratgdo");
 using namespace scheduler_ids;
 }  // namespace esphome::ratgdo
 
-#define RATGDO_DOOR_CONTROL_IMPL
+#define RATGDO_IMPL
 #include "door_control_impl.h"
-#define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
 
 namespace esphome::ratgdo {
@@ -31,13 +30,11 @@ template class DoorEncoder<RATGDOComponent>;
 // What an encoder adds for both Security+ protocols, compiled here with DoorControl, which calls it
 // (secplus_encoder_impl.h)
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_ENCODER_IMPL
 #include "secplus_encoder_impl.h"
 #endif
 
 // Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h)
 #ifdef PROTOCOL_SECPLUSV2
-#define RATGDO_SECPLUS2_PRESS_IMPL
 #include "secplus2_press_impl.h"
 
 namespace esphome::ratgdo {
@@ -51,7 +48,6 @@ template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOCompon
 // DryContactDoor's presses and what they ask of the encoder or the limit switches, compiled here with
 // DoorControl, which they call
 #ifdef PROTOCOL_DRYCONTACT
-#define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
 #include "dry_contact_encoder_impl.h"
 #include "dry_contact_switches_impl.h"
@@ -74,7 +70,6 @@ template void dry_contact::DryContactSource::limit_sensor_set<DoorState::CLOSED>
 // Secplus1Door's obstruction sources, compiled here with DoorControl, which they call
 // (secplus1_obstruction_impl.h)
 #ifdef PROTOCOL_SECPLUSV1
-#define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
 
 namespace esphome::ratgdo {

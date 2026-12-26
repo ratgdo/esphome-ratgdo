@@ -1,9 +1,8 @@
 #pragma once
 
-// Secplus2Ttc's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG and the Host
+// Secplus2Ttc's definitions, compiled once, by secplus2.cpp, which supplies TAG and the Host
 
-#ifdef RATGDO_SECPLUS2_TTC_IMPL
+#ifdef RATGDO_IMPL
 
 #include "esphome/core/helpers.h"
 #include "secplus2_ttc.h"
@@ -394,4 +393,4 @@ template<typename Host> void Secplus2Ttc<Host>::schedule_counting_check_() {
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_TTC_IMPL
+#endif  // RATGDO_IMPL

@@ -1,12 +1,11 @@
 #pragma once
 // Definitions of DoorEncoder (door_encoder.h), for a board with an encoder. Compiled once, with
-// DoorControl's, by door_control.cpp, which defines RATGDO_DOOR_ENCODER_IMPL (the guard keeps them out of
-// ESPHome's main.cpp).
+// DoorControl's, by door_control.cpp.
 //
 // Besides Host, the code uses the names from outside it that door_control_impl.h lists. Through Host it
 // also calls ESPHome-shaped members: encoder_sensor_->publish_state(), encoder_pref_,
 // set_timeout() and cancel_timeout(). It makes that preference with global_preferences and fnv1_hash_extend().
-#if defined(RATGDO_DOOR_ENCODER_IMPL) && defined(RATGDO_USE_ENCODER)
+#if defined(RATGDO_IMPL) && defined(RATGDO_USE_ENCODER)
 
 #include "door_control.h"
 #include "door_encoder.h"
@@ -441,4 +440,4 @@ template<typename Host> void DoorEncoder<Host>::encoder_sync() {
 
 }  // namespace esphome::ratgdo
 
-#endif  // RATGDO_DOOR_ENCODER_IMPL && RATGDO_USE_ENCODER
+#endif  // RATGDO_IMPL && RATGDO_USE_ENCODER
