@@ -5,9 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
-
-NOT_MOVING = "a door the encoder has not shown moving yet counts as at rest"
+from .door import Door
 
 STARTS = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -26,7 +24,6 @@ PRESSED_AGAIN = [
 ]
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("delay_ms", [20, 700, 1900])
 @pytest.mark.parametrize(("at", "command"), STARTS)
 def test_stop_right_after_a_press_goes_out(
@@ -39,7 +36,6 @@ def test_stop_right_after_a_press_goes_out(
     assert dc.actions(m)[1:] == ["STOP"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_stop_before_the_first_step_stops_the_door(dc: Door) -> None:
     """The door starts 500 ms after the press and coasts to rest after the Stop's."""
     dc.calibrated(at=50)
@@ -49,7 +45,6 @@ def test_stop_before_the_first_step_stops_the_door(dc: Door) -> None:
     assert dc.state == "STOPPED", dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize(("at", "command"), PRESSED_AGAIN)
 def test_same_command_again_does_not_stop_the_door(
     dc: Door, at: int, command: str
@@ -87,7 +82,6 @@ def test_late_stop_after_a_missed_press_does_not_start_the_door(
     assert len(dc.actions(m)) == 1, dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("at", [0, 50])
 def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> None:
     dc.calibrated(at=at)
@@ -96,7 +90,6 @@ def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> No
     assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_open_right_after_a_close_from_open_goes_out(dc: Door) -> None:
     dc.calibrated(at=100)
     m = dc.mark()
@@ -104,7 +97,6 @@ def test_open_right_after_a_close_from_open_goes_out(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -> None:
     """Not a second Open, which would stop the door with nothing to start it again."""
     dc.durations(10, 10).calibrated(at=20)
@@ -113,7 +105,6 @@ def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -
     assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_toggle_right_after_a_close_stops_the_door_for_a_blocked_beam(dc: Door) -> None:
     """The door closes from OPEN onto whatever blocks the beam."""
     dc.obstruction_sensor().calibrated(at=100)
@@ -122,7 +113,6 @@ def test_toggle_right_after_a_close_stops_the_door_for_a_blocked_beam(dc: Door) 
     assert dc.actions(m) == ["CLOSE", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("at", [0, 50])
 def test_move_to_a_position_goes_out_for_a_door_stopped_before_its_first_step(
     dc: Door, at: int
@@ -135,7 +125,6 @@ def test_move_to_a_position_goes_out_for_a_door_stopped_before_its_first_step(
     assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_close_after_an_open_goes_out_for_a_door_that_never_moved(dc: Door) -> None:
     dc.calibrated(at=50)
     m = dc.mark()

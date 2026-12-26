@@ -295,6 +295,12 @@ class EncoderTracker {
   // A press went out with that intent. One called off later, unsent, goes back to it
   void intent_sent() { this->sent_dir_ = this->intended_dir_; }
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
+  // A press went out that starts the door, and no step has shown the move yet: until the state changes, another
+  // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
+  void press_starts(bool starts) { this->starting_ = starts; }
+  bool starting() const { return this->starting_; }
+  // The way the last press asked: 0 for a Toggle
+  int8_t sent() const { return this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
   // An Open or a Close went out and the count has changed since, which way ever: once is enough
@@ -352,6 +358,9 @@ class EncoderTracker {
 #endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+  bool starting_ : 1 {false};  // press_starts(). Here it fills the bit left before the two-bit fields
 #endif
   // After the flags: before them, each use took more flash
   int8_t last_dir_ : 2 {0};        // sign of last delta: +1 increasing, -1 decreasing

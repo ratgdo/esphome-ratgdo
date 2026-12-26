@@ -13,8 +13,14 @@ namespace esphome::ratgdo::dry_contact {
 template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
   // A press while the door moves with no output of its own is a press of the single button,
   // which stops the opener (or reverses it, on some): what comes next waits for it to settle
-  if (action != DoorAction::STOP && !door.door_command_pending() && door.moving_(*door.door_state) &&
-      !door.protocol_.has_output_for(action)) {
+  const bool moving = door.moving_(door_state_ahead(door));
+  door.encoder_.press_starts(false);
+  if (action == DoorAction::STOP || door.door_command_pending()) {
+    // Nothing starts: the door stops
+  } else if (!moving) {
+    door.encoder_.press_starts(true);
+    door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, STARTING_MS, [&door] { door.encoder_.press_starts(false); });
+  } else if (!door.protocol_.has_output_for(action)) {
     door.set_pending_(DoorPending::STOP);  // the encoder sees where it goes
     // The press stops the door rather than moving it the named way: its coast is not a wrong way
     door.encoder_.intend(0);

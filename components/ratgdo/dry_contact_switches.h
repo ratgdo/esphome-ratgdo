@@ -27,6 +27,10 @@ class DryContactSwitches {
   static constexpr bool REPORTS_STOPS = false;
   // The way a press sends it, before its limit switch shows that
   template<typename Door> static DoorState door_state_ahead(Door &door) { return door_motion(door); }
+  // door_state_ahead() always knows the way
+  template<typename Door> static constexpr bool press_unanswered(Door &) { return false; }
+  // The one button has no other press to try
+  template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   // The press is planned from the last state
   template<typename Door> static bool multi_press(Door &door, DoorAction command, DoorAction press);
   // One button reverses a door stopped mid-travel

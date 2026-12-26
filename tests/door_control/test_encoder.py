@@ -19,7 +19,6 @@ from .door import (
     SOFT_STOP_GAPS,
     Door,
     EndStep,
-    known_bug,
     saved_calibration,
 )
 
@@ -1701,7 +1700,6 @@ def test_reverse_encoder_wall_button_move_from_mid_travel_after_calibrating_repo
     assert dc.states(m) == ["OPENING"], dc.trace(m)
 
 
-@known_bug("a door the encoder has not shown moving yet counts as at rest")
 def test_an_open_called_off_before_the_first_step_corrects_no_move(dc: Door) -> None:
     """The Open waits for the Toggle's press to end; the Stop calls it off and stops the door the
     Toggle started."""
@@ -1724,7 +1722,6 @@ def test_a_stop_is_sent_for_a_door_that_the_end_of_a_move_started(dc: Door) -> N
     assert dc.actions(m) == ["STOP"], dc.trace()
 
 
-@known_bug("a door the encoder has not shown moving yet counts as at rest")
 def test_a_repeated_open_keeps_the_correction_of_a_door_that_goes_down(
     dc: Door,
 ) -> None:

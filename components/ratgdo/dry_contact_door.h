@@ -99,16 +99,12 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
-  // No press is matched to the report that answers it
-  template<typename Door> static constexpr bool press_unanswered(Door &) { return false; }
   // The closed limit or the encoder shows CLOSED: nothing to correct
   template<typename Door> static DoorState door_state_received(Door &, DoorState reported, bool) { return reported; }
   template<typename Door> static void restored_at_boot(Door &, bool) {}
   template<typename Door> static void encoder_step(Door &, int16_t) {}
   // Nothing to read back after an end only the encoder shows
   template<typename Door> static void encoder_end_inferred(Door &, DoorState) {}
-  // The one button has no other press to try
-  template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
   // opens is left to open, also when the opener is only assumed to have reversed it
   template<typename Door> static bool own_stop_ruled_out(Door &door) {
