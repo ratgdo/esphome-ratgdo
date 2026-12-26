@@ -2,9 +2,11 @@
 
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "short_time.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace esphome::ratgdo {
@@ -37,14 +39,32 @@ class ObstructionInput {
     if (elapsed_ms <= OBSTRUCTION_CHECK_PERIOD) {
       return;
     }
-    const uint32_t pulses = this->low_pulses_;  // read the ISR's count once
+    uint32_t pulses;
+    // The longest gap between two pulses, the second since the last check, or since the last pulse. Timed
+    // for dry contact only, the one protocol whose beam_break() uses it
+    uint32_t gap_us = 0;
+    {
+      InterruptLock lock;  // a pulse in between would be lost
+      pulses = this->low_pulses_;
+      this->low_pulses_ = 0;
+#ifdef PROTOCOL_DRYCONTACT
+      const uint32_t since_last_us = micros() - this->last_pulse_us_;
+      gap_us = this->longest_gap_us_;
+      gap_us = std::max(gap_us, since_last_us);
+      this->longest_gap_us_ = 0;
+#endif
+    }
     const bool awake = now - this->last_asleep_ms_ > ASLEEP_SETTLE_MS;
-    if (door.obstruction_check(pulses, elapsed_ms, awake, now, [this] { return this->line_high_(); })) {
+    if (door.obstruction_check(pulses, elapsed_ms, gap_us, awake, now, [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
     this->last_check_ms_.set(now);
-    this->low_pulses_ = 0;
   }
+
+#ifdef PROTOCOL_DRYCONTACT
+  // The next check is not told of a gap that is already over
+  void forget_gap() { this->longest_gap_us_ = 0; }
+#endif
 
  private:
   static void isr(ObstructionInput *arg);
@@ -52,6 +72,10 @@ class ObstructionInput {
   // No pin reads low, as asleep
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
+#ifdef PROTOCOL_DRYCONTACT
+  volatile uint32_t last_pulse_us_{0};
+  volatile uint32_t longest_gap_us_{0};
+#endif
   volatile uint16_t low_pulses_{0};  // since the last check
   ShortTime last_check_ms_;
   uint32_t last_asleep_ms_{0};

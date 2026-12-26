@@ -27,6 +27,7 @@ class Input(PinInput):
 
     prefix = "oi"
     now = 0
+    gap_us = 0  # the longest gap the last check was told of
 
     def line(self, high: int) -> Input:
         self.lib.oi_line(self.p, high)
@@ -39,13 +40,26 @@ class Input(PinInput):
             self.line(0).line(1)
         return self
 
-    def loop(self, after: int = DUE_MS, *, asleep: bool = False) -> Check | None:
-        """The check made after ms, which answers asleep; None when none was due."""
+    def pulses_at(self, *us: int) -> Input:
+        """A low pulse at each time."""
+        for at in us:
+            self.lib.oi_line_at(self.p, 1, at)
+            self.lib.oi_line_at(self.p, 0, at)
+        return self
+
+    def loop(
+        self, after: int = DUE_MS, *, asleep: bool = False, at_us: int | None = None
+    ) -> Check | None:
+        """The check made after ms, which answers asleep; None when none was due. at_us: the time in us
+        then, that of the last pulse without it."""
+        if at_us is not None:
+            self.lib.oi_time_us(self.p, at_us)
         self.now = (self.now + after) % 2**32
-        out = (ctypes.c_uint32 * 5)()
+        out = (ctypes.c_uint32 * 6)()
         if not self.lib.oi_loop(self.p, self.now, int(asleep), out):
             return None
         assert out[4] == self.now
+        self.gap_us = out[5]
         return Check(out[0], out[1], bool(out[2]), bool(out[3]))
 
 
@@ -138,3 +152,28 @@ def test_checks_go_on_past_65_s_of_uptime(beam: Input) -> None:
 def test_without_a_pin_the_line_reads_low(no_pin: Input) -> None:
     no_pin.setup()
     assert no_pin.line(1).loop() == Check(0, DUE_MS, awake=False, line_high=False)
+
+
+def test_a_check_tells_the_longest_gap_between_two_pulses(beam: Input) -> None:
+    beam.pulses_at(1000, 4000).loop()
+    beam.pulses_at(7000, 16000, 19000).loop()
+    assert beam.gap_us == 9000
+    beam.pulses_at(22000, 25000).loop()
+    assert beam.gap_us == 3000
+
+
+def test_a_gap_still_open_is_told_up_to_the_check(beam: Input) -> None:
+    beam.pulses_at(1000, 4000).loop(at_us=50000)
+    assert beam.gap_us == 46000
+
+
+def test_a_gap_over_two_checks_is_told_whole(beam: Input) -> None:
+    beam.pulses_at(1000, 4000).loop(at_us=4000)
+    beam.pulses_at(100000, 103000).loop()
+    assert beam.gap_us == 96000
+
+
+def test_a_gap_is_measured_when_micros_rolls_over(beam: Input) -> None:
+    beam.pulses_at(2**32 - 5000, 2**32 - 2000).loop()
+    beam.pulses_at(1000, 4000).loop()
+    assert beam.gap_us == 3000

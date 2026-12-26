@@ -88,7 +88,7 @@ class DryContactSwitches {
   }
   // While the beam break that reported the reversal holds (reversal_begins())
   template<typename Door> static bool may_still_close(Door &door, DoorState motion) {
-    return motion == DoorState::OPENING && door.protocol_.beam_.held();
+    return motion == DoorState::OPENING && door.protocol_.beam_.reversal_inferred();
   }
   // By the limit switches: the state can be STOPPED while a switch is still on. Not while a press has just
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
