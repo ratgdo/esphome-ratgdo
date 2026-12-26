@@ -1203,9 +1203,6 @@ def _position_move_stops_partway(
     assert opener.position / FULL == pytest.approx(target, abs=0.25), opener.position
 
 
-@known_bug(
-    "A move to a position that ratgdo turned on a first STOPPED report runs to the end"
-)
 @pytest.mark.parametrize("phase", range(0, 200, 50))
 @pytest.mark.parametrize(
     ("panel", "last_direction", "target"),
