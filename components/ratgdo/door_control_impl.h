@@ -282,8 +282,11 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   if (!command_waits(pending)) {
     return;
   }
-  if (pending == DoorPending::POSITION) {
+  if (pending == DoorPending::POSITION || pending == DoorPending::RETRY_POSITION) {
     this->door_move_to_position(host.door_pending_position_);
+    if (pending == DoorPending::RETRY_POSITION) {
+      protocol_t<Host>::direction_intended(host, 0);  // sent once, as the other retries
+    }
     return;
   }
   const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
