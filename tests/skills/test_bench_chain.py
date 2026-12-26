@@ -43,12 +43,28 @@ pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
 """
 
 
+MAC = "24:6f:28:00:00:01"
+ESPTOOL = """
+import os, sys
+with open(sys.argv[2] + ".esptool", "a") as out:
+    out.write(" ".join(sys.argv[3:]) + "\\n")
+if os.environ["BOARD_MAC"] == "none":
+    sys.exit("Failed to connect")
+print("Connected to ESP32 on", sys.argv[2])
+print("MAC:                " + os.environ["BOARD_MAC"])
+"""
+
+
 @pytest.fixture
 def bench(monkeypatch, tmp_path, capsys):
     """Runs the script's main() with arguments; gives the exit code and output."""
     (tmp_path / "esphome.py").write_text(ESPHOME)
     (tmp_path / "capture.py").write_text(CAPTURE)
     (tmp_path / "port").touch()
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "esptool.py").write_text(ESPTOOL)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "bin"))
+    monkeypatch.setenv("BOARD_MAC", MAC)
     esphome = shlex.join([sys.executable, str(tmp_path / "esphome.py")])
     monkeypatch.setattr(chain, "POLL", 0.02)
     monkeypatch.setattr(chain, "LOCKS", tmp_path)
@@ -66,10 +82,11 @@ def bench(monkeypatch, tmp_path, capsys):
         return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
 
     run.build = build
-    run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
+    run.chain = lambda *steps, end="ROWS DONE", wait="0.1", mac=MAC: run(
         "run",
         str(tmp_path / "port"),
         *steps,
+        *("--mac", mac),
         *("--capture", str(tmp_path / "capture.py"), "--end", end, "--wait", wait),
     )
     run.path = tmp_path
@@ -111,7 +128,8 @@ def test_the_flash_log_keeps_every_step(bench):
     bench.chain("image:1")
     bench.chain("image:1")
     log = (bench.path / "out/image-flash.log").read_text()
-    assert log.splitlines() == ["== flash", "== capture"]
+    steps = [line for line in log.splitlines() if line.startswith("==")]
+    assert steps == ["== MAC", "== flash", "== capture"]
 
 
 def test_a_missing_result_ends_at_the_timeout(bench):
@@ -141,6 +159,135 @@ def test_a_capture_without_the_end_marker_fails(bench):
     code, out = bench.chain("image:1", end="SOMETHING ELSE")
     assert code == 1
     assert "INCOMPLETE" in out
+
+
+def esptool_calls(bench) -> list[str]:
+    return (bench.path / "port.esptool").read_text().splitlines()
+
+
+def test_the_wrong_board_ends_the_chain_and_runs_its_own_image_again(bench):
+    bench.build(image="good")
+    code, _ = bench.chain("image:1", "erase:image:1", mac="24:6f:28:00:00:02")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+def test_a_board_swapped_during_the_chain_is_not_written_and_ends_it(
+    bench, monkeypatch
+):
+    bench.build(image="good")
+    step = chain.run_step
+
+    def swapped(*arguments):
+        monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+        step(*arguments)
+
+    monkeypatch.setattr(chain, "run_step", swapped)
+    code, _ = bench.chain("erase:image:1", "image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    # Restarted once, not once for every step left
+    assert esptool_calls(bench) == ["--after no-reset read-mac"] * 2 + ["read-mac"]
+
+
+def test_a_board_swapped_after_the_erase_is_not_flashed(bench, monkeypatch):
+    bench.build(image="good")
+    call = chain.call
+
+    def swapped(command, log, timeout, what):
+        call(command, log, timeout, what)
+        if what == "erase":
+            monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+
+    monkeypatch.setattr(chain, "call", swapped)
+    code, _ = bench.chain("erase:image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
+
+
+def test_a_board_that_does_not_answer_ends_the_chain(bench, monkeypatch):
+    monkeypatch.setenv("BOARD_MAC", "none")
+    bench.build(image="good")
+    code, _ = bench.chain("image:1")
+    assert "MAC failed" in str(code) and flashed(bench) == []
+
+
+def test_a_mac_read_that_ends_half_way_restarts_the_board(bench, monkeypatch):
+    calls = []
+    failure = SystemExit(143)
+
+    def half_way(command, log, timeout, what):
+        if what == "MAC" and len(calls) == fails_at:
+            raise failure
+        calls.append(what)
+        if what == "MAC":
+            log.write_text(f"MAC: {MAC}")
+
+    monkeypatch.setattr(chain, "call", half_way)
+    monkeypatch.setattr(chain, "wait_for_image", lambda *_: {"image": "", "built": ""})
+    fails_at = 0  # the first check is stopped
+    bench.chain("image:1")
+    assert calls == ["restart"]
+    calls.clear()
+    fails_at, failure = 1, RuntimeError("MAC failed")  # a step's own check fails
+    bench.chain("image:1")
+    assert calls == ["MAC", "restart"]
+
+
+def test_a_missing_port_ends_the_chain(bench):
+    (bench.path / "port").unlink()
+    assert "no such port" in str(bench.chain("image:1")[0])
+
+
+def test_only_a_board_left_in_its_bootloader_is_restarted(bench):
+    bench.build(image="good", bad="bad")
+    bench.chain("bad:1")
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+    bench.chain("image:1", "bad:1")
+    assert esptool_calls(bench)[2:] == ["--after no-reset read-mac"] * 2
+
+
+def test_a_chain_stopped_while_it_waits_restarts_the_board(bench, monkeypatch):
+    def stopped(*_):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(chain, "wait_for_image", stopped)
+    assert bench.chain("image:1")[0] == 143
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+@pytest.mark.parametrize(("fails", "at"), [("erase", 1), ("flash", 2)])
+def test_a_later_step_that_fails_before_its_flash_restarts_the_board(
+    bench, monkeypatch, fails, at
+):
+    bench.build(image="good")
+    call, done = chain.call, []
+
+    def second_fails(command, log, timeout, what):
+        done.append(what)
+        if what == fails and done.count(what) == at:
+            raise RuntimeError(f"{what} failed")
+        call(command, log, timeout, what)
+
+    monkeypatch.setattr(chain, "call", second_fails)
+    code, out = bench.chain("image:1", "erase:image:1")
+    assert code == 1 and f"{fails} failed" in out and "step image finished" in out
+    assert esptool_calls(bench)[-1] == "read-mac"
+
+
+def test_a_failed_restart_is_reported(bench, monkeypatch):
+    def unplugged(*_):
+        monkeypatch.setenv("BOARD_MAC", "none")
+        raise RuntimeError("no image")
+
+    monkeypatch.setattr(chain, "wait_for_image", unplugged)
+    code, out = bench.chain("image:1")
+    assert (
+        code == 1 and "may still be in its bootloader" in out and "DONE 0 of 1" in out
+    )
+
+
+def test_the_mac_may_be_typed_in_capitals(bench):
+    bench.build(image="good")
+    assert bench.chain("image:1", mac=MAC.upper())[0] == 0
 
 
 def test_a_second_chain_on_the_port_is_refused(bench):
