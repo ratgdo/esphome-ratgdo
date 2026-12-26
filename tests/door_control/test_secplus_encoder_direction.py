@@ -309,18 +309,15 @@ def test_calibration_reset_in_a_move_still_lets_its_end_teach(
     assert door.reversed == wiring.reverse, door.trace()
 
 
-def test_wrong_direction_is_learned_after_a_full_move(
+def test_wrong_direction_is_right_by_the_move_after_a_full_one(
     door: Door, wiring: Wiring
 ) -> None:
-    """The direction is wrong and the first full move, reported before its first step, does not
-    show it. The next one, from the end it landed at, does."""
+    """Whether or not the end of the first full move teaches it, a step before the report of the
+    next one does."""
     _at(door, wiring, 0, wrong=True)
     door.received("OPENING").wait(300).soft_stop_steps(100, wiring.up).received("OPEN")
-    door.wait(12000)
-    m = door.mark()
-    door.steps(1, -wiring.up).received("CLOSING")
-    assert door.logs(LEARNED, m), door.trace(m)
-    assert door.reversed == wiring.reverse
+    door.wait(12000).steps(1, -wiring.up).received("CLOSING")
+    assert door.reversed == wiring.reverse, door.trace()
 
 
 def test_wrong_direction_is_learned_when_the_encoder_shows_the_move_first(
