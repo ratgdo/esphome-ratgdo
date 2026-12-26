@@ -25,6 +25,10 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // at the break can still read clear). One read but not yet as long as BeamBreaks::REVERSAL_MS makes the
 // press wait this long once more: the opener's reversal is usually counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
+// How long a door counts as moving after a press that starts it: the limit switch or the encoder shows it later.
+// If the opener missed the press, no repeat of it is sent until then. Without an encoder also the wait before the
+// switches are read again for a door turned back to OPEN
+static constexpr uint32_t LEAVING_MS = 2000;
 // How long the wall button must read the same before it is reported: its contacts bounce
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
 static_assert(WALL_BUTTON_DEBOUNCE_MS < (1u << 16), "the wall button's read time is kept in 16 bits");
@@ -99,16 +103,12 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
-  // No press is matched to the report that answers it
-  template<typename Door> static constexpr bool press_unanswered(Door &) { return false; }
   // The closed limit or the encoder shows CLOSED: nothing to correct
   template<typename Door> static DoorState door_state_received(Door &, DoorState reported, bool) { return reported; }
   template<typename Door> static void restored_at_boot(Door &, bool) {}
   template<typename Door> static void encoder_step(Door &, int16_t) {}
   // Nothing to read back after an end only the encoder shows
   template<typename Door> static void encoder_end_inferred(Door &, DoorState) {}
-  // The one button has no other press to try
-  template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   // A STOP of ratgdo's own goes only to a door that reads CLOSING while the beam is blocked: one that
   // opens is left to open, also when the opener is only assumed to have reversed it
   template<typename Door> static bool own_stop_ruled_out(Door &door) {

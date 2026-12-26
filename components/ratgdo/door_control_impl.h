@@ -366,7 +366,7 @@ template<typename Host> void DoorControl<Host>::door_open() {
   }
 
   // Not when the door is already open and nothing will move
-  if (*host.door_state != DoorState::OPEN) {
+  if (this->effective_state_() != DoorState::OPEN) {
     protocol_t<Host>::direction_intended(host, 1);
   }
   // The Open replaces a move to a position: its timer would send a STOP into the new move
@@ -432,6 +432,11 @@ template<typename Host> void DoorControl<Host>::door_close() {
 }
 
 template<typename Host> void DoorControl<Host>::door_stop() {
+  if (this->stop_missed_()) {
+    // With what waited for the stop, so that this Stop goes out. Before command_blocked_(), which shows a door that
+    // has run to its end since only with none pending
+    this->clear_pending_();
+  }
   if (this->command_blocked_(DoorAction::STOP)) {
     return;
   }
@@ -527,10 +532,8 @@ template<typename Host> DoorState DoorControl<Host>::effective_state_() {
 
 template<typename Host> bool DoorControl<Host>::moving_(DoorState state) {
   // An unanswered Toggle moves the door one way or the other (effective_state_())
-  if (state_moving(state) || (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()))) {
-    return true;
-  }
-  return this->move_starting_();
+  return state_moving(state) || this->move_starting_() ||
+         (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()));
 }
 
 // How long a move by delta (a share of the travel, signed) takes, in ms; 0 with no duration learned
@@ -552,9 +555,9 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // would run to the end
   const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
-  // again instead, on a board where a report would have answered it
+  // again instead, where the opener's report would have answered it
   const bool again =
-      protocol_t<Host>::REPORTS_STOPS && !there && state != *host.door_state && state == way_for(delta > 0);
+      protocol_t<Host>::STOP_WAIT_FROM_SEND && !there && state != *host.door_state && state == way_for(delta > 0);
   if ((this->moving_(state) && !again) || this->door_command_pending()) {
     host.door_pending_position_ = position;
     this->stop_then_(DoorPending::POSITION);

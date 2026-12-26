@@ -268,15 +268,16 @@ class EncoderTracker {
 
   // ratgdo sent a pulse that can stop the door mid-travel
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
+  // The door still steps after that pulse for longer than it could coast, the stopped wait, so the pulse did not
+  // stop it: it may have started it
+  bool stop_missed() const { return this->moving() && this->stop_commanded_ms_ != 0 && this->past_coast_(); }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
   // reversed), and stopped by itself later
   bool take_stop_sent() {
-    const uint32_t stop_ms = this->stop_commanded_ms_;
+    const bool stopped = this->stop_commanded_ms_ != 0 && !this->stop_missed();
     this->stop_commanded_ms_ = 0;
-    // Signed: the stop usually comes after the door's last step
-    return stop_ms != 0 &&
-           static_cast<int32_t>(this->last_step_ms_ - stop_ms) <= static_cast<int32_t>(this->stopped_wait_ms());
+    return stopped;
   }
 
   // The stop at the end of a move to a position is on its way: where the door stops is no end
@@ -294,14 +295,28 @@ class EncoderTracker {
   int8_t intended() const { return this->intended_dir_; }
   // A press went out with that intent. One called off later, unsent, goes back to it
   void intent_sent() { this->sent_dir_ = this->intended_dir_; }
+  void way_sent(int8_t dir) { this->sent_dir_ = dir; }
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
+  // A press went out that starts the door, and no step has shown the move yet: until the state changes, another
+  // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
+  void press_starts() {
+    this->starting_ = true;
+    // The door may never have moved after an earlier pulse: that one is not missed when this move's steps come
+    this->stop_commanded_ms_ = 0;
+  }
+  void __attribute__((noinline)) clear_starting() { this->starting_ = false; }  // inlined, each use takes more flash
+  bool starting() const { return this->starting_; }
+  // The way the last press asked: 0 for a Toggle, or for one that stops the door
+  int8_t sent() const { return this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
   // An Open or a Close went out and the count has changed since, which way ever: once is enough
   bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
-  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_); }
+  bool ESPHOME_ALWAYS_INLINE came_down() const {
+    return !this->moving() && this->rest_dir_ == (this->reverse_ ? 1 : -1);
+  }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -320,6 +335,11 @@ class EncoderTracker {
 #endif
 
  private:
+  // The last step came later than the door could coast after ratgdo's last pulse, the stopped wait. Signed: the
+  // stop usually comes after the door's last step
+  bool past_coast_() const {
+    return static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
+  }
   // The count from the lower end (0) to the upper one (1)
   inline float ESPHOME_ALWAYS_INLINE fraction_() const {
     return static_cast<float>(this->last_ - this->min_) / static_cast<float>(this->max_ - this->min_);
@@ -352,6 +372,9 @@ class EncoderTracker {
 #endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
+#endif
+#ifdef PROTOCOL_DRYCONTACT
+  bool starting_ : 1 {false};  // press_starts(). Here it fills the bit left before the two-bit fields
 #endif
   // After the flags: before them, each use took more flash
   int8_t last_dir_ : 2 {0};        // sign of last delta: +1 increasing, -1 decreasing

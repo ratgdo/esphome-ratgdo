@@ -11,15 +11,32 @@
 namespace esphome::ratgdo::dry_contact {
 
 template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
-  // A press while the door moves with no output of its own is a press of the single button,
-  // which stops the opener (or reverses it, on some): what comes next waits for it to settle
-  if (action != DoorAction::STOP && !door.door_command_pending() && door.moving_(*door.door_state) &&
-      !door.protocol_.has_output_for(action)) {
-    door.set_pending_(DoorPending::STOP);  // the encoder sees where it goes
-    // The press stops the door rather than moving it the named way: its coast is not a wrong way
-    door.encoder_.intend(0);
+  const bool starting = door.encoder_.starting();
+  door.encoder_.clear_starting();
+  int8_t way = door.encoder_.intended();
+  // Behind a STOP, or as one, a press starts no move to wait for
+  if (action != DoorAction::STOP && !door.door_command_pending()) {
+    // The dry contact output of its own turns a door that starts the other way
+    if (door.protocol_.has_output_for(action) || !(starting || door.moving_(*door.door_state))) {
+      door.encoder_.press_starts();
+      door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.clear_starting(); });
+      // Also of a correction's retry, which has no intent left: not taken for a Toggle
+      if (action == DoorAction::OPEN) {
+        way = 1;
+      } else if (action == DoorAction::CLOSE) {
+        way = -1;
+      }
+    } else {
+      // The single button stops the opener (or reverses it, on some): what comes next waits for it to settle, and
+      // the encoder sees where it goes. An Open right after a Close or a Toggle stops the door, or starts one whose
+      // opener missed that press: it runs again once the door is at rest
+      door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
+      // The press stops the door rather than moving it the named way: its coast is not a wrong way
+      door.encoder_.intend(0);
+      way = 0;
+    }
   }
-  door.encoder_.intent_sent();
+  door.encoder_.way_sent(way);
 }
 
 template<typename Door> void DryContactEncoder::correction_dir_set(Door &door, DoorPending next) {
@@ -54,7 +71,18 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
 }
 
 template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
-  const int8_t intended = door.encoder_.intended();
+  int8_t intended = door.encoder_.intended();
+  if (door.encoder_.stop_missed()) {
+    // The press sent to stop the door did not, or started it: what waits says the way, not once the door has
+    // run to the end. Once only: the correction below makes it a retry
+    if (door.door_pending_ == DoorPending::OPEN) {
+      intended = 1;
+    } else if (door.door_pending_ == DoorPending::CLOSE) {
+      intended = -1;
+    }
+  } else if (intended != door.encoder_.sent()) {
+    return;  // its press still waits to go out: the steps are an earlier one's
+  }
   // Only once the latest step agrees with the latch: a slow door's latch can still hold the
   // last move's direction when the next move starts
   if (intended == 0 || !door.encoder_.steady() || !door.encoder_.calibrated()) {

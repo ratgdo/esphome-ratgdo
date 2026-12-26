@@ -31,8 +31,8 @@ enum : uint32_t {
   TIMEOUT_BATTERY_QUERY,        // Secplus2's battery query when a STATUS says otherwise about the power
   TIMEOUT_BEAM_BROKEN,          // Secplus2's check of a beam break that has not cleared
   TIMEOUT_COMMAND_RERUN,        // DryContactDoor: a single-button Open or Close run again after a reversing press
-  TIMEOUT_DOOR_LEAVING,  // DryContactDoor: the wait for a limit switch after a press sent the door from its end, or
-                         // back to it
+  TIMEOUT_DOOR_LEAVING,  // DryContactDoor: the wait for the encoder's first steps, or for a limit switch after a press
+                         // sent the door from its end, or back to it
   TIMEOUT_DRY_CONTACT_PRESS,  // DryContactDoor: a press's release, then the gap before the next
   TIMER_ID_END,               // keep last: the harness of tests/door_control looks names up below it
 };

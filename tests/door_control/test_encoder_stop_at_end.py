@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import ARRIVED_MS, END_STEPS, Door, EndStep, known_bug
+from .door import ARRIVED_MS, END_STEPS, Door, EndStep
 
 
 @pytest.mark.parametrize("case", END_STEPS)
@@ -285,7 +285,6 @@ def test_a_position_move_given_up_does_not_correct_a_remote(dc: Door) -> None:
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
 
 
-@known_bug("a door the encoder has not shown moving yet counts as at rest")
 def test_a_close_before_the_first_step_of_a_position_move_stops_it(
     dc: Door,
 ) -> None:

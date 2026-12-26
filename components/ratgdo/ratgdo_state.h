@@ -35,6 +35,8 @@ inline bool state_at_rest(DoorState state) {
 // Where a move ends and the way it goes: opening if opens, else closing
 inline constexpr DoorState end_for(bool opens) { return opens ? DoorState::OPEN : DoorState::CLOSED; }
 inline constexpr DoorState way_for(bool opens) { return opens ? DoorState::OPENING : DoorState::CLOSING; }
+// The way a door leaves an end
+inline constexpr DoorState way_from(DoorState end) { return way_for(end != DoorState::OPEN); }
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 

@@ -5,28 +5,22 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import SOFT_STOP_GAPS, Door
 
-NOT_MOVING = "a door the encoder has not shown moving yet counts as at rest"
-
-STARTS = [
-    pytest.param(0, "open", id="open_from_closed"),
-    pytest.param(0, "toggle", id="toggle_from_closed"),
-    pytest.param(100, "close", id="close_from_open"),
-    pytest.param(100, "toggle", id="toggle_from_open"),
-    pytest.param(50, "open", id="open_from_partway"),
-    pytest.param(50, "close", id="close_from_partway"),
-    pytest.param(50, "toggle", id="toggle_from_partway"),
-]
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
     pytest.param(100, "close", id="close_from_open"),
     pytest.param(50, "open", id="open_from_partway"),
     pytest.param(50, "close", id="close_from_partway"),
 ]
+STARTS = [
+    *PRESSED_AGAIN,
+    pytest.param(0, "toggle", id="toggle_from_closed"),
+    pytest.param(100, "toggle", id="toggle_from_open"),
+    pytest.param(50, "toggle", id="toggle_from_partway"),
+]
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("delay_ms", [20, 700, 1900])
 @pytest.mark.parametrize(("at", "command"), STARTS)
 def test_stop_right_after_a_press_goes_out(
@@ -39,7 +33,6 @@ def test_stop_right_after_a_press_goes_out(
     assert dc.actions(m)[1:] == ["STOP"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_stop_before_the_first_step_stops_the_door(dc: Door) -> None:
     """The door starts 500 ms after the press and coasts to rest after the Stop's."""
     dc.calibrated(at=50)
@@ -49,7 +42,6 @@ def test_stop_before_the_first_step_stops_the_door(dc: Door) -> None:
     assert dc.state == "STOPPED", dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize(("at", "command"), PRESSED_AGAIN)
 def test_same_command_again_does_not_stop_the_door(
     dc: Door, at: int, command: str
@@ -87,7 +79,6 @@ def test_late_stop_after_a_missed_press_does_not_start_the_door(
     assert len(dc.actions(m)) == 1, dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("at", [0, 50])
 def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> None:
     dc.calibrated(at=at)
@@ -96,7 +87,6 @@ def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> No
     assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -> None:
     """Not a second Open, which would stop the door with nothing to start it again."""
     dc.durations(10, 10).calibrated(at=20)
@@ -105,7 +95,6 @@ def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -
     assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_toggle_right_after_a_close_stops_the_door_for_a_blocked_beam(dc: Door) -> None:
     """The door closes from OPEN onto whatever blocks the beam."""
     dc.obstruction_sensor().calibrated(at=100)
@@ -114,7 +103,6 @@ def test_toggle_right_after_a_close_stops_the_door_for_a_blocked_beam(dc: Door) 
     assert dc.actions(m) == ["CLOSE", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("at", [0, 50])
 def test_move_to_a_position_goes_out_for_a_door_stopped_before_its_first_step(
     dc: Door, at: int
@@ -127,7 +115,6 @@ def test_move_to_a_position_goes_out_for_a_door_stopped_before_its_first_step(
     assert dc.actions(m)[:3] == ["OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_close_after_an_open_goes_out_for_a_door_that_never_moved(dc: Door) -> None:
     dc.calibrated(at=50)
     m = dc.mark()
@@ -135,7 +122,6 @@ def test_close_after_an_open_goes_out_for_a_door_that_never_moved(dc: Door) -> N
     assert dc.actions(m) == ["OPEN", "STOP", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_open_right_after_a_close_opens_the_door_in_the_end(dc: Door) -> None:
     """The one button's press stops the closing door; the Open runs again once it is at rest."""
     dc.calibrated(at=100)
@@ -144,7 +130,6 @@ def test_open_right_after_a_close_opens_the_door_in_the_end(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE", "OPEN", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("steps_before", [0, 1])
 def test_stop_goes_out_for_a_door_a_toggle_sent_down_onto_a_blocked_beam(
     dc: Door, steps_before: int
@@ -156,7 +141,6 @@ def test_stop_goes_out_for_a_door_a_toggle_sent_down_onto_a_blocked_beam(
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_toggle_that_stops_a_starting_door_teaches_no_end(dc: Door) -> None:
     dc.load(0, 0, 0, False, False).wait(5000)
     m = dc.mark()
@@ -187,7 +171,6 @@ def test_wall_button_ends_the_wait_for_the_first_step(dc: Door) -> None:
     assert dc.actions(m) == ["OPEN", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_open_right_after_a_toggle_from_closed_does_not_stop_the_door(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
@@ -195,7 +178,6 @@ def test_open_right_after_a_toggle_from_closed_does_not_stop_the_door(dc: Door) 
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_close_right_after_a_toggle_from_open_does_not_stop_the_door(dc: Door) -> None:
     dc.calibrated(at=100)
     m = dc.mark()
@@ -203,7 +185,6 @@ def test_close_right_after_a_toggle_from_open_does_not_stop_the_door(dc: Door) -
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_close_right_after_a_toggle_from_partway_stops_the_door_first(dc: Door) -> None:
     dc.calibrated(at=50)
     m = dc.mark()
@@ -228,7 +209,6 @@ def test_stop_after_a_second_toggle_sends_nothing(dc: Door) -> None:
     assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_a_stop_the_beam_calls_off_keeps_the_correction_of_the_open(dc: Door) -> None:
     dc.obstruction_sensor().calibrated(at=50)
     m = dc.mark()
@@ -237,7 +217,6 @@ def test_a_stop_the_beam_calls_off_keeps_the_correction_of_the_open(dc: Door) ->
     assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_open_after_a_toggle_from_partway_is_held_back_for_a_blocked_beam(
     dc: Door,
 ) -> None:
@@ -249,7 +228,6 @@ def test_open_after_a_toggle_from_partway_is_held_back_for_a_blocked_beam(
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 @pytest.mark.parametrize("blocked", [False, True])
 def test_open_after_a_missed_close_does_not_wait_for_the_door_to_close(
     dc: Door, blocked: bool
@@ -263,7 +241,6 @@ def test_open_after_a_missed_close_does_not_wait_for_the_door_to_close(
     assert dc.actions(m) == ["CLOSE", "OPEN", "STOP", "OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) -> None:
     dc.calibrated(at=0)
     m = dc.mark()
@@ -273,7 +250,6 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
     dc: Door,
 ) -> None:
@@ -307,10 +283,165 @@ def test_an_uncalibrated_open_counts_as_opening_before_its_first_step(dc: Door) 
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
 
 
-@known_bug(NOT_MOVING)
 def test_an_open_output_turns_a_door_that_has_not_left_the_end(dc: Door) -> None:
     """The Open counts as sent, so a Stop goes out and no correction closes the door again."""
     dc.discrete_pins().calibrated(at=100)
     m = dc.mark()
     dc.close().wait(700).open().wait(700).stop().wait(1000)
     assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
+
+
+# A pulse that was to stop the door and did not, or was sent to one that never moved
+
+
+def test_a_stop_of_a_door_that_never_moved_is_no_missed_stop_later(dc: Door) -> None:
+    """The Close comes while the press that starts the next move is still held, so its STOP waits. The steps before
+    that STOP are no sign of a missed one, which would press the button twice."""
+    dc.discrete_pins().calibrated(at=50).open().wait(700).stop().wait(20_000)
+    m = dc.mark()
+    dc.open().wait(200).steps(1, +1, 100).close().steps(3, +1, 100).wait(1500)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+
+
+def test_a_stop_goes_out_again_only_once_the_door_can_not_coast_any_more(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=20)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).stop().steps(13, +1, 150).stop().wait(10)
+    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
+    dc.steps(4, +1, 150).stop().wait(10)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+def test_a_stop_goes_out_though_a_move_to_a_position_waits_for_a_missed_one(
+    dc: Door,
+) -> None:
+    dc.durations(20, 20).calibrated(at=20)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).position(0.3).steps(20, +1, 150).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) -> None:
+    dc.load(0, 0, 0, False, False).wait(5000)
+    m = dc.mark()
+    dc.open().steps(20, +1, 150).close().steps(20, +1, 150).stop().wait(1000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+class OneButton:
+    """A door on one button: each press stops it, or starts it the other way 400 ms later. 100 steps from
+    end to end, slower into the ends, and it coasts for two steps after a press that stops it."""
+
+    START_MS = 400
+    STEP_MS = 150
+    COAST_MS = (200, 300)
+
+    def __init__(self, door: Door, position: int, last_direction: int) -> None:
+        self.door = door
+        self.position = position
+        self.last_direction = last_direction
+        self.direction = 0
+        self.coast: list[int] = []  # the gaps before its last steps, once stopped
+        self.ms = 0  # until the next step
+        self.mark = door.mark()
+        self.presses = 0
+
+    def run(self, ms: int) -> OneButton:
+        for _ in range(ms // 50):
+            self.door.wait(50)
+            presses = len(self.door.actions(self.mark))
+            if presses > self.presses:
+                self._pressed()
+            self.presses = presses
+            self._move(50)
+        return self
+
+    def run_to_press(self, number: int) -> None:
+        for _ in range(400):
+            if self.presses == number:
+                return
+            self.run(50)
+        pytest.fail(f"no press {number}: {self.door.trace(self.mark)}")
+
+    def _pressed(self) -> None:
+        if self.direction:
+            self.direction = 0
+            self.coast = list(self.COAST_MS) if self.ms <= self._gap() else []
+            self.ms = self.coast.pop(0) if self.coast else 0
+        else:
+            self.direction = self.last_direction = -self.last_direction
+            self.coast = []
+            self.ms = self.START_MS
+
+    def _gap(self) -> int:
+        """The gap before the next step."""
+        left = 100 - self.position if self.last_direction > 0 else self.position
+        slow = len(SOFT_STOP_GAPS)
+        return SOFT_STOP_GAPS[slow - left] if 0 < left <= slow else self.STEP_MS
+
+    def _move(self, ms: int) -> None:
+        if self.ms <= 0:
+            return
+        self.ms -= ms
+        if self.ms > 0:
+            return
+        self.position += self.last_direction
+        self.door.steps(1, self.last_direction)
+        if self.position in (0, 100):
+            self.direction = 0
+            self.coast = []
+        elif self.direction:
+            self.ms = self._gap()
+        elif self.coast:
+            self.ms = self.coast.pop(0)
+
+
+@pytest.mark.parametrize(
+    ("open_after_ms", "close_after_ms"),
+    [(100, 800), (250, 400), (250, 800), (400, 250), (400, 400)],
+)
+@pytest.mark.parametrize("first", ["toggle", "close"])
+def test_close_is_not_lost_after_an_open_that_waited_for_the_press_before_it(
+    dc: Door, first: str, open_after_ms: int, close_after_ms: int
+) -> None:
+    """The first steps down come from the first press. They were taken for the Open going the wrong way."""
+    dc.calibrated(at=100)
+    opener = OneButton(dc, 100, last_direction=+1)
+    getattr(dc, first)()
+    opener.run(open_after_ms)
+    dc.open()
+    opener.run(close_after_ms)
+    dc.close()
+    opener.run(40000)
+    assert opener.position == 0, dc.trace(opener.mark)
+    assert dc.state == "CLOSED", dc.trace(opener.mark)
+
+
+@pytest.mark.parametrize("again_after_ms", [300, 1000])
+@pytest.mark.parametrize(
+    ("command", "last_direction", "end"), [("open", +1, 100), ("close", -1, 0)]
+)
+def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
+    dc: Door, command: str, last_direction: int, end: int, again_after_ms: int
+) -> None:
+    dc.calibrated(at=50)
+    opener = OneButton(dc, 50, last_direction)
+    getattr(dc, command)()
+    opener.run_to_press(3)
+    opener.run(again_after_ms)
+    getattr(dc, command)()
+    opener.run(30000)
+    assert opener.presses == 3, dc.trace(opener.mark)
+    assert opener.position == end, dc.trace(opener.mark)
+
+
+def test_close_after_an_open_output_turned_a_starting_door_stops_it_first(
+    dc: Door,
+) -> None:
+    """The door still reads OPEN, but the Open sends it up again: the Close is not taken for one it follows."""
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(650).open().wait(650).close().wait(13000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP", "CLOSE"], dc.trace(m)

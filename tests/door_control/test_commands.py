@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
+from .door import BEAM_SENSOR_OR_NONE, Door
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -497,7 +497,6 @@ def test_toggle_clears_the_intended_direction(dc: Door) -> None:
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
 
 
-@known_bug("a door that a STOP started runs to its end before the Open that waits")
 def test_open_queued_behind_a_stop_that_starts_the_door_turns_it(dc: Door) -> None:
     """The opener ignores a position move, and the position timer's STOP pulse then starts the
     resting door. The Open queued behind it does not wait for the door to close.
