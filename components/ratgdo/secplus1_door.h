@@ -146,6 +146,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // state the opener reports answers it (door_status_received_()). A moving door reports its state
   // every 200 to 400 ms, which leaves ample margin
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
+  // The wall panel can ask for the door only every 750 ms, and a new state takes two reports that agree
+  static constexpr uint32_t REPORT_WAIT_MS = 2000;
   // Past the STOP's answer window
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
   // The unanswered press's direction, else the newest report, confirmed or not. With no report yet,

@@ -97,6 +97,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
            (door.moving_(state) && door_motion(door) == DoorState::CLOSING && !door.protocol_.closes_without_sensors());
   }
   static constexpr bool STOP_WAIT_FROM_SEND = false;
+  // No opener reports: how long the count moves before a door at rest counts as moving
+  static constexpr uint32_t REPORT_WAIT_MS = 500;
   // The STOP pulse has settled by then
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 2000;
   // No press is matched to the report that answers it

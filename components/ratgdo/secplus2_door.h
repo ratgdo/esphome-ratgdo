@@ -52,6 +52,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+  // The opener reports a move by itself, about when it starts
+  static constexpr uint32_t REPORT_WAIT_MS = 500;
   // Past the STOP's answer window
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
   // The unanswered press's direction, else the state shown. Each press sent, STOP included, is matched
