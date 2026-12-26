@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import Door
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -333,9 +333,6 @@ def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) 
 # A Toggle that starts the door a Stop has just stopped
 
 
-@known_bug(
-    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
-)
 @pytest.mark.parametrize("stop_after_ms", [600, 1500])
 @pytest.mark.parametrize("toggle_after_ms", [700, 1500, 2500])
 def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
@@ -348,9 +345,6 @@ def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
     assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
 
 
-@known_bug(
-    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
-)
 def test_stop_goes_out_after_a_toggle_started_a_door_stopped_before_its_first_step(
     dc: Door,
 ) -> None:

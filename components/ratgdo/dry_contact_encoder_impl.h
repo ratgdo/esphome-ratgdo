@@ -13,10 +13,16 @@ namespace esphome::ratgdo::dry_contact {
 template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
   const bool starting = door.encoder_.starting();
   door.encoder_.clear_starting();
+  const bool restarts =
+      action == DoorAction::TOGGLE && door.door_pending_ == DoorPending::STOP && !door.encoder_.stop_missed();
+  if (restarts) {
+    // The pulse before this one stopped the door, so this one starts it: a Stop after it is no repeat
+    door.clear_pending_();
+  }
   // Behind a STOP, or as one, a press starts no move to wait for
   if (action != DoorAction::STOP && !door.door_command_pending()) {
     // The dry contact output of its own turns a door that starts the other way
-    if (door.protocol_.has_output_for(action) || !(starting || door.moving_(*door.door_state))) {
+    if (door.protocol_.has_output_for(action) || restarts || !(starting || door.moving_(*door.door_state))) {
       door.encoder_.press_starts();
       door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.clear_starting(); });
     } else {

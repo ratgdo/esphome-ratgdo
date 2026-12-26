@@ -64,8 +64,11 @@ class DryContactEncoder {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door &door, DoorState in_motion);
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
-  template<typename Door> static void door_state_changing(Door &door, DoorState, uint32_t) {
-    door.encoder_.clear_starting();
+  // Not at rest: that is how the move before the press ended
+  template<typename Door> static void door_state_changing(Door &door, DoorState state, uint32_t) {
+    if (state_moving(state)) {
+      door.encoder_.clear_starting();
+    }
   }
   // The config allows no limit switches with an encoder
   template<DoorState END, typename Door> static void limit_sensor_set(Door &, binary_sensor::BinarySensor *) {}
