@@ -197,14 +197,14 @@ log line that shows the stimulus arrived, on the device it was meant for.
   "Lost replies at boot").
 - A test setting changed right after a door command: the release goes out about 130 ms after the press, so the press
   went out with the old setting and the release with the new one. Change it only once both are out.
-- An opener that was to miss a press and moved anyway: it acts on the release, and the script had switched it back on
-  between the two. Neither build could show the bug. Use `ignore_presses` (Security+ 2.0 fake) or `fk::g_ignore` (dry
-  contact), and look for the `IGNORED` line.
+- An opener that was to miss a press and moved anyway: it acts on the release, and the script had switched it back on by
+  then. Use `ignore_presses` (Security+ 2.0 fake) or `fk::g_ignore` (dry contact), and look for the `IGNORED` line.
+- A `VOID:` line from a simulated opener: it could not do what the row asked. `capture_diff.py` and
+  `secplus2_encoder.py` refuse such a run.
 - Noise with gaps for "Line busy for 10s": ratgdo sends in a gap and the 10 s never pass. Use the fake's `noise` action
   and require both its `NOISE end, no gaps` and ratgdo's warning.
 - A noise row on a build with `logger: level: VERBOSE`: it prints every noise byte, and the task watchdog resets the
-  board, on every build. Build noise rows with `level: DEBUG`. A lower level for the one tag does not remove the line.
-- A door state lost by a reset in the middle of a move: `main` does it too.
+  board. Build with `level: DEBUG`; a lower level for the one tag is not enough.
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
   stop there when it failed: everything after it runs on the old image.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
@@ -287,8 +287,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - Encoder rows after one that stopped the door a step before its real open end: ratgdo learned that as the end, so
   later moves end one step past it, and `main` fails the same way. Calibrate again before the next row.
 - A board reset over serial, power cycled, crashed or flashed over USB: what changed in the last minute is not in the
-  flash yet and is lost, on `main` too. Wait 65 s first, or use the Restart button or an OTA, which save before they
-  restart. It shows as `Encoder: no saved calibration` (so nothing corrects a wrong direction), or as rolling codes
+  flash yet and is lost, the door state of a move under way included, on `main` too. Wait 65 s first, or use the
+  Restart button or an OTA, which save before they restart. It shows as `Encoder: no saved calibration` (so nothing corrects a wrong direction), or as rolling codes
   that repeat (up to 19 seen). The wait only covers codes used before it.
 - An encoder kit with A and B swapped counts the other way, so every direction case reads backwards.
   Check the direction with one known move (a closing burst counts down with Encoder Reverse off) before
@@ -363,7 +363,7 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
 - `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
   capture cut off before the end marker fails, and so does a row that is empty or lacks its `--proof`.
 - `scripts/move_check.py LOG...`: does the shown position follow the door during each move. Swapped encoder wires end
-  every Security+ move at the right place and still fail here.
+  every Security+ move at the right place and still fail here. It counts the moves it cannot judge.
 - `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total answers.
 - `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
   them one after another on a port that no second chain can take, after checking the board's MAC.

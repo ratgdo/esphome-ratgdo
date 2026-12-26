@@ -122,7 +122,7 @@ bool FakeSecplus2::line_busy_() {
 }
 
 Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2) {
-  this->line_was_busy_ = this->noise_ || this->line_busy_();
+  this->line_was_busy_ = this->noise_ms_ != 0 || this->line_busy_();
   if (this->line_was_busy_)
     return Sent::BUSY;
   uint64_t fixed = ((uint64_t) (cmd & ~0xff) << 24) | this->client_id_;
@@ -242,7 +242,7 @@ void FakeSecplus2::cancel_plan() {
 
 void FakeSecplus2::ignore_presses(int presses) {
   if (presses < 0 || presses > 100) {
-    ESP_LOGE(TAG, "ignore_presses: %d is not 0 to 100", presses);
+    ESP_LOGE(TAG, "VOID: ignore_presses: %d is not 0 to 100", presses);
     return;
   }
   this->ignore_ = presses;
@@ -250,45 +250,47 @@ void FakeSecplus2::ignore_presses(int presses) {
 }
 
 void FakeSecplus2::noise(int ms) {
-  if (ms < 1 || ms > 60000 || this->noise_) {
-    ESP_LOGE(TAG, "noise: %d ms refused, 1 to 60000 and one at a time", ms);
+  if (ms < 1 || ms > 60000 || this->noise_ms_ != 0) {
+    ESP_LOGE(TAG, "VOID: noise: %d ms refused, 1 to 60000 and one at a time", ms);
     return;
   }
-  this->noise_ = true;
-  this->noise_start_ = millis();
   this->noise_ms_ = ms;
+  this->noise_start_ = millis();
   this->noise_gaps_ = 0;
+  this->noise_fill_();
   ESP_LOGI(TAG, "NOISE start, %d ms", ms);
 }
 
-// The FIFO holds 128 bytes (133 ms) and each write blocks until its own fit, so it stays full between two loops.
+// The FIFO holds 128 bytes (133 ms) and every loop tops it up, so it runs dry only if a loop takes longer.
 // No byte leaves the line quiet for the 1.3 ms ratgdo waits for, and no three are a header
+void FakeSecplus2::noise_fill_() {
+  static const char BYTES[] = {0x00, 0x5a, 0x13, 0x24, 0x00, 0x36, 0x6d, 0x49};
+  for (int n; (n = uart_tx_chars(PORT, BYTES + this->noise_at_, sizeof(BYTES) - this->noise_at_)) > 0;)
+    this->noise_at_ = (this->noise_at_ + n) % sizeof(BYTES);
+}
+
 void FakeSecplus2::noise_loop_() {
-  if (!this->noise_)
+  if (this->noise_ms_ == 0)
     return;
-  static const uint8_t BYTES[] = {0x00, 0x5a, 0x93, 0x24, 0x00, 0xb6, 0x6d, 0x49};
-  const uint32_t ran = millis() - this->noise_start_;
-  if (ran < this->noise_ms_) {
-    // an empty FIFO after the first write means that the line went quiet
-    if (this->noise_filled_ && uart_wait_tx_done(PORT, 0) == ESP_OK)
-      this->noise_gaps_++;
-    for (int i = 0; i < 4; i++)
-      uart_write_bytes(PORT, (const char *) BYTES, sizeof(BYTES));
-    this->noise_filled_ = true;
+  if (uart_wait_tx_done(PORT, 0) == ESP_OK)
+    this->noise_gaps_++;
+  if (millis() - this->noise_start_ < this->noise_ms_) {
+    this->noise_fill_();
     return;
   }
   uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));
-  this->noise_ = false;
-  this->noise_filled_ = false;
-  if (this->noise_gaps_ != 0)
-    ESP_LOGW(TAG, "NOISE end, VOID: the line went quiet %u times", (unsigned) this->noise_gaps_);
-  else
-    ESP_LOGI(TAG, "NOISE end, no gaps, %u ms", (unsigned) ran);
+  if (this->noise_gaps_ != 0) {
+    ESP_LOGW(TAG, "VOID: the noise of %u ms went quiet %u times", (unsigned) this->noise_ms_,
+             (unsigned) this->noise_gaps_);
+  } else {
+    ESP_LOGI(TAG, "NOISE end, no gaps, %u ms", (unsigned) this->noise_ms_);
+  }
+  this->noise_ms_ = 0;
 }
 
 void FakeSecplus2::end_case() {
   if (this->ignore_ != 0) {
-    ESP_LOGW(TAG, "%d presses to ignore never came", this->ignore_);
+    ESP_LOGW(TAG, "VOID: %d presses to ignore never came", this->ignore_);
     this->ignore_ = 0;
   }
   if (!this->held_)

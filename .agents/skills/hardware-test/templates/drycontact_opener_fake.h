@@ -345,5 +345,11 @@ static void tick(esphome::cover::Cover *c) {
   }
 }
 // a row boundary in the log, on the device's clock
-static void mark(const char *m) { ESP_LOGI(TAG, "[%u] ===== %s", now_ms(), m); }
+static void mark(const char *m) {
+  // left on, it would swallow the first press of the next row
+  if (g_ignore != 0)
+    ESP_LOGW(TAG, "[%u] VOID: %d presses to ignore never came", now_ms(), g_ignore);
+  g_ignore = 0;
+  ESP_LOGI(TAG, "[%u] ===== %s", now_ms(), m);
+}
 }  // namespace fk

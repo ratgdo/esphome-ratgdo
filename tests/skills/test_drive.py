@@ -139,7 +139,7 @@ def no_waits(monkeypatch):
 
 
 def run_plan(
-    monkeypatch, client, plan, settle=0.0, no_motion_check=False, *, backward_ok=False
+    monkeypatch, client, plan, settle=0.0, no_motion_check=False, *, position_check=True
 ):
     async def fake_connect(host, key, timeout=60, on_stop=None):
         return client
@@ -152,7 +152,7 @@ def run_plan(
         filter=".",
         settle=settle,
         no_motion_check=no_motion_check,
-        backward_ok=backward_ok,
+        no_position_check=not position_check,
         steps=drive.parse_plan(plan),
     )
     return drive.run(args)
@@ -746,6 +746,8 @@ class SwappedEncoder(FakeClient):
     def cover_command(self, key, position=None, stop=False):
         self.sent.append(f"position {position}")
         for at, name in [*((p, "IS_OPENING") for p in self.shown), (1.0, "IDLE")]:
+            self.encoder -= 1
+            self.on_state(SimpleNamespace(key=1, state=self.encoder))
             self.on_state(
                 SimpleNamespace(
                     key=0,
@@ -762,11 +764,28 @@ def test_a_position_that_runs_back_during_the_move_is_incomplete(monkeypatch, ca
     assert stop.value.code == 1
     assert "ran back by 0.30" in capsys.readouterr().out
     client = SwappedEncoder(start=0.5)
-    asyncio.run(run_plan(monkeypatch, client, "open", backward_ok=True))
+    asyncio.run(run_plan(monkeypatch, client, "open", position_check=False))
+    assert "NOTE opening 0.50 -> 1.00: the position ran back" in capsys.readouterr().out
 
 
-def test_a_position_that_jumps_at_the_end_is_noted(monkeypatch, capsys):
+def test_a_position_that_jumps_at_the_end_is_incomplete(monkeypatch, capsys):
     client = SwappedEncoder(start=0.5)
     client.shown = (0.5, 0.5)
-    asyncio.run(run_plan(monkeypatch, client, "open"))
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open"))
     assert "did not follow" in capsys.readouterr().out
+
+
+def test_a_jump_that_learns_the_end_is_counted_and_not_a_failure(monkeypatch, capsys):
+    client = SwappedEncoder(start=0.5)
+    client.shown = (0.5, 0.5)
+    move = client.cover_command
+
+    def learns(*args, **kwargs):
+        move(*args, **kwargs)
+        line = b"[D][ratgdo:264]: Encoder: initial upper(max) boundary set to 72"
+        client.log_cb(SimpleNamespace(message=line))
+
+    client.cover_command = learns
+    asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert "the position in 1 of 1 moves was not judged" in capsys.readouterr().out

@@ -1,6 +1,6 @@
 """Diff what two serial captures or timelines say, without their clocks.
 
-  capture_diff.py A B --end REGEX [--only REGEX] [--mask REGEX ...] [--ms N] [--row REGEX]
+  capture_diff.py A B --end REGEX [--only REGEX] [--mask REGEX ...] [--ms N]
                   [--proof ROW=REGEX ...]
 
 Takes the lines --only matches and drops what differs between any two runs: colours, the capture's and the
@@ -9,11 +9,12 @@ message. Wi-Fi, safe_mode and slow-loop warnings are left out. Durations ("497 m
 --ms (50) of each other. --mask blanks more, such as an estimated position (`--mask 'pos=[0-9.]+'`). --end
 names the line that a finished run logs last; a capture without it was cut off, so what it does not show
 proves nothing. The drivers append their timelines: only the last run in a file counts, and one that
-ended with END FAIL or END incomplete is refused.
+ended with END FAIL or END incomplete is refused. So is one with a `VOID:` line: a simulated opener logs it when it
+could not do what the row asked.
 
-Two rows whose stimulus never acted say the same: nothing. --row (`===== `, as fk::mark() writes) names the lines
-that start a row, and the text behind the match is the row's name. Both captures must have the same rows, and a row with
-no --only line is void unless --proof shows its stimulus: `--proof 'beam=BEAM .*blocked'` wants a line that matches
+Two rows whose stimulus never acted say the same: nothing. A row starts at a `===== name` line (fk::mark()) or
+a `H MARK CASE name` line (secplus2_encoder.py; a retry belongs to its first try). Both captures must have the same rows, and
+a row with no --only line is void unless --proof shows its stimulus: `--proof 'beam=BEAM .*blocked'` wants a line that matches
 `BEAM .*blocked` in every row whose name matches `beam`. Name one for each stimulus the rows send.
 
 Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off, or a row
@@ -39,7 +40,9 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\s*(?:\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?|\d{9,}\.\d{3}(?=\s))\s*")
 # The capture's own clock behind it, in that script's SERIAL records
 SERIAL_STAMP = re.compile(r"^([ABH] SERIAL )\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
+VOID = re.compile(r"\bVOID: ")
 NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
+ROW = re.compile(r"===== (.+)|\bH MARK CASE (\S+)(?!.* try=[1-9])")
 # Marks around the rows, not rows of their own
 NOT_A_ROW = re.compile(r"(?:START|END|DONE)\b")
 RUN_START = re.compile(r"\bRUN START$")
@@ -57,18 +60,25 @@ def normalize(line: str, masks: list[re.Pattern]) -> str:
     return line.rstrip()
 
 
-def check_rows(path: Path, lines: list[str], only, row, proofs) -> list[str]:
+def last_run(lines: list[str]) -> list[str]:
+    """The lines from the last RUN START on, or all of them."""
+    starts = (i for i, line in enumerate(lines) if RUN_START.search(line))
+    return lines[max(starts, default=0) :]
+
+
+def counts(line: str, only: re.Pattern) -> bool:
+    return bool(only.search(line) and not NOISE.search(line))
+
+
+def check_rows(path: Path, lines: list[str], only, proofs) -> list[str]:
     """The names of the capture's rows; exits 2 when a row shows no sign of its stimulus."""
     rows: list[tuple[str, list[str]]] = []
-    current = None
     for line in lines:
-        if m := row.search(line):
-            name = ANSI.sub("", line[m.end() :]).strip()
-            current = None if NOT_A_ROW.match(name) else []
-            if current is not None:
-                rows.append((name, current))
-        elif current is not None:
-            current.append(line)
+        if m := ROW.search(ANSI.sub("", line)):
+            rows.append(((m[1] or m[2]).strip(), []))
+        elif rows:
+            rows[-1][1].append(line)
+    rows = [(name, body) for name, body in rows if not NOT_A_ROW.match(name)]
     for which, _ in proofs:
         if not any(which.search(name) for name, _ in rows):
             fail(f"{path}: no row matches the --proof for {which.pattern!r}")
@@ -77,38 +87,30 @@ def check_rows(path: Path, lines: list[str], only, row, proofs) -> list[str]:
         for proof in wanted:
             if not any(proof.search(line) for line in body):
                 fail(f"{path}: row {name!r} is void, no line matches {proof.pattern!r}")
-        if not wanted and not any(
-            only.search(line) and not NOISE.search(line) for line in body
-        ):
+        if not wanted and not any(counts(line, only) for line in body):
             fail(f"{path}: row {name!r} is void, it is empty and has no --proof")
     return [name for name, _ in rows]
 
 
 def read(
-    path: Path, only: re.Pattern, end: re.Pattern, masks, *, row, proofs
+    path: Path, only: re.Pattern, end: re.Pattern, masks, proofs
 ) -> tuple[list[str], list[str]]:
     """The capture's normalized lines and its rows; exits 2 when it cannot prove anything."""
     try:
         text = path.read_text(errors="replace")
     except OSError as err:
         fail(f"{path}: {err.strerror}")
-    lines = text.splitlines()
-    start = max(
-        (i for i, line in enumerate(lines) if RUN_START.search(line)), default=0
-    )
-    lines = lines[start:]
+    lines = last_run(text.splitlines())
     if not any(end.search(line) for line in lines):
         fail(f"{path}: cut off, no line matches the end marker")
     if bad := next((line for line in lines if NOT_PASSED.search(line)), None):
         fail(f"{path}: the run did not pass: {bad}")
-    kept = [
-        normalize(line, masks)
-        for line in lines
-        if only.search(line) and not NOISE.search(line)
-    ]
+    if void := next((line for line in lines if VOID.search(line)), None):
+        fail(f"{path}: a stimulus did not happen as asked: {void}")
+    kept = [normalize(line, masks) for line in lines if counts(line, only)]
     if not kept:
         fail(f"{path}: no line matches --only")
-    return kept, check_rows(path, lines, only, row, proofs)
+    return kept, check_rows(path, lines, only, proofs)
 
 
 def compare(a: list[str], b: list[str], tolerance: int) -> list[str]:
@@ -145,13 +147,12 @@ def main() -> None:
     parser.add_argument("--end", type=re.compile, required=True)
     parser.add_argument("--mask", type=re.compile, action="append", default=[])
     parser.add_argument("--ms", type=int, default=50, metavar="N")
-    parser.add_argument("--row", type=re.compile, default=re.compile("===== "))
     parser.add_argument(
         "--proof", type=proof, action="append", default=[], metavar="ROW=REGEX"
     )
     args = parser.parse_args()
     (a, rows_a), (b, rows_b) = (
-        read(path, args.only, args.end, args.mask, row=args.row, proofs=args.proof)
+        read(path, args.only, args.end, args.mask, args.proof)
         for path in (args.a, args.b)
     )
     if rows_a != rows_b:
@@ -159,7 +160,10 @@ def main() -> None:
     diff = compare(a, b, args.ms)
     for line in diff:
         print(line)
-    print(f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}")
+    unchecked = "" if rows_a else ", no rows found, rows not checked"
+    print(
+        f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}{unchecked}"
+    )
     sys.exit(1 if diff else 0)
 
 

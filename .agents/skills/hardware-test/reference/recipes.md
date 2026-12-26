@@ -616,7 +616,8 @@ noise stay under that), and a packet it could not encode, write or queue, one a 
 `report(door)` sends a STATUS now and cancels the plan, `set_door(door)` changes only the next query's
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
-it answering door commands, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
+it answering door commands, `ignore_presses(n)` makes it miss the next n presses with their releases,
+`noise(ms)` keeps the line busy, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING. `report` and `set_door` reject any other value with an error, and the case
 is INVALID; so do `set_early_stop_reply` with anything but 2 or 3 and the timing setters outside 0 to
 600000 ms.
@@ -757,8 +758,7 @@ ratgdo/esphome-ratgdo#1060 three of those were taken for collisions, against one
 
 The `noise` action (`ms`) keeps ratgdo's RX busy without a gap. After 10 s ratgdo logs `Line busy for 10s` and drops
 what was waiting. Rows: a command during 11.5 s of noise, early after a boot and past 70 s of uptime; two commands
-where the second replaces the first, with light and lock queued, during 2 s. Build with `logger: level: DEBUG` (SKILL.md, "Invalid
-runs"). `ignore_presses` makes the opener miss whole presses.
+where the second replaces the first, with light and lock queued, during 2 s. Build with `logger: level: DEBUG`.
 
 ### Lost reports
 

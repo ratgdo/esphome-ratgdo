@@ -156,3 +156,37 @@ def test_the_same_rows_must_have_run(diff):
     other = ROWS.replace("Z2 busy line", "Z3 noise")
     code, out = diff(ROWS, other, end="DONE")
     assert code == 2 and "same rows" in out
+
+
+def test_a_void_line_of_the_simulated_opener_refuses_the_capture(diff):
+    void = ROWS + "[W][fk:1]: [400] VOID: 1 presses to ignore never came\n"
+    code, out = diff(ROWS, void, end="DONE")
+    assert code == 2 and "did not happen as asked" in out
+
+
+CASES = """\
+1766397600.123 H MARK CASE c1 A80 enc=0.0 try=0
+1766397601.123 A LOG [D][ratgdo:1]: Door state=OPENING
+1766397602.123 H MARK CASE c2 A80 enc=1.0 try=0
+1766397603.123 A LOG [D][ratgdo:1]: Door state=CLOSED
+1766397604.123 H DONE
+"""
+
+
+def test_the_cases_of_the_encoder_kit_are_rows(diff):
+    other = CASES.replace("enc=1.0", "enc=2.0")
+    assert diff(CASES, other, end="DONE")[0] == 0
+    empty = "".join(x for x in CASES.splitlines(True) if "CLOSED" not in x)
+    code, out = diff(empty, empty, end="DONE")
+    assert code == 2 and "row 'c2' is void" in out
+    retry = CASES.replace(
+        "Door state=CLOSED\n", "Door state=CLOSED\n0 H MARK CASE c2 A80 try=1\n"
+    )
+    assert diff(CASES, retry, end="DONE")[0] == 0
+
+
+def test_a_capture_without_rows_says_that_none_was_checked(diff):
+    plain = "[D][ratgdo:1]: Door state=OPEN\nDONE\n"
+    code, out = diff(plain, plain, end="DONE")
+    assert code == 0 and "rows not checked" in out
+    assert "rows not checked" not in diff(ROWS, ROWS, end="DONE")[1]

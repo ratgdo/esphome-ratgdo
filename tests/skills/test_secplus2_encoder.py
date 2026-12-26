@@ -564,6 +564,9 @@ def test_checked_verdict():
     assert drv.checked_verdict(True, clean, 0, False)[0] is None
     lost = [*clean, (0, "B", "API", "connection lost, reconnecting")]
     assert drv.checked_verdict(True, lost, 0, True)[0] is None
+    # the fake could not do what the case asked
+    void = [*clean, ev("B", "[W][fake_secplus2:1]: VOID: the noise went quiet 2 times")]
+    assert drv.checked_verdict(True, void, 0, True)[0] is None
     # an unpaired release fails the case, unless the fake lost a packet
     bad = [*clean, ev("B", UNPAIRED)]
     assert drv.checked_verdict(True, bad, 0, True) == (

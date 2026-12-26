@@ -107,6 +107,7 @@ class FakeSecplus2 : public Component {
   void read_();
   void handle_(uint32_t rolling, uint64_t fixed, uint32_t data);
   void door_action_(uint8_t action);
+  void noise_fill_();
   void noise_loop_();
   void start_move_(bool opening);
   Ev *schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);  // nullptr: queue full
@@ -169,10 +170,9 @@ class FakeSecplus2 : public Component {
   uint32_t held_ms_{0};
   bool held_ignored_{false};  // that press is one to miss, its release too
   int ignore_{0};
-  bool noise_{false};
-  bool noise_filled_{false};
+  uint32_t noise_ms_{0};  // 0: no noise
   uint32_t noise_start_{0};
-  uint32_t noise_ms_{0};
+  size_t noise_at_{0};
   uint32_t noise_gaps_{0};
   Ev evs_[32]{};
   uint32_t answering_{NO_QUERY};    // the query handle_() is on: schedule_() tags its replies

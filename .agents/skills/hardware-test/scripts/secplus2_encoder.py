@@ -377,6 +377,8 @@ def checked_verdict(
     if fake_rx_lost(events, since):
         # a lost press or release: the fake's answers and the pairing prove nothing
         return None, " (the fake lost a packet it could not decode)"
+    if void := next((t for _, _, _, t in events[since:] if "VOID: " in t), None):
+        return None, f" (a stimulus did not happen as asked: {void})"
     if fake_tx_lost(events, since):
         # the fake's side of the exchange did not go out as planned
         return None, " (the fake could not send or schedule a packet on time)"
