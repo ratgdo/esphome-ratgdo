@@ -1228,9 +1228,6 @@ def _position_move_stops_partway(
     assert (opener.position - HALF) * (target - 0.5) > 0, opener.position
 
 
-@known_bug(
-    "A move to a position that ratgdo turned on a first STOPPED report runs to the end"
-)
 @pytest.mark.parametrize("phase", range(0, 200, 50))
 @pytest.mark.parametrize(
     ("panel", "last_direction", "target"),
@@ -1258,9 +1255,6 @@ def test_position_move_with_a_panel_that_polls_slowly_stops_there(
     _position_move_stops_partway(sp1, panel, last_direction, target, phase)
 
 
-@known_bug(
-    "A move to a position that ratgdo turned on a first STOPPED report runs to the end"
-)
 @pytest.mark.parametrize("phase", range(0, 450, 50))
 @pytest.mark.parametrize(
     ("last_direction", "target"), [(1, 0.75), (-1, 0.3)], ids=["up", "down"]
@@ -1272,9 +1266,6 @@ def test_position_move_with_an_opener_that_reports_late_stops_there(
     _position_move_stops_partway(sp1, LateReports, last_direction, target, phase)
 
 
-@known_bug(
-    "A move to a position that ratgdo turned on a first STOPPED report runs to the end"
-)
 @pytest.mark.parametrize("phase", range(0, 750, 150))
 def test_position_move_on_a_first_stopped_report_stops_there(
     sp1: Door, phase: int
