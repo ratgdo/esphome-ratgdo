@@ -1497,8 +1497,8 @@ def test_a_position_move_behind_a_stop_dropped_at_the_open_limit_still_runs(
 def test_obstruction_after_a_toggle_replaces_the_stop_before_a_position_move_reads_open(
     dc: Door,
 ) -> None:
-    """A Toggle replaces a waiting position STOP before the beam breaks (the last press wins), and the reversal calls the Toggle off: neither went out, so the reversal that
-    runs up to the open end still reads OPEN."""
+    """A Toggle replaces the waiting STOP before a position move, then the beam breaks and the reversal calls the
+    Toggle off: neither went out, so the run up to the open end reads OPEN."""
     dc.discrete_pins().durations(10, 10).obstruction_sensor().calibrated(at=100)
     m = dc.mark()
     dc.close().steps(12, -1, 50).position(0.8)  # its STOP waits for the release
