@@ -12,6 +12,7 @@
 #include "observable.h"
 #include "ratgdo_state.h"
 #include "secplus1_door.h"
+#include "secplus1_panel.h"
 #include "secplus1_receive.h"
 #include "secplus1_transmit.h"
 #include "secplus_uart.h"
@@ -19,10 +20,12 @@
 namespace esphome::ratgdo::secplus1 {
 
 class Secplus1 final : public Secplus1Door<Secplus1>,
+                       public Secplus1Panel<Secplus1>,
                        public Secplus1Receive<Secplus1>,
                        public SecplusUart,
                        public Secplus1Transmit<Secplus1> {
   friend class Secplus1Door<Secplus1>;
+  friend class Secplus1Panel<Secplus1>;
   friend class Secplus1Receive<Secplus1>;
   friend class Secplus1Transmit<Secplus1>;
 

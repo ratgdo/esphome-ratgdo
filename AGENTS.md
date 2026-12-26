@@ -97,10 +97,11 @@ Useful entry points:
 | `components/ratgdo/secplus_encoder{,_impl}.h`   | `SecplusEncoderHooks`: the encoder direction both Security+ versions learn from the opener's reports, nothing on a board without an encoder; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_encoder.h`          | `Secplus2Encoder`: what Security+ 2.0 asks the encoder about the closed end, and the answers without one |
 | `components/ratgdo/secplus1.{h,cpp}`            | Security+ 1.0 protocol state machine                                                |
-| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and their use of `DoorPressSent`, the light and the lock, what the opener's packets say, and wall panel emulation, split from `Secplus1` for unit tests |
+| `components/ratgdo/secplus1_door{,_impl}.h`     | Security+ 1.0 toggle sequences and their use of `DoorPressSent`, the light and the lock, and what the opener's packets say, split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_button.h`           | `ButtonPresses`: ratgdo's presses of the light or the lock button on Security+ 1.0, from the command until the opener's status can be trusted again; `Secplus1Door` holds one for each |
 | `components/ratgdo/beam_rule.h`                 | `beam_rules_out()`: the presses a blocked beam rules out, for Security+ 1.0 and dry contact |
 | `components/ratgdo/secplus1_obstruction_impl.h` | Security+ 1.0 obstruction sources (the beam pin and the opener's answer to the wall panel's poll, shown together); compiled with DoorControl by `door_control.cpp` |
+| `components/ratgdo/secplus1_panel{,_impl}.h`    | `Secplus1Panel`: the search for a wall panel after boot and the panel ratgdo emulates without one, split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
