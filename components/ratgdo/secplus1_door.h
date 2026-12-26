@@ -316,10 +316,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   uint8_t own_byte_{0};  // the last byte sent, until its echo is read; every board reads its polls back
   // press_for_'s next presses are ratgdo's own: given up if someone else stops the door
   bool correcting_{false};
-  bool to_position_{false};                   // press_for_ is a move to a position
-  DoorState pressed_at_{DoorState::UNKNOWN};  // door_state_ when the last press went out
-  bool move_seen_{false};                     // a report showed the last move: moved_down_ is not a guess
-  bool moved_down_{false};                    // the last move was down: from STOPPED a press opens the door
+  bool to_position_{false};  // press_for_ is a move to a position
+  bool move_seen_{false};    // a report showed the last move: moved_down_ is not a guess
+  bool moved_down_{false};   // the last move was down: from STOPPED a press opens the door
   struct {
     bool door_moving : 1;
     bool is_0x37_panel : 1;

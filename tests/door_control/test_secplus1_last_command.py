@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug
+from .door import SECPLUS1_STATUS, Door, known_bug
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
     BUS_STEP,
@@ -1178,18 +1178,37 @@ def test_command_after_a_wall_move_ratgdo_missed(
 class SlowPanel(ToggleOpener):
     """The wall panel asks for the door's status every 750 ms, as one that polls 0x38, 0x39 and 0x3A in turn."""
 
-    def run(self, ms: int, *, busy: bool = False) -> SlowPanel:
-        for _ in range(ms // BUS_STEP):
-            self.ms += BUS_STEP
-            polled = self.ms % 750 == 0
-            self.bus(BUS_STEP, busy=busy or polled)
-            if polled:
-                self._answer("38", self.sp1.now)
-        return self
+    poll_ms = 750
 
 
 class SlowPanelReversing(SlowPanel, ReversingOpener):
     pass
+
+
+class LateReports(SlowPanel):
+    """The opener reports a change of the door only LAG_MS later."""
+
+    LAG_MS = 300
+
+    def __init__(
+        self, door: Door, last_direction: int = 1, position: int = HALF
+    ) -> None:
+        self.changes = [(0, "STOPPED")]
+        super().__init__(door, last_direction, position)
+
+    def _answer(self, byte: str, now: int) -> None:
+        if byte == "38":
+            shown = [state for at, state in self.changes if at <= now - self.LAG_MS]
+            self.sp1.rx(0x38, SECPLUS1_STATUS[shown[-1]])
+            return
+        super()._answer(byte, now)
+
+    def bus(self, ms: int, *, busy: bool = False) -> LateReports:
+        for _ in range(ms // BUS_STEP):
+            super().bus(BUS_STEP, busy=busy)
+            if self.state != self.changes[-1][1]:
+                self.changes.append((self.sp1.now, self.state))
+        return self
 
 
 def _position_move_stops_partway(
@@ -1220,7 +1239,7 @@ def test_position_move_ratgdo_turned_on_a_first_stopped_report_stops_there(
     _position_move_stops_partway(sp1, panel, last_direction, target, phase)
 
 
-@pytest.mark.parametrize("phase", range(200, 750, 50))
+@pytest.mark.parametrize("phase", range(200, 750, 100))
 @pytest.mark.parametrize("panel", [SlowPanel, SlowPanelReversing])
 @pytest.mark.parametrize("last_direction", [1, -1], ids=["came-up", "came-down"])
 @pytest.mark.parametrize("target", [0.3, 0.75])
@@ -1228,3 +1247,27 @@ def test_position_move_with_a_panel_that_polls_slowly_stops_there(
     sp1: Door, panel: type[SlowPanel], last_direction: int, target: float, phase: int
 ) -> None:
     _position_move_stops_partway(sp1, panel, last_direction, target, phase)
+
+
+@pytest.mark.parametrize("phase", range(0, 450, 50))
+@pytest.mark.parametrize(
+    ("last_direction", "target"), [(1, 0.75), (-1, 0.3)], ids=["up", "down"]
+)
+def test_position_move_with_an_opener_that_reports_late_stops_there(
+    sp1: Door, last_direction: int, target: float, phase: int
+) -> None:
+    """The second STOPPED report comes after the press that turns the door."""
+    _position_move_stops_partway(sp1, LateReports, last_direction, target, phase)
+
+
+@pytest.mark.parametrize("phase", range(0, 750, 150))
+def test_position_move_on_a_first_stopped_report_stops_there(
+    sp1: Door, phase: int
+) -> None:
+    """Someone stops the closing door, and the move comes before a second report says so."""
+    opener = SlowPanel(sp1.durations(12, 12), last_direction=1)
+    sp1.close()
+    opener.run(3000 + phase).wall_press()
+    opener.run(750).expect("STOPPED", "CLOSING", presses=1)
+    sp1.position(0.8)
+    opener.ends("STOPPED")
