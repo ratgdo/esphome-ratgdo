@@ -108,8 +108,8 @@ def test_a_full_move_after_weeks_without_a_restart_is_learned(
 ) -> None:
     """To a tenth of a second also once millis() is large, and as it starts again at 0 during the move."""
     start, moves, _, end = way
-    door.received(start).set_now(now).received(moves).wait(12300).received(end)
-    assert door.duration(closing=way is CLOSES) == pytest.approx(12.3)
+    door.received(start).set_now(now).received(moves).wait(12400).received(end)
+    assert door.duration(closing=way is CLOSES) == pytest.approx(12.4)
 
 
 def test_a_move_a_stop_went_out_for_is_not_learned(dry: Door) -> None:
