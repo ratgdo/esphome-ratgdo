@@ -16,7 +16,6 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
-    known_bug,
     press_packet,
     pressed,
     saved_calibration,
@@ -1008,7 +1007,6 @@ def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.775
 
 
-@known_bug("the ignored move's direction is kept for the next move")
 @pytest.mark.parametrize(
     ("ignored", "moves", "shown"),
     [(0.9, "CLOSING", 0.3), (0.1, "OPENING", 0.7)],
@@ -1021,6 +1019,28 @@ def test_a_move_after_an_ignored_one_shows_its_own_direction(
     sp2.position(ignored).wait(20_000)  # the opener ignores it
     sp2.received(moves).wait(2000)  # from the wall
     assert sp2.door_position == pytest.approx(shown), sp2.trace()
+
+
+@pytest.mark.parametrize(("moves", "end"), [("OPENING", 1.0), ("CLOSING", 0.0)])
+def test_the_estimate_stops_at_the_end_the_door_moves_to(
+    sp2: Door, moves: str, end: float
+) -> None:
+    """The report of the end can come late or not at all."""
+    sp2.durations(10, 10).received("STOPPED")
+    sp2.received(moves).wait(5600)
+    assert sp2.door_position == end, sp2.trace()
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
+
+
+def test_the_estimate_pauses_while_the_door_state_is_not_known(sp2: Door) -> None:
+    """A STATUS with an undefined door state, in the middle of a move."""
+    sp2.durations(10, 10).received("STOPPED").received("OPENING").wait(2000)
+    assert sp2.door_position == pytest.approx(0.7), sp2.trace()
+    sp2.received("UNKNOWN").wait(1000)
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
+    assert sp2.door_position == pytest.approx(0.7), sp2.trace()
+    sp2.received("OPENING").wait(1000)
+    assert sp2.door_position == pytest.approx(0.8), sp2.trace()
 
 
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:

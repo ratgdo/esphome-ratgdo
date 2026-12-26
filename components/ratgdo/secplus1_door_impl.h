@@ -5,7 +5,7 @@
 // header in the component. The including file supplies what door_control_impl.h lists for
 // DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
 // Host supplies enqueue_transmit_(), settle_front_(), do_transmit_if_pending_() and transmit_byte_();
-// the hub received() for each state, obstruction_state, door_move_delta, flags_.move_to_position,
+// the hub received() for each state, obstruction_state, flags_.move_to_position,
 // door_pending_, set_timeout() and cancel_timeout().
 // DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
 // door_command_removed().
@@ -262,10 +262,7 @@ template<typename Host> void Secplus1Door<Host>::time_command_(bool pressed) {
   this->to_position_ =
       (this->to_position_ || this->parent_()->flags_.move_to_position) && this->press_for_ != DoorAction::STOP;
   this->parent_()->flags_.move_to_position = this->to_position_;
-  // The position shown follows the way the door goes, which is not always the way asked
-  const float delta = this->parent_()->door_move_delta;
   this->parent_()->door_sent_(this->press_for_, pressed);
-  this->parent_()->door_move_delta = delta;
 }
 
 // The door state in resp, UNKNOWN for none

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep, known_bug
+from .door import END_STEPS, Door, EndStep
 
 # EncoderTracker::ARRIVED_MS
 ARRIVED_MS = 500
@@ -298,7 +298,6 @@ def test_a_close_before_the_first_step_of_a_position_move_keeps_its_stop(
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
 
 
-@known_bug("the timer waits on after the arrival and stops the next move")
 def test_a_door_that_arrived_reading_stopped_is_not_stopped_as_it_leaves(
     dc: Door,
 ) -> None:

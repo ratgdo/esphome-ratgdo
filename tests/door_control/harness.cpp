@@ -539,7 +539,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
-  float door_move_delta{DOOR_DELTA_UNKNOWN};
   SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
@@ -552,7 +551,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   FakePin *output_gdo_pin_{&tx};
 #endif
   float door_pending_position_{0};
-  uint16_t position_sync_remaining_{0};
 
   Protocol protocol_{};
 

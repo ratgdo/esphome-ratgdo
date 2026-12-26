@@ -101,19 +101,14 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
 
 // The door moves, OPENING or CLOSING
 template<typename Host> void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t now) {
-  const bool opens = to == DoorState::OPENING;
   // Straight from the other direction is a reversal: rebase from the position reached. Never the same
   // direction, as set_resolved_door_state() returned for an unchanged state
   if (state_moving(from)) {
     this->freeze_estimate_();
-    this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
   }
   this->host_()->door_start_moving = now;
   this->host_()->door_start_position = this->host_()->door_position;
-  if (this->host_()->door_move_delta == DOOR_DELTA_UNKNOWN) {
-    this->host_()->door_move_delta = (opens ? 1.0f : 0.0f) - this->host_()->door_start_position;
-  }
-  if (this->duration_(opens) != 0 && !this->position_measured_()) {
+  if (this->duration_(to == DoorState::OPENING) != 0 && !this->position_measured_()) {
     this->host_()->schedule_door_position_sync();
   }
 }
@@ -495,12 +490,13 @@ template<typename Host> void DoorControl<Host>::door_command_removed(DoorAction 
 
 template<typename Host> void DoorControl<Host>::arm_position_stop_(uint32_t after_ms, uint8_t waits) {
   this->host_()->set_timeout(TIMEOUT_MOVE_TO_POSITION, after_ms, [this, waits] {
+    const DoorState before = *this->host_()->door_state;  // command_blocked_() may show that it arrived
     if (this->command_blocked_(DoorAction::STOP)) {
       return;
     }
     if (!protocol_t<Host>::stop_starts_door(*this->host_())) {
       this->stop_then_(DoorPending::STOP);
-    } else if (waits != 0 && this->host_()->door_move_delta != DOOR_DELTA_UNKNOWN) {
+    } else if (waits != 0 && state_at_end(before)) {
       // A short move's STOP can be due before the door shows that it left. Not once it has arrived,
       // which ended the move
       this->arm_position_stop_(POSITION_STOP_WAIT_MS, waits - 1);
@@ -524,7 +520,6 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
   if (this->host_()->flags_.move_to_position) {
     this->host_()->flags_.move_to_position = false;
     const float delta = this->host_()->door_pending_position_ - this->host_()->door_position;
-    this->host_()->door_move_delta = delta;
     this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
   }
 }
@@ -630,35 +625,29 @@ template<typename Host> void DoorControl<Host>::pin_obstruction(const bool obstr
 
 // The position between the ends, estimated from the time a move takes
 template<typename Host> void DoorControl<Host>::schedule_door_position_sync() {
-  ESP_LOG1(TAG, "Position sync: delta %f, start %f at %" PRIu32, this->host_()->door_move_delta,
-           this->host_()->door_start_position, this->host_()->door_start_moving);
-  const float duration = this->duration_(this->host_()->door_move_delta > 0);
-  if (duration == 0) {
-    return;
-  }
-  this->host_()->position_sync_remaining_ =
-      std::max(static_cast<uint16_t>(1000 * duration / POSITION_SYNC_MS), static_cast<uint16_t>(1));
+  ESP_LOG1(TAG, "Position sync: start %f at %" PRIu32, this->host_()->door_start_position,
+           this->host_()->door_start_moving);
   this->host_()->set_interval(INTERVAL_POSITION_SYNC, POSITION_SYNC_MS, [this]() {
-    this->door_position_update();
-    if (--this->host_()->position_sync_remaining_ == 0) {
+    if (!this->door_position_update()) {
       this->host_()->cancel_interval(INTERVAL_POSITION_SYNC);
     }
   });
 }
 
-template<typename Host> void DoorControl<Host>::door_position_update() {
-  if (this->host_()->door_start_moving == 0 || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN ||
-      this->host_()->door_move_delta == 0) {  // at the end it moves to: nothing to count
-    return;
+template<typename Host> bool DoorControl<Host>::door_position_update() {
+  const DoorState door_state = *this->host_()->door_state;
+  if (!state_moving(door_state) || this->host_()->door_start_position == DOOR_POSITION_UNKNOWN) {
+    return false;
   }
   auto now = millis();
-  const float duration = this->host_()->door_move_delta > 0 ? this->duration_(true) : -this->duration_(false);
+  const float duration = door_state == DoorState::OPENING ? this->duration_(true) : -this->duration_(false);
   if (duration == 0) {
-    return;
+    return false;
   }
   auto position = this->host_()->door_start_position + (now - this->host_()->door_start_moving) / (1000 * duration);
   ESP_LOG1(TAG, "Position update: %f", position);
   this->set_door_position(clamp(position, 0.0f, 1.0f));
+  return position == this->host_()->door_position;  // clamp() cuts it once it is past an end
 }
 
 template<typename Host> void DoorControl<Host>::set_door_position(float position) {
@@ -688,7 +677,6 @@ template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks()
 
   this->host_()->door_start_moving = 0;
   this->host_()->door_start_position = DOOR_POSITION_UNKNOWN;
-  this->host_()->door_move_delta = DOOR_DELTA_UNKNOWN;
   // The encoder's intended direction is not cleared here: this also runs when a move turns
   // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
   // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()

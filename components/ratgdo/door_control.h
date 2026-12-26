@@ -8,9 +8,8 @@
 
 namespace esphome::ratgdo {
 
-// door_position, door_start_position and door_move_delta before anything is known
+// door_position and door_start_position before anything is known
 const float DOOR_POSITION_UNKNOWN = -1.0;
-const float DOOR_DELTA_UNKNOWN = -2.0;
 
 // The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
@@ -35,10 +34,11 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown
   void set_opening_duration(float duration);
   void set_closing_duration(float duration);
-  // Estimate the position every POSITION_SYNC_MS for as long as the move should take
+  // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
   void schedule_door_position_sync();
-  // The estimate now, from door_start_position and the time since door_start_moving
-  void door_position_update();
+  // The estimate now, from door_start_position and the time since door_start_moving. False when there is
+  // nothing more to estimate
+  bool door_position_update();
   // The move is over: no more estimates, and no STOP for a position move
   void cancel_position_sync_callbacks();
 

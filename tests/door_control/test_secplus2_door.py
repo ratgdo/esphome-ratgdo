@@ -1689,12 +1689,10 @@ def test_a_close_goes_out_once_the_opener_lost_track_of_a_closed_door(
     assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
 
 
-def test_a_door_estimated_at_the_top_has_no_position_left_to_estimate(
-    sp2: Door,
-) -> None:
+def test_a_door_estimated_at_the_top_stays_there_as_it_goes_on(sp2: Door) -> None:
     """It ran for its whole opening time, stopped short of its limit and goes on."""
     sp2.durations(10, 0).sp2_status("CLOSED").sp2_status("OPENING").wait(12_000)
-    sp2.sp2_status("STOPPED").sp2_status("OPENING")
+    sp2.sp2_status("STOPPED").sp2_status("OPENING").wait(500)
     assert sp2.door_position == 1.0, sp2.trace()
     assert not sp2.timer_pending("position_sync"), sp2.trace()
 
