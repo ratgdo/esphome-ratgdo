@@ -43,17 +43,6 @@
 #define COUNT_ONE0(type, name, val) +1  // NOLINT(bugprone-macro-parentheses)
 #define COUNT_ONE(name, tuple) COUNT_ONE0 LPAREN name, TUPLE tuple)
 
-// Platform-specific helpers for enum string return types
-#ifdef USE_ESP8266
-#define ENUM_STR_RET const esphome::LogString *
-#define ENUM_STR_UNKNOWN LOG_STR("UNKNOWN")
-#define ENUM_STR_CAST(str) reinterpret_cast<const esphome::LogString *>(str)
-#else
-#define ENUM_STR_RET const char *
-#define ENUM_STR_UNKNOWN "UNKNOWN"
-#define ENUM_STR_CAST(str) (str)
-#endif
-
 namespace esphome::ratgdo::detail {
 
 // Whether the last of the packed names (each ends in a NUL, then the literal's own) is UNKNOWN
@@ -87,17 +76,17 @@ template<size_t N> constexpr bool enum_is_dense(std::initializer_list<int> value
 
 // Name index of names, which holds count names, or UNKNOWN if index is past the end. Out of
 // line, so every ENUM and ENUM_SPARSE shares one copy of the walk.
-__attribute__((noinline)) inline ENUM_STR_RET enum_string(const char *names, uint8_t count, uint8_t index) {
+__attribute__((noinline)) inline const LogString *enum_string(const char *names, uint8_t count, uint8_t index) {
   if (index >= count) {
-    return ENUM_STR_UNKNOWN;
+    return LOG_STR("UNKNOWN");
   }
-  return ENUM_STR_CAST(::esphome::progmem_skip_strings(names, index));
+  return reinterpret_cast<const LogString *>(::esphome::progmem_skip_strings(names, index));
 }
 
 // The name of value, found by its index in values, which holds one value for each of the count
 // names, or UNKNOWN if value is not listed
-__attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t *values, uint8_t count,
-                                                                 const char *names, uint16_t value) {
+__attribute__((noinline)) inline const LogString *sparse_enum_string(const uint16_t *values, uint8_t count,
+                                                                     const char *names, uint16_t value) {
   uint8_t i = 0;
   while (i < count && ::esphome::progmem_read_uint16(&values[i]) != value) {
     ++i;
@@ -119,7 +108,7 @@ __attribute__((noinline)) inline ENUM_STR_RET sparse_enum_string(const uint16_t 
         return _unknown; \
     } \
   } \
-  inline ENUM_STR_RET name##_to_string(name _e) { \
+  inline const ::esphome::LogString *name##_to_string(name _e) { \
     static constexpr size_t _n = (0 FOR_EACH(COUNT_ONE, name, __VA_ARGS__)); \
     static_assert(_n <= 255, #name " has more than 255 values"); \
     static const char _b[] PROGMEM = FOR_EACH(STR_BLOB_ENTRY, name, __VA_ARGS__); \
