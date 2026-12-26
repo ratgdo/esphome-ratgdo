@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door
+from .door import BEAM_SENSOR_OR_NONE, Door, known_bug, set_up
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -672,8 +672,9 @@ def test_secplus2_short_position_close_with_a_longer_closing_delay_stops_after_t
     assert 1500 <= acts[1].t - acts[0].t <= 2100, sp2_delay.trace(m)
 
 
+@known_bug("the Open only stops the door")
 def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
-    """The Open replaces the move, and on a single-button opener it stops the door: the move's
+    """The Open replaces the move, and on a single-button opener it stops the door first: the move's
     timer must not send a STOP that restarts it.
     """
     dc.durations(10, 10).calibrated(at=100)
@@ -681,10 +682,9 @@ def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     # steps 1.5 s apart from 1 s to 8.5 s; the Open goes out at 8.5 s, before the move's timer
     # at 9 s and before the door's stop is seen
     dc.position(0.2).steps(6, -1, 1500)
-    assert dc.state == "CLOSING", dc.trace(m)
-    assert dc.timer_pending("move_to_position"), dc.trace(m)
+    set_up(dc, dc.state == "CLOSING" and dc.timer_pending("move_to_position"))
     dc.open().wait(12000)  # the press stops the door: no more steps
-    assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "OPEN"], dc.trace(m)
 
 
 def test_close_after_an_open_that_stopped_the_door_is_sent(dc: Door) -> None:
@@ -778,15 +778,19 @@ def test_open_queued_behind_an_ignored_moves_stop_runs_at_rest(sp2: Door) -> Non
     assert sp2.actions(m) == ["OPEN", "STOP", "OPEN"], sp2.trace(m)
 
 
+@known_bug("the Open only stops the door")
 def test_open_that_stops_a_closing_door_is_not_corrected(dc: Door) -> None:
     """On a single-button opener the Open stops the closing door, which coasts one more step down:
-    that step is not the door going the wrong way, so no correction restarts it.
+    that step is not the door going the wrong way, so the Open runs again only once it is at rest.
     """
     dc.calibrated(at=100)
     m = dc.mark()
     dc.close().steps(4, -1, 300)
-    dc.open().wait(200).steps(1, -1).wait(8000)  # one coasting step, then at rest
-    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
+    dc.open().wait(200).steps(1, -1)  # one coasting step, then at rest
+    set_up(dc, dc.actions(m) == ["TOGGLE", "OPEN"])
+    dc.wait(8000)
+    assert dc.actions(m) == ["TOGGLE", "OPEN", "OPEN"], dc.trace(m)
+    assert dc.logs("Wrong direction", m) == [], dc.trace(m)
 
 
 def test_position_in_a_wall_started_moves_first_steps_waits_for_the_stop(
