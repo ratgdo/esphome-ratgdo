@@ -31,6 +31,7 @@ class ToggleOpener(FakeOpener):
     """Stopped half way, and confirmed so, with a wall panel that polls the door every POLL_MS."""
 
     held = False  # a press is out and its release is not
+    poll_ms = POLL_MS
 
     def __init__(
         self, door: Door, last_direction: int = 1, position: int = FULL // 2
@@ -51,7 +52,7 @@ class ToggleOpener(FakeOpener):
     def run(self, ms: int, *, busy: bool = False) -> ToggleOpener:
         for _ in range(ms // BUS_STEP):
             self.ms += BUS_STEP
-            polled = self.ms % POLL_MS == 0
+            polled = self.ms % self.poll_ms == 0
             # The poll's bytes keep the bus busy up to the report
             self.bus(BUS_STEP, busy=busy or polled)
             if polled:
