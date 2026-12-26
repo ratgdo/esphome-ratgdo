@@ -231,7 +231,7 @@ def test_end_the_move_did_not_lead_to_teaches_nothing(
 def test_end_reached_after_a_reversal_near_it_keeps_the_direction(
     door: Door, wiring: Wiring
 ) -> None:
-    """The steps before the reversal was reported are not the way to the end."""
+    """Steps taken before the opener reports the reversal are not the way to the end."""
     _at(door, wiring, 100)
     m = door.mark()
     door.received("CLOSING").wait(5).steps(5, -wiring.up, 150)
