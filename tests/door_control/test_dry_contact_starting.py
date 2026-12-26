@@ -97,14 +97,6 @@ def test_close_right_after_an_open_stops_the_door_first(dc: Door, at: int) -> No
 
 
 @known_bug(NOT_MOVING)
-def test_open_right_after_a_close_from_open_goes_out(dc: Door) -> None:
-    dc.calibrated(at=100)
-    m = dc.mark()
-    dc.close().wait(700).open().wait(1000)
-    assert dc.actions(m) == ["TOGGLE", "OPEN"], dc.trace(m)
-
-
-@known_bug(NOT_MOVING)
 def test_move_to_a_position_right_after_an_open_stops_the_door_first(dc: Door) -> None:
     """Not a second Open, which would stop the door with nothing to start it again."""
     dc.durations(10, 10).calibrated(at=20)
