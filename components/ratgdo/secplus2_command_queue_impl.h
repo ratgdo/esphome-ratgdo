@@ -1,9 +1,8 @@
 #pragma once
 
-// CommandQueue's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG
+// CommandQueue's definitions, compiled once, by secplus2.cpp, which supplies TAG
 
-#ifdef RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus2_command_queue.h"
 
@@ -87,4 +86,4 @@ void CommandQueue::pop_next() {
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
+#endif  // RATGDO_IMPL

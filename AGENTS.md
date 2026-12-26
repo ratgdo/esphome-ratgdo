@@ -289,6 +289,10 @@ Reuse an existing hook when it already asks the question.
 `RATGDO_USE_CLOSING_DELAY` is a board feature, not a protocol, and
 may still select code there.
 
+ESPHome includes every header in `main.cpp`, so guard a new `_impl.h`
+with `#ifdef RATGDO_IMPL` and include it in only one `.cpp`, below that
+file's `#define RATGDO_IMPL`, and in `tests/door_control/harness.cpp`.
+
 The door encoder is a board feature with a place of its own:
 `DoorEncoder` (`door_encoder.h`, `door_encoder_impl.h`), the base of
 `DoorControl`. Do not add `RATGDO_USE_ENCODER`, `ENCODER_FITTED` or

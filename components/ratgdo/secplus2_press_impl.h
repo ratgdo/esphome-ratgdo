@@ -1,15 +1,12 @@
 #pragma once
 
 // Secplus2Door's code DoorControl calls: the door press about to go out, the press sent (DoorPressSent,
-// secplus_press.h, tells whether a report answered it), whether the door was seen leaving CLOSED, and
-// the status read when a report may be lost.
-// DoorControl asks it through the hooks in secplus2_door.h; these definitions are
-// compiled once, with DoorControl's, by door_control.cpp, which defines RATGDO_SECPLUS2_PRESS_IMPL and
-// supplies TAG (the guard keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the
-// press belongs to (the tests' FakeHost): its door state, flags_ and pending command,
-// reached as Secplus2Door is its friend.
+// secplus_press.h, tells whether a report answered it), whether the door was seen leaving CLOSED, and the status read
+// when a report may be lost. DoorControl asks it through the hooks in secplus2_door.h; these definitions are compiled
+// once, with DoorControl's, by door_control.cpp, which supplies TAG. Door is the RATGDOComponent the press belongs to
+// (the tests' FakeHost): its door state, flags_ and pending command, reached as Secplus2Door is its friend.
 
-#ifdef RATGDO_SECPLUS2_PRESS_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus2_door.h"
 
@@ -229,4 +226,4 @@ void Secplus2Door<Host>::encoder_direction_learned(Door &door, bool flipped) {
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_PRESS_IMPL
+#endif  // RATGDO_IMPL

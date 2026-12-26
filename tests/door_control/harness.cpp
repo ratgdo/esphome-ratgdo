@@ -754,13 +754,12 @@ void FakeProtocol::door_action(DoorAction action) {
 }  // namespace ratgdo
 }  // namespace esphome
 
-#define RATGDO_DOOR_CONTROL_IMPL
 namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
 #include "beam_rule.h"
+#define RATGDO_IMPL
 #include "door_control_impl.h"
-#define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
 
 namespace esphome::ratgdo {
@@ -769,9 +768,7 @@ template class DoorEncoder<FakeHost>;
 }  // namespace esphome::ratgdo
 
 #ifdef PROTOCOL_DRYCONTACT
-#define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
-#define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
 #include "dry_contact_encoder_impl.h"
 #include "dry_contact_switches_impl.h"
@@ -782,20 +779,14 @@ template class DryContactDoor<FakeProtocol>;
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_ENCODER_IMPL
 #include "secplus_encoder_impl.h"
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
-#define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"
-#define RATGDO_SECPLUS2_RECEIVE_IMPL
 #include "secplus2_receive_impl.h"
-#define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
-#define RATGDO_SECPLUS2_TTC_IMPL
 #include "secplus2_ttc_impl.h"
-#define RATGDO_SECPLUS2_PRESS_IMPL
 #include "secplus2_press_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
@@ -806,21 +797,14 @@ template class Secplus2Ttc<FakeProtocol>;
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
-#define RATGDO_SECPLUS1_RECEIVE_IMPL
 #ifdef ECHO_HANDLING
 #define USE_ESP8266
 #endif
 #include "secplus1_receive_impl.h"
-#define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
 #undef USE_ESP8266
-#define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
-
-#define RATGDO_SECPLUS1_PANEL_IMPL
 #include "secplus1_panel_impl.h"
-
-#define RATGDO_SECPLUS1_TRANSMIT_IMPL
 #include "secplus1_transmit_impl.h"
 
 namespace esphome::ratgdo::secplus1 {

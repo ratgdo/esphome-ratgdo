@@ -1,9 +1,8 @@
 #pragma once
 
-// Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG and the Host
+// Secplus2Door's definitions, compiled once, by secplus2.cpp, which supplies TAG and the Host
 
-#ifdef RATGDO_SECPLUS2_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "esphome/core/helpers.h"
 #include "secplus2_door.h"
@@ -371,4 +370,4 @@ template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAct
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_DOOR_IMPL
+#endif  // RATGDO_IMPL

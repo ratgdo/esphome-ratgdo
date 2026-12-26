@@ -1,10 +1,9 @@
 #pragma once
 
 // Definitions of DryContactEncoder (dry_contact_encoder.h). Compiled once, with DoorControl's definitions, by
-// door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard keeps them out
-// of ESPHome's main.cpp).
+// door_control.cpp, which supplies TAG.
 
-#ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
+#ifdef RATGDO_IMPL
 
 #include "dry_contact_door.h"
 
@@ -142,4 +141,4 @@ template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_PRESSES_IMPL
+#endif  // RATGDO_IMPL
