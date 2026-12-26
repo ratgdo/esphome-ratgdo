@@ -1,4 +1,4 @@
-# Garage door opener protocols
+# Chamberlain and LiftMaster opener protocols
 
 How an opener talks to the control on the wall, for anyone building something that connects to those wires. This page is about the wires, not about ratgdo. To set up a ratgdo, start with the [main README](../README.md).
 
