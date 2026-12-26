@@ -114,8 +114,10 @@ class EncoderTracker {
   bool moving_at(uint32_t now) const { return this->moving() && now - this->last_step_ms_ < STOPPED_WAIT_MIN_MS; }
   // The latest step goes the way of the move, which can be one before a turn not confirmed yet
   bool steady() const { return this->moving() && this->last_dir_ == this->travel_dir_; }
+  // Whether the door opens as the count goes this way (its sign; not 0)
+  bool opens(int dir) const { return (dir > 0) != this->reverse_; }
   // The way of the move, as the door goes; only while moving()
-  bool opening() const { return this->opens_(this->travel_dir_); }
+  bool opening() const { return this->opens(this->travel_dir_); }
 
   // How long to wait for the next step before the door is taken as stopped. Openers slow down near
   // the limit to arrive quietly (soft stop), so the gaps grow at the end of every move: the largest
@@ -290,12 +292,12 @@ class EncoderTracker {
   void intent_sent() { this->sent_dir_ = this->intended_dir_; }
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
-  bool last_opening() const { return this->opens_(this->moving() ? this->travel_dir_ : this->last_dir_); }
+  bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
   // An Open or a Close went out and the count has changed since, which way ever: once is enough
   bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
-  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens_(this->rest_dir_); }
+  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens(this->rest_dir_); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -311,8 +313,6 @@ class EncoderTracker {
 #endif
 
  private:
-  // Whether the door opens as the count goes this way (not 0)
-  bool opens_(int8_t dir) const { return (dir > 0) != this->reverse_; }
   // The count from the lower end (0) to the upper one (1)
   inline float ESPHOME_ALWAYS_INLINE fraction_() const {
     return static_cast<float>(this->last_ - this->min_) / static_cast<float>(this->max_ - this->min_);
