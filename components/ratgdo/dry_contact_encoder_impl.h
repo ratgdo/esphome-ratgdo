@@ -13,6 +13,14 @@ namespace esphome::ratgdo::dry_contact {
 template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
   const bool starting = door.encoder_.starting();
   door.encoder_.clear_starting();
+  if (action == DoorAction::TOGGLE && door.door_pending_ == DoorPending::STOP && !door.encoder_.stop_missed()) {
+    // The pulse before this one stopped the door, so this one starts it, and a Stop after it is no repeat. The
+    // move before ends here: its end, shown later, would be taken for the new one's
+    if (door.encoder_.moving()) {
+      door.check_encoder_stopped();
+    }
+    door.clear_pending_();
+  }
   int8_t way = door.encoder_.intended();
   // Behind a STOP, or as one, a press starts no move to wait for
   if (action != DoorAction::STOP && !door.door_command_pending()) {
@@ -114,9 +122,11 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
 }
 
 template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
-  // A STOP pending here went out (door_toggle() called off one unsent): the door still comes to
-  // rest, and a later press called off this Toggle waits for that
-  if (door.door_pending_ != DoorPending::STOP) {
+  // The STOP a command waited behind went out (door_toggle() called off one unsent), but not that of a correction
+  // still to come: the door comes to rest, and this Toggle starts it, or if called off, a later press waits for that
+  if (door.door_command_pending() && !door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION)) {
+    door.set_pending_(DoorPending::STOP);
+  } else {
     door.clear_pending_();
   }
   return true;
