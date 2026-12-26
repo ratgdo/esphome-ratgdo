@@ -144,7 +144,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
   constexpr void show_arrived_() const {}
   constexpr bool move_starting_() const { return false; }
-  constexpr bool stop_missed_() const { return false; }
+  constexpr bool ESPHOME_ALWAYS_INLINE stop_missed_() const { return false; }
 };
 #endif
 

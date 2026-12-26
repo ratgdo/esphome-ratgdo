@@ -158,12 +158,11 @@ def test_toggle_that_stops_a_starting_door_teaches_no_end(dc: Door) -> None:
     assert dc.state == "STOPPED", dc.trace(m)
 
 
-@pytest.mark.parametrize("command", ["toggle", "stop", "close"])
+@pytest.mark.parametrize("command", ["toggle", "stop"])
 def test_stop_goes_out_for_a_door_that_the_press_after_a_missed_one_started(
     dc: Door, command: str
 ) -> None:
-    """That press was meant to stop the door, or was none (a Stop, a Close at CLOSED): the door runs, and the
-    Stop is not taken for a repeat."""
+    """That press was meant to stop the door: the door runs, and the Stop is not taken for a repeat."""
     dc.calibrated(at=0).open().wait(1500)
     getattr(dc, command)()
     dc.wait(600).steps(25, +1, 150)
@@ -237,3 +236,34 @@ def test_open_after_a_toggle_from_partway_is_held_back_for_a_blocked_beam(
     m = dc.mark()
     dc.toggle().wait(700).pin(True).wait(300).open().wait(500)
     assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_open_after_a_missed_close_does_not_wait_for_the_door_to_close(
+    dc: Door, blocked: bool
+) -> None:
+    """The Open's press starts the door down. It is stopped and turned once its steps show that."""
+    dc.obstruction_sensor().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).pin(blocked).wait(100).open().steps(20, -1, 150)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP"], dc.trace(m)
+    dc.wait(12_000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.open().wait(800).close().steps(20, +1, 150)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+    dc.wait(12_000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
+
+
+def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(700).open().steps(12, -1, 150).wait(1000)
+    assert dc.actions(m)[2:] == [], dc.trace(m)

@@ -26,6 +26,7 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
     door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
     // The press stops the door rather than moving it the named way: its coast is not a wrong way
     door.encoder_.intend(0);
+    door.encoder_.stop_sent(millis());  // also for a door not shown moving yet
   }
   door.encoder_.intent_sent();
 }
@@ -62,7 +63,16 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
 }
 
 template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
-  const int8_t intended = door.encoder_.intended();
+  int8_t intended = door.encoder_.intended();
+  if (door.encoder_.stop_missed()) {
+    // The press sent to stop the door did not, or started it: what waits says the way, not once the door has
+    // run to the end. Once only: the correction below makes it a retry
+    if (door.door_pending_ == DoorPending::OPEN) {
+      intended = 1;
+    } else if (door.door_pending_ == DoorPending::CLOSE) {
+      intended = -1;
+    }
+  }
   // Only once the latest step agrees with the latch: a slow door's latch can still hold the
   // last move's direction when the next move starts
   if (intended == 0 || !door.encoder_.steady() || !door.encoder_.calibrated()) {
