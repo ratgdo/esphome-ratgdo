@@ -520,6 +520,9 @@ The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 - **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
   unchanged copy of ESPHome's). Do not hand-format C++; let
   clang-format do it.
+- **YAML**: `yamllint` with ESPHome's rules (`.yamllint`). Only its
+  errors fail; it also warns about how the commented out blocks are
+  indented, which is fine.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 

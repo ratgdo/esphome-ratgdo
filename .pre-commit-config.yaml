@@ -1,23 +1,28 @@
 # See https://pre-commit.com for more information
 # See https://pre-commit.com/hooks.html for more hooks
 repos:
--   repo: https://github.com/pre-commit/pre-commit-hooks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-    -   id: trailing-whitespace
-    -   id: end-of-file-fixer
-    -   id: check-added-large-files
-- repo: https://github.com/pre-commit/mirrors-clang-format
-  rev: v23.1.8
-  hooks:
-  - id: clang-format
-    types_or:
-     - "c++"
-     - "c"
-     - "cuda"
-- repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.17.8
-  hooks:
-    - id: ruff
-      args: [--fix]
-    - id: ruff-format
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-added-large-files
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.8
+    hooks:
+      - id: clang-format
+        types_or:
+          - "c++"
+          - "c"
+          - "cuda"
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/adrienverge/yamllint.git
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        exclude: ^(\.clang-format|\.clang-tidy)$
