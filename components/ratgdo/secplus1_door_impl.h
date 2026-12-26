@@ -237,6 +237,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
     direction = way_for(!this->moved_down_);
   }
   this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, millis());
+  this->pressed_at_ = this->door_state_;
   if (this->next_ != nullptr) {
     this->set_door_state_expiry();  // a busy bus can hold the press
   }
@@ -352,8 +353,9 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::position_move_reported_(Do
     this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
   }
   if (before == way_for(!opens)) {
-    if (asked && this->press_out_.before() == before) {
-      // ratgdo's press turned the door, which ended the move's timer
+    if (asked && (this->press_out_.before() == before || this->pressed_at_ == before)) {
+      // ratgdo's press turned the door, which ended the move's timer. It can go out on a first STOPPED report, and
+      // with none to confirm it the door still reads the old way
       this->time_command_(/* pressed= */ false);
       this->correcting_ = true;  // so its STOP is known not to be a user's
     }
