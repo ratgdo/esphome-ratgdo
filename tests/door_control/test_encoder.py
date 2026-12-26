@@ -19,7 +19,6 @@ from .door import (
     SOFT_STOP_GAPS,
     Door,
     EndStep,
-    known_bug,
     saved_calibration,
     set_up,
 )
