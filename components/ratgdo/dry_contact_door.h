@@ -113,6 +113,13 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   template<typename Door> static bool own_stop_ruled_out(Door &door) {
     return press_ruled_out(door, DoorAction::STOP, /* own_stop= */ true);
   }
+  // Lost pulses from before the door closes are not what the opener reverses it for
+  template<typename Door> static void door_state_changing(Door &door, DoorState state, uint32_t now) {
+    DryContactSource::door_state_changing(door, state, now);
+    if (state == DoorState::CLOSING) {
+      door.obstruction_input_.forget_gap();
+    }
+  }
   // The pin is the only source: shown as it is, and none ages out. A sensor that trips while the door
   // closes makes the opener reverse it
   template<typename Door> static void obstruction_checked(Door &, uint32_t) {}
