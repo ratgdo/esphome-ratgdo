@@ -128,9 +128,6 @@ void RATGDOComponent::received(const MotionState motion_state) {
   this->motion_state = motion_state;
   // Always DETECTED: no opener reports that the motion is over
   this->set_timeout(TIMEOUT_CLEAR_MOTION, MOTION_CLEAR_MS, [this] { this->motion_state = MotionState::CLEAR; });
-  if (*this->light_state == LightState::OFF) {
-    this->query_status();
-  }
 }
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR

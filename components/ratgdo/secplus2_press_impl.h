@@ -56,9 +56,9 @@ void Secplus2Door<Host>::read_status_unless_at(Door &door, DoorState end, float 
   if (after_s <= 0) {
     return;  // no duration learned
   }
-  door.flags_.status_read_armed = true;
+  door.protocol_.door_flags_.status_read_armed = true;
   door.set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [&door, end]() {
-    door.flags_.status_read_armed = false;
+    door.protocol_.door_flags_.status_read_armed = false;
     if (*door.door_state != end) {
       door.query_status();
     }
@@ -71,7 +71,7 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
   SecplusSharedHooks::door_state_changing(door, state, now);
   if (state == DoorState::STOPPED) {
     door.cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
-    door.flags_.status_read_armed = false;
+    door.protocol_.door_flags_.status_read_armed = false;
     return;
   }
   if (state == DoorState::CLOSED) {
@@ -83,7 +83,7 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
   }
   const bool opens = state == DoorState::OPENING;
   // #298: a close from CLOSED keeps the read its CLOSE armed
-  if (opens || from != DoorState::CLOSED || !door.flags_.status_read_armed) {
+  if (opens || from != DoorState::CLOSED || !door.protocol_.door_flags_.status_read_armed) {
     read_status_unless_at(door, end_for(opens), door.duration_(opens));
   }
 }

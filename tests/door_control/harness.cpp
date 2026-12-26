@@ -543,6 +543,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   float door_start_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
   ShortTime wall_button_ms_;
@@ -559,9 +560,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   struct {
     uint8_t obstruction_sensor_detected : 1;
     uint8_t move_to_position : 1;
-#ifdef PROTOCOL_SECPLUSV2
-    uint8_t status_read_armed : 1;
-#endif
 #ifdef PROTOCOL_DRYCONTACT
     uint8_t wall_button_pending : 1;
     uint8_t wall_button_held_over : 1;
@@ -687,7 +685,10 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 
   // The other states a Security+ 2.0 STATUS packet carries
   using DoorControl<FakeHost>::received;
-  void received(LightState s) { received_event("light", LightState_to_string(s)); }
+  void received(LightState s) {
+    received_event("light", LightState_to_string(s));
+    this->light_state = s;
+  }
   void received(LockState s) { received_event("lock", LockState_to_string(s)); }
   // A "received" event as well, before DoorControl handles it
   void received(ObstructionState s) {

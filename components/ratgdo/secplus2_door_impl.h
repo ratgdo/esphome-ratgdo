@@ -65,6 +65,10 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   this->query_paired_devices(kind);
 }
 
+template<typename Host> void Secplus2Door<Host>::query_status() { this->queue_command_(CommandType::GET_STATUS); }
+
+template<typename Host> void Secplus2Door<Host>::query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
+
 template<typename Host> void Secplus2Door<Host>::learn_(uint8_t second_nibble) {
   if (!this->fits_(LEARN_PACKETS)) {
     return;
@@ -237,6 +241,9 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       return;
     case CommandType::MOTION:
       ratgdo->received(MotionState::DETECTED);
+      if (*this->parent_()->light_state == LightState::OFF) {
+        this->query_status();  // the motion may have turned it on
+      }
       return;
     case CommandType::OPENINGS:
     case CommandType::PAIRED_DEVICES:

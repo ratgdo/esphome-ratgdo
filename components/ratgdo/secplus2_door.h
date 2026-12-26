@@ -136,8 +136,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
     this->door_flags_.sync_probe_unanswered = false;
   }
 
-  void query_status() { this->queue_command_(CommandType::GET_STATUS); }
-  void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
+  void query_status();
+  void query_openings();
   void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
   // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
@@ -276,7 +276,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   bool send_due_(Command &cmd, uint8_t &intent);
   // Two bytes of flags
   struct DoorFlags {
-    uint8_t press_nibble : 3;           // the last press's DoorAction, for its release
+    uint8_t press_nibble : 2;           // the last press's DoorAction, for its release; never UNKNOWN
+    bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
     bool release_pending : 1;           // a press went out (press_code_, press_nibble): its release is next
     bool line_busy : 1;                 // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
