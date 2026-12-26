@@ -360,6 +360,16 @@ template<typename Host> void DoorEncoder<Host>::reset_encoder_calibration() {
   ESP_LOGI(TAG, "Encoder calibration and step counter cleared; will re-learn on next full open/close cycle");
 }
 
+template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
+  auto &host = *this->host_();
+  host.encoder_.set_reversed(!host.encoder_.reversed());
+  ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", host.encoder_.reversed());
+
+  if (state_moving(host.encoder_door_state_)) {
+    host.encoder_door_state_ = way_for(host.encoder_door_state_ == DoorState::CLOSING);
+  }
+}
+
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   auto &host = *this->host_();
   if (!host.encoder_.calibrated()) {

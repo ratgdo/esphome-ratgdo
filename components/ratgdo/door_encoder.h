@@ -118,6 +118,8 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE check_ends_at_stop_(bool decreasing, DoorState boundary_state, bool stop_commanded);
 
   void encoder_save_();
+  // The count goes the other way than assumed: turns the direction around, also of the move under way
+  inline void ESPHOME_ALWAYS_INLINE turn_direction_around_();
 };
 #else
 inline constexpr bool ENCODER_FITTED = false;
