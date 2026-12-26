@@ -2,7 +2,8 @@
 reports, on both versions, normal and reversed.
 
 A report teaches the direction only from steps of the move it reports. The opener can report a move
-before its first step, and then the last steps are still those of the move before it.
+before its first step, and then the last steps are still those of the move before it: the end the
+move leads to teaches the direction, from the steps since that report.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from typing import NamedTuple
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep, known_bug, saved_calibration
+from .door import END_STEPS, Door, EndStep, saved_calibration
 
 LEARNED = "Auto-calibrated encoder direction"
 
@@ -169,7 +170,8 @@ def test_first_move_reported_after_its_first_step_teaches_the_direction(
 def test_first_move_reported_before_its_first_step_teaches_nothing(
     door: Door, wiring: Wiring, wrong: bool
 ) -> None:
-    """Nothing to compare with yet; the next move reported after a step teaches it."""
+    """Nothing to compare with yet, and STOPPED does not say which way the door went; the next
+    move reported after a step teaches it."""
     _at(door, wiring, 50, wrong=wrong)
     m = door.mark()
     door.received("OPENING").wait(300).steps(10, wiring.up, 150)
@@ -178,7 +180,6 @@ def test_first_move_reported_before_its_first_step_teaches_nothing(
     assert door.reversed == wiring.reverse, door.trace(m)
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 @pytest.mark.parametrize("case", END_STEPS)
 def test_full_move_reported_before_its_first_step_teaches_the_direction(
     door: Door, case: EndStep
@@ -192,7 +193,6 @@ def test_full_move_reported_before_its_first_step_teaches_the_direction(
     assert door.reversed == case.reverse, door.trace()
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 def test_door_opened_with_the_direction_wrong_stays_open(
     door: Door, wiring: Wiring
 ) -> None:
@@ -206,7 +206,6 @@ def test_door_opened_with_the_direction_wrong_stays_open(
     assert door.door_position == 1.0, door.trace(m)
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 def test_direction_learned_at_the_end_of_a_move_is_saved(
     sp2_enc: Door, wiring: Wiring
 ) -> None:
@@ -277,7 +276,6 @@ def test_step_back_before_a_late_closed_keeps_the_direction(
     assert door.reversed == wiring.reverse
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 def test_late_open_teaches_the_direction(door: Door, wiring: Wiring) -> None:
     """OPEN comes only after the encoder's stop was taken in."""
     _at(door, wiring, 0, wrong=True)
@@ -286,7 +284,6 @@ def test_late_open_teaches_the_direction(door: Door, wiring: Wiring) -> None:
     assert door.reversed == wiring.reverse, door.trace()
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 def test_open_after_a_stop_on_the_way_teaches_the_direction(
     door: Door, wiring: Wiring
 ) -> None:
@@ -298,7 +295,6 @@ def test_open_after_a_stop_on_the_way_teaches_the_direction(
     assert door.reversed == wiring.reverse, door.trace()
 
 
-@known_bug("a move reported before its first step never teaches the direction")
 def test_calibration_reset_in_a_move_still_lets_its_end_teach(
     door: Door, wiring: Wiring
 ) -> None:

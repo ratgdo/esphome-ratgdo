@@ -21,8 +21,12 @@ template<> struct SecplusEncoderHooks<true> {
   template<typename Door>
   static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
   // Each state the opener reports, shown or not (door_state_received()): whether the direction
-  // latched can still be a new move's
+  // latched can still be a new move's. The end a move leads to teaches the direction too
   template<typename Door> static void encoder_direction_reported(Door &door, DoorState state);
+
+ private:
+  // The door opened, or closed, as the count went the way of steps (its sign; not 0)
+  template<typename Door> static void learn_direction(Door &door, int steps, bool opened);
 };
 
 }  // namespace esphome::ratgdo

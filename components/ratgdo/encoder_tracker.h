@@ -32,7 +32,7 @@ static_assert(sizeof(RATGDOEncoderSettings) == 8, "the saved calibration keeps i
 // when it last stepped, and what the commands sent mean for the next stop. Held by value in
 // HubEncoder (hub_encoder.h), which keeps the sensor and the saved settings; the pins are
 // EncoderInput's (encoder_input.h). The members go from large to small, so no padding lies between them, and the bits
-// share one byte
+// share two bytes
 class EncoderTracker {
  public:
   // The door is declared stopped when no step arrives for twice the largest gap between steps of
@@ -66,7 +66,7 @@ class EncoderTracker {
       const uint32_t gap = now - this->last_step_ms_;
       if (gap <= STOPPED_WAIT_MAX_MS) {
         this->move_gap_ms_ = std::max<uint16_t>(this->move_gap_ms_, gap);
-        if (this->move_gaps_ < UINT8_MAX) {
+        if (this->move_gaps_ < MIN_MOVE_GAPS) {
           this->move_gaps_++;
         }
       }
@@ -203,8 +203,12 @@ class EncoderTracker {
   // Forget the ends and count from 0 here. The direction learned stays: it is not part of the
   // calibration. A move under way keeps its direction too, unless forget_move() follows
   void reset() {
-    // Where the door sat before the steps not yet shown as motion, on the new count
+    // Where the door sat before the steps not yet shown as motion, and where a move was reported, on the
+    // new count
     this->rest_count_ -= this->last_;
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+    this->report_count_ -= this->last_;
+#endif
     this->min_ = this->max_ = this->last_ = 0;
     this->min_cal_ = this->max_cal_ = false;
   }
@@ -306,6 +310,9 @@ class EncoderTracker {
     return this->dir_new_ && this->steady() && now - this->last_step_ms_ <= STOPPED_WAIT_MIN_MS;
   }
   void direction_reported() { this->dir_new_ = false; }
+  // The opener reports a move, and the steps the count has gone since, up or down
+  void move_reported() { this->report_count_ = this->last_; }
+  int steps_since_report() const { return this->last_ - this->report_count_; }
 #endif
 #ifdef PROTOCOL_SECPLUSV2
   bool direction_known() const { return this->dir_known_; }
@@ -323,15 +330,15 @@ class EncoderTracker {
   uint32_t stop_commanded_ms_{0};  // when ratgdo sent a pulse that can stop the door mid-travel; 0 if none
   int16_t min_{0};                 // the ends: the lowest and the highest count, whatever reverse_ says
   int16_t max_{0};
-  int16_t last_{0};               // the count now
-  int16_t rest_count_{0};         // the count where the door sat when the motion wait was armed
+  int16_t last_{0};        // the count now
+  int16_t rest_count_{0};  // the count where the door sat when the motion wait was armed
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
+  int16_t report_count_{0};  // the count when the opener last reported a move
+#endif
   uint16_t move_gap_ms_{0};       // largest gap between steps of the current move
   uint16_t last_move_gap_ms_{0};  // largest gap of the last real move (MIN_MOVE_GAPS)
-  uint8_t move_gaps_{0};          // gaps measured in the current move
-  int8_t last_dir_{0};            // sign of last delta: +1 increasing, -1 decreasing
   // direction of the current move, 0 at rest; latched from first tick; immune to end-of-travel oscillation
   int8_t travel_dir_{0};
-  int8_t reverse_count_{0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
 #ifdef PROTOCOL_DRYCONTACT
   int8_t intended_dir_{0};  // intended motion: +1=open, -1=close, 0=none
 #endif
@@ -346,12 +353,18 @@ class EncoderTracker {
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
 #endif
+  // After the flags: before them, each use took more flash
+  int8_t last_dir_ : 2 {0};        // sign of last delta: +1 increasing, -1 decreasing
+  uint8_t move_gaps_ : 2 {0};      // gaps measured in the current move, up to MIN_MOVE_GAPS
+  uint8_t reverse_count_ : 2 {0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
 #ifdef PROTOCOL_DRYCONTACT
   // intended_dir_ as the last press went out: a waiting press called off leaves it so
   int8_t sent_dir_ : 2 {0};
   int8_t rest_dir_ : 2 {0};  // the way of the last move, 0 when not known (came_down())
 #endif
 };
+static_assert(EncoderTracker::MIN_MOVE_GAPS <= 3 && EncoderTracker::REVERSAL_STEPS <= 3,
+              "move_gaps_ and reverse_count_ have 2 bits");
 static_assert(sizeof(EncoderTracker) <= 28, "EncoderTracker grew: every encoder board pays for it in RAM");
 
 }  // namespace esphome::ratgdo
