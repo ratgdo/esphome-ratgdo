@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door
+from .door import SOFT_STOP_GAPS, Door, known_bug
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -617,6 +617,46 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     getattr(dc, command)()
     opener.run(30000)
     assert opener.presses == 3, dc.trace(opener.mark)
+    assert opener.position == end, dc.trace(opener.mark)
+
+
+@known_bug("the corrected move runs to the end")
+@pytest.mark.parametrize("start_ms", [70, 250, 400])
+@pytest.mark.parametrize(
+    ("at", "last_direction", "target"), [(47, +1, 80), (60, -1, 30)], ids=["up", "down"]
+)
+def test_a_move_whose_first_press_goes_the_wrong_way_ends_at_its_target(
+    dc: Door, at: int, last_direction: int, target: int, start_ms: int
+) -> None:
+    dc.durations(15, 15).calibrated(at=at)
+    opener = OneButton(dc, at, last_direction)
+    opener.START_MS = start_ms
+    dc.position(target / 100)
+    opener.run(60000)
+    assert abs(opener.position - target) <= 3, dc.trace(opener.mark)
+    assert opener.presses == 4, dc.trace(opener.mark)  # the move, STOP, the move, STOP
+
+
+def test_a_move_that_still_goes_the_wrong_way_is_corrected_once(dc: Door) -> None:
+    """An encoder set up the wrong way round: no stopping and starting without end."""
+    dc.durations(15, 15).calibrated(at=50)
+    m = dc.mark()
+    dc.position(0.8).wait(300).steps(4, -1, 150).wait(4000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+    dc.steps(8, -1, 150)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@pytest.mark.parametrize(("command", "end"), [("open", 100), ("close", 0)])
+def test_a_command_during_the_correction_of_a_move_replaces_it(
+    dc: Door, command: str, end: int
+) -> None:
+    dc.durations(15, 15).calibrated(at=47)
+    opener = OneButton(dc, 47, last_direction=+1)
+    dc.position(0.8)
+    opener.run_to_press(2)
+    getattr(dc, command)()
+    opener.run(60000)
     assert opener.position == end, dc.trace(opener.mark)
 
 

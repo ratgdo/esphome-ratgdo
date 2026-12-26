@@ -447,6 +447,17 @@ def test_a_dip_after_the_encoder_counts_the_reversal_is_a_beam_break(dc: Door) -
     assert dc.state == "OPEN", dc.trace(m)
 
 
+def test_a_beam_break_calls_off_the_correction_of_a_move_down(dc: Door) -> None:
+    """The opener turned the closing door for the beam before the encoder saw it close: the move is over,
+    and nothing sends the door down again."""
+    dc.durations(15, 15).obstruction_sensor().calibrated(at=60)
+    m = dc.mark()
+    dc.position(0.3).wait(300).steps(4, +1, 60)
+    assert dc.logs("Wrong direction", m), dc.trace(m)
+    dc.obstruction_checks(100, 0, line_high=True).pin(False).wait(8000)
+    assert dc.actions(m) == ["CLOSE"], dc.trace(m)
+
+
 def test_a_dip_while_opening_with_an_encoder_is_not_a_beam_break(dc: Door) -> None:
     """An Open runs on through the same dip: only a close, or its correction, reverses."""
     dc.obstruction_sensor().calibrated(at=50)
