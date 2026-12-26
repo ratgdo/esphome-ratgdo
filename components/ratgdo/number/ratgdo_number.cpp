@@ -21,7 +21,9 @@ static uint32_t normalize_client_id(uint32_t client_id) {
 void RATGDONumber::setup() {
   this->pref_ = this->make_entity_preference<float>();
   float value;
-  if (!this->pref_.load(&value)) {
+  // A duration learned while millis() started again at 0 was saved as a value below 0, which no number allows.
+  // For a duration 0 means unknown, so ratgdo learns it again
+  if (!this->pref_.load(&value) || value < 0) {
     value = 0;
   }
 #ifndef PROTOCOL_DRYCONTACT
