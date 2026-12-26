@@ -21,7 +21,7 @@ light:
             "hub->set_light_state_publisher(esphome__hub__light_state_fn);", id="hooked"
         ),
         pytest.param(
-            "ratgdo::publish_light_state(::ratgdo_ratgdolightoutput_id, esphome__arg_state);",
+            "ratgdo::publish_light_state(::ratgdo_ratgdolightoutput_id, ::garage_light, esphome__arg_state);",
             id="publishes",
         ),
         pytest.param(
