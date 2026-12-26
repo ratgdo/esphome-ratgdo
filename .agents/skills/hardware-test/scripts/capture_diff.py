@@ -140,7 +140,7 @@ def read(
         for line in body
         if counts(line, only)
     ]
-    if not kept and not proofs:
+    if not kept and not rows:
         fail(f"{path}: no line matches --only")
     return kept, [name for name, _ in rows]
 

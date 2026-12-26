@@ -83,14 +83,17 @@ def door_travel(move: dict) -> float:
 def judge(move: dict) -> dict:
     """The move's name and travel, and what is wrong with it; "" when nothing is."""
     shown, turned = move["shown"], move["turned"]
-    start, end = shown[0], shown[-1] if move["end"] is None else move["end"]
-    # The position at rest before the move is the start too: a jump back can come with the new operation
-    path = shown if move["before"] is None else [move["before"], *shown]
+    end = shown[-1] if move["end"] is None else move["end"]
+    # A jump can come with the operation, so the positions at rest count; one that comes with a turn is not at rest
+    path = [
+        p for p in (move["before"], *shown, None if turned else end) if p is not None
+    ]
+    start = path[0]
     steps = [(b - a) * move["dir"] for a, b in zip(path, path[1:], strict=False)]
     back = -sum(s for s in steps if s < 0)
     travel = abs(end - start)
     between = any(min(abs(p - start), abs(p - end)) > BACK_MAX for p in shown)
-    extent = max([*shown, end]) - min([*shown, end])
+    extent = max([*path, end]) - min([*path, end])
     room = 1 - start if move["dir"] > 0 else start
     stuck = extent <= BACK_MAX + EPS and min(room, door_travel(move)) > TRAVEL_MIN - EPS
     bad = skipped = ""
@@ -137,12 +140,21 @@ def read(lines: list[str]) -> list[dict]:
     count: float | None = None
     durations: dict[str, float] = {}
     for line in lines if form else ():
-        if ROWS_START.search(line):
-            if started:
-                # What the boot before it logged about the ends and durations stays
-                moves, moving, learner, rest = [], False, None, None
-                counted_from, early = 0, []
+        starts, cleared = ROWS_START.search(line), UNLEARNED.search(line)
+        if starts and not started:
             started = True
+        elif starts or cleared or BOOT.search(line):
+            # A new segment; a calibration reset leaves a move under way going
+            moving = moving and bool(cleared)
+            if not moving:
+                learner = rest = None
+            early, count, burst = [], None, False
+            if starts:
+                # What the boot before it logged about the ends and durations stays
+                moves, counted_from = [], 0
+            if cleared:
+                unlearned |= {"upper", "lower"}
+                lost, counted_from = False, len(moves)
         elif m := form.search(line):
             position, direction = float(m[1]), DIRECTION.get(m[2], 0)
             if moving and moves[-1]["dir"] != direction:
@@ -180,10 +192,6 @@ def read(lines: list[str]) -> list[dict]:
                 moves[-1]["shown"].append(position)
             else:
                 rest = position
-        elif BOOT.search(line):
-            moving = False  # the position after a boot is not its end
-            learner = rest = None
-            early = []
         elif BURST.search(line):
             # A dry contact door only shows its move once the encoder runs
             if moving:
@@ -195,23 +203,21 @@ def read(lines: list[str]) -> list[dict]:
                 span = int(m[3]) - int(m[2])
             if moving:
                 moves[-1]["range"] = moves[-1]["range"] or span
-            # The first state a client gets is no step
-            if "Encoder: " in m[0] or count not in (None, float(m[1])):
+            # The first state a client gets is no step, nor is the line of a sync
+            if "dist_closed=" not in line and (
+                "Encoder: " in m[0] or count not in (None, float(m[1]))
+            ):
                 (moves[-1]["steps"] if moving else early).append(float(m[1]))
             count = float(m[1])
         elif "Encoder stopped" in line:
-            early = []  # the last steps of the move that ended
-        elif UNLEARNED.search(line):
-            early = []
-            unlearned |= {"upper", "lower"}
-            lost, counted_from = False, len(moves)
-            learner = learner if moving else None
+            early, burst = [], False  # they were of the move that ended
         elif m := LEARNED_END.search(line) if encoder else DURATION.search(line):
             what = m[1].lower()
             known = what in durations
             if not encoder and float(m[2]) == 0:
                 unlearned.add(what)
                 durations.pop(what, None)
+                learner = learner if moving else None
                 continue
             unlearned.discard(what)
             if not encoder:
@@ -219,6 +225,9 @@ def read(lines: list[str]) -> list[dict]:
             # It was not known: the move that ended here had to do without it
             if learner and not known:
                 learner["unlearned"].add(what)
+    if moving:
+        times = (t for x in reversed(lines) if (t := when(x)) is not None)
+        moves[-1]["to"] = next(times, None)
     return [judge(m) for m in moves]
 
 

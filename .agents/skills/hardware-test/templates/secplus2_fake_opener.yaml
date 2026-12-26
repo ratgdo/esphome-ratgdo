@@ -116,7 +116,8 @@ api:
         spec: string
       then:
         - lambda: id(fake).play(spec);
-    # the driver's reset between cases: also ends a press still waiting for its release
+    # the driver's reset between cases: also ends a press still waiting for its release.
+    # Its last line is always "CASE END"
     - action: cancel_plan
       then:
         - lambda: |-

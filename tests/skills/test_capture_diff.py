@@ -217,6 +217,8 @@ def test_the_cases_of_the_encoder_kit_are_rows(diff):
     assert diff(CASES, other, end="DONE")[0] == 0
     empty = "".join(x for x in CASES.splitlines(True) if "CLOSED" not in x)
     assert diff(empty, empty, end="DONE")[0] == 0  # the script judged it
+    silent = "".join(x for x in CASES.splitlines(True) if " LOG " not in x)
+    assert diff(silent, silent, end="DONE")[0] == 0
     invalid = empty.replace("c2: PASS", "c2: INVALID")
     code, out = diff(invalid, invalid, end="DONE")
     assert code == 2 and "row 'c2' is void" in out

@@ -163,6 +163,7 @@ SETTLED_UPTIME = 125
 AUTO_ON = ("set_auto", {"enabled": True})
 # Cases that only set something up and give no verdict
 HELPER = re.compile(r"query|restart|sleep.*")
+CASE_END_WAIT = 5  # seconds for the fake's last line of a case
 
 
 class SetupError(Exception):
@@ -1310,27 +1311,27 @@ class Run:
             f"enc={self.enc()} cover={self.cover()} {note}"
         )
 
-    async def end_case(self, since: int, before: int) -> None:
+    async def end_case(self, since: int, before: int) -> str | None:
         """End the fake's case: only now does it say that a press to miss never came. Whatever it logged as VOID:
-        since event `since` spoils the verdicts from number `before` on."""
+        since event `since` spoils the verdicts from number `before` on. Returns what was wrong, or None."""
+        at = len(self.events)
+        why = None
         try:
             await self.b.action("cancel_plan")
-            await asyncio.sleep(1)
+            if not await self.wait_for("B", r"\bCASE END\b", CASE_END_WAIT, since=at):
+                why = (
+                    "the fake never logged CASE END; is it built from these templates?"
+                )
         except (SetupError, APIConnectionError) as err:
             why = f"the fake never ended the case: {err}"
-        else:
-            why = next(
-                (
-                    f"after its verdict: {text}"
-                    for _, tag, _, text in self.events[since:]
-                    if tag == "B" and "VOID: " in text
-                ),
-                None,
-            )
+        for _, tag, _, text in self.events[since:]:
+            if tag == "B" and "VOID: " in text:
+                why = why or f"after its verdict: {text}"
         for i, (name, word) in enumerate(self.verdicts[before:], before):
             if why and word != "INVALID":
                 self.verdicts[i] = (name, "INVALID")
                 self.mark(f"VERDICT {name}: INVALID ({why})")
+        return why
 
     async def a80_with_retry(self, name: str, label: str, reset) -> int | None:
         """Mark the case `name label` and run the A80, up to 4 tries; the event index of the valid try,
@@ -2121,6 +2122,9 @@ async def run_list(r: Run, cases: list[str]) -> int:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
+    # A helper after the last verdict has none that could carry what went wrong
+    if HELPER.fullmatch(cases[-1]) and (why := await r.end_case(since, before)):
+        bad.append(f"{cases[-1]}=INVALID ({why})")
     if bad:
         # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
         failed = any(word == "FAIL" for _, word in r.verdicts)

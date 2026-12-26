@@ -116,6 +116,17 @@ def test_a_jump_back_that_comes_with_the_operation_counts(check, first, code):
     assert check(log)[0] == code
 
 
+@pytest.mark.parametrize(
+    ("shown", "end"),
+    [
+        ((1.0,), 1.0),  # the whole jump comes with the operation
+        ((0.0, 0.3, 0.6, 0.9), 0.5),  # back as the move ends
+    ],
+)
+def test_the_positions_at_rest_around_a_move_count(check, shown, end):
+    assert check(drive_log(*shown, end=end))[0] == 1
+
+
 def turned(up: list, down: list) -> str:
     """The door opens, and turns with no rest between."""
     shown = [(0.0, "IDLE"), *[(p, "IS_OPENING") for p in up]]
@@ -133,6 +144,10 @@ def test_the_last_position_of_the_move_before_a_turn_does_not_count(check):
 def test_a_turned_door_may_run_back_a_little_first(check, back, code):
     """The door turns 0.1 before the operation changes, not 0.3."""
     assert check(turned([*UP[:7], back], [back, 0.2, 0.1]))[0] == code
+
+
+def test_the_first_position_after_a_turn_is_not_the_end_of_the_move_before(check):
+    assert check(turned(UP[:7], [0.4, 0.2, 0.1]), "--moves", "2")[0] == 0
 
 
 def test_a_gap_in_the_log_is_not_a_jump(check):
@@ -214,6 +229,7 @@ def test_a_duration_that_was_known_does_not_excuse_the_move_before_it(text, unit
     known, zero = f"{text}8.0{unit}\n", f"{text}0.0{unit}\n"
     assert skipped(known + up + known) == [""]
     assert skipped(known + up + zero + up + known) == ["", "nothing learned yet"]
+    assert skipped(known + up + zero + known) == [""]
     start, end = up.rsplit("STATE", 1)
     assert skipped(f"{known}{start}{zero}STATE{end}{known}") == ["nothing learned yet"]
 
@@ -221,6 +237,14 @@ def test_a_duration_that_was_known_does_not_excuse_the_move_before_it(text, unit
 def test_a_duration_first_seen_after_a_boot_was_not_learned_by_the_move_before_it():
     up = JUMP_UP.replace(STEPS, "")
     assert skipped(up + "rst:0xc (SW_CPU_RESET)\nSet OPENING duration: 8.0s\n") == [""]
+
+
+@pytest.mark.parametrize(
+    "burst", ["SENT back\n", "[D][button:23]: 'Enc back' Pressed.\n"]
+)
+def test_a_burst_that_moved_nothing_does_not_excuse_the_next_move(burst):
+    assert skipped(burst + "Encoder stopped: step=5\n" + JUMP_UP) == [""]
+    assert skipped(burst + "rst:0xc (SW_CPU_RESET)\n" + JUMP_UP) == [""]
 
 
 @pytest.mark.parametrize(
@@ -252,9 +276,25 @@ def test_the_last_steps_of_a_move_are_not_the_next_ones(end):
     assert skipped(log)[-1] == "no encoder step"
 
 
-def test_the_first_encoder_state_is_no_step():
-    log = "STATE encoder=-117.0\n" + JUMP_UP.replace(STEPS, "")
-    assert skipped(log) == ["no encoder step"]
+@pytest.mark.parametrize(
+    "lines",
+    [
+        "STATE encoder=-117.0\n",  # the first one a client gets
+        "STATE encoder=5.0\nrst:0xc (SW_CPU_RESET)\nSTATE encoder=0.0\n",
+        "Encoder: step=5 min=0 max=72 dist_closed=5 dist_open=67 reversed=0\n",
+    ],
+)
+def test_an_encoder_line_without_a_step_is_no_step(lines):
+    assert skipped(lines + JUMP_UP.replace(STEPS, "")) == ["no encoder step"]
+
+
+def test_the_line_of_a_sync_still_gives_the_range_and_the_count():
+    sync = "Encoder: step=5 min=0 max=72 dist_closed=5 dist_open=67 reversed=0\n"
+    log = stopped(
+        20, sync, "STATE encoder=5.0", "STATE encoder=-20.0", "STATE encoder=-40.0"
+    )
+    (verdict,) = mc.read(log.splitlines())
+    assert verdict["bad"]
 
 
 def test_a_bad_move_wins_over_too_few_moves(check):
@@ -281,6 +321,12 @@ def test_a_door_that_moves_while_its_position_stays_is_bad(check):
     code, out = check(stopped(6))
     assert code == 1 and "did not follow" in out
     assert check(stopped(6, op="IS_CLOSING", at=1.0))[0] == 1
+
+
+def test_a_move_still_going_at_the_end_is_judged_by_the_last_time(check):
+    going = stopped(6).rsplit("00:00", 1)[0]
+    assert check(going + "00:00:00.000 CHECK\n")[0] == 2
+    assert check(going + "00:00:05.000 CHECK\nno time here\n")[0] == 1
 
 
 @pytest.mark.parametrize(

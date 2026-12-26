@@ -488,6 +488,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             )
             raise RunFailed(f"the door did not react to {', '.join(ignored)}{hint}")
         # Judged from the positions in between: the end report puts the last one right
+        saw("CHECK")  # a move still going is judged by the time until now
         judged = move_check.read(seen)
         if skipped := sum(bool(v["skipped"]) for v in judged):
             ev(f"NOTE the position in {skipped} of {len(judged)} moves was not judged")

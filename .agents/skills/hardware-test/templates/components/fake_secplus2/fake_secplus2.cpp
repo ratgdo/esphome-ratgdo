@@ -302,11 +302,11 @@ void FakeSecplus2::end_case() {
     uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));  // the bytes that are still in the FIFO
     ESP_LOGW(TAG, "VOID: the noise still ran at the case's end");
   }
-  if (!this->held_)
-    return;
-  ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
-           (unsigned) this->held_rolling_);
+  if (this->held_)
+    ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
+             (unsigned) this->held_rolling_);
   this->held_ = false;
+  ESP_LOGI(TAG, "CASE END");  // always, and last: the driver waits for it
 }
 
 void FakeSecplus2::ratgdo_reset() {

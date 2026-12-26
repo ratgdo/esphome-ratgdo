@@ -2085,8 +2085,8 @@ def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
 
 def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
     """run_list() over cases that give the verdict they name; "drop" raises, "group" gives two, helpers none, but
-    "query" makes the fake log `query`. ends: what the fake logs as case number N is ended, or None when it cannot
-    be reached. Returns (exit code, log)."""
+    "query" makes the fake log `query`. ends: what the fake logs before CASE END as it ends case number N, None when
+    it cannot be reached, "" when CASE END does not come. Returns (exit code, log)."""
     run = new_run(tmp_path)
     ended = iter(range(len(cases)))
 
@@ -2107,7 +2107,9 @@ def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
         line = (ends or {}).get(next(ended), "ended")
         if line is None:
             raise drv.SetupError("not connected")
-        run.ev("B", "LOG", line)
+        if line:
+            run.ev("B", "LOG", line)
+            run.ev("B", "LOG", "[I][fake_secplus2:310]: CASE END")
 
     async def no_sleep(seconds):
         return None
@@ -2115,6 +2117,7 @@ def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
     monkeypatch.setattr(run, "run_case", run_case)
     monkeypatch.setattr(run.b, "action", action)
     monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(drv, "CASE_END_WAIT", 0.01)
     code = 0
     try:
         with drv.end_line(run.mark):
@@ -2168,9 +2171,10 @@ def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatc
 VOID = "[W][fake_secplus2:292]: VOID: 1 presses to ignore never came"
 
 
-@pytest.mark.parametrize("ends", [{1: VOID}, {1: None}])
+@pytest.mark.parametrize("ends", [{1: VOID}, {1: None}, {1: ""}])
 def test_a_press_that_never_came_spoils_its_own_case(tmp_path, monkeypatch, ends):
-    """The fake says it only when the case is ended, so every case is; also when the fake cannot be reached."""
+    """The fake says it only when the case is ended, so every case is; also when the fake cannot be reached
+    or does not answer."""
     cases = ["pass", "fail", "pass"]
     code, text = run_verdicts(tmp_path, monkeypatch, cases, ends)
     assert code == 1 and text.endswith("END incomplete: fail=INVALID\n")
@@ -2189,6 +2193,33 @@ def test_a_void_line_of_a_helper_spoils_the_case_after_it(tmp_path, monkeypatch)
     assert code == 1
     assert text.count("VERDICT pass: INVALID") == 1
     assert text.rindex("VERDICT pass: INVALID") > text.rindex("VERDICT pass: PASS")
+
+
+@pytest.mark.parametrize("kw", [{"query": VOID}, {"ends": {1: VOID}}])
+def test_a_void_line_of_the_last_helper_makes_the_run_incomplete(
+    tmp_path, monkeypatch, kw
+):
+    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "query"], **kw)
+    assert code == 1 and "END incomplete: query=INVALID" in text.splitlines()[-1]
+
+
+def test_a_void_line_that_arrives_late_belongs_to_the_case_that_is_ended(
+    tmp_path, monkeypatch
+):
+    """The script waits for the fake's CASE END, not for a fixed time."""
+    run = new_run(tmp_path)
+
+    async def answers_later(_name):
+        def lines():
+            run.ev("B", "LOG", VOID)
+            run.ev("B", "LOG", "CASE END")
+
+        asyncio.get_running_loop().call_later(0.05, lines)
+
+    monkeypatch.setattr(run.b, "action", answers_later)
+    run.verdicts.append(("c1", "PASS"))
+    assert "VOID" in asyncio.run(run.end_case(0, 0))
+    assert run.verdicts == [("c1", "INVALID")]
 
 
 def test_a_case_that_is_invalid_is_not_marked_again(tmp_path, monkeypatch):

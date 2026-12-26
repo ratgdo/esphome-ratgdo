@@ -822,6 +822,30 @@ def test_a_run_whose_moves_were_not_judged_is_incomplete(monkeypatch, capsys, cl
     assert "--no-position-check" in out
 
 
+def test_a_move_still_going_at_the_end_is_judged_by_the_time_of_the_check(
+    monkeypatch, capsys
+):
+    """No encoder, and nothing is logged after the move has begun."""
+    client = FakeClient(entities=["door", "light"])
+    clock = [1_766_397_600.0]
+    monkeypatch.setattr(drive.time, "time", lambda: clock[0])
+    move = client.cover_command
+
+    def frozen(*args, **kwargs):
+        client.log_cb(SimpleNamespace(message=b"Set OPENING duration: 10.0s"))
+        move(*args, **kwargs)
+
+    async def later(_seconds):
+        clock[0] += 5
+        await REAL_SLEEP(0)
+
+    client.cover_command = frozen
+    monkeypatch.setattr(drive.asyncio, "sleep", later)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "open", 5, position_check=True))
+    assert "did not follow" in capsys.readouterr().out
+
+
 def test_a_travel_of_the_fake_encoder_alone_is_incomplete(monkeypatch, capsys):
     """A calibration: no door command, and nothing to judge."""
     client = FakeClient(entities=[*ENTITIES, "enc_fwd"])
