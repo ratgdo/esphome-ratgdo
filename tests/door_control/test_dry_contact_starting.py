@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door
+from .door import Door, known_bug
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -328,3 +328,43 @@ def test_a_stop_goes_out_on_an_uncalibrated_door_though_a_close_waits(dc: Door) 
     m = dc.mark()
     dc.open().steps(20, +1, 150).close().steps(20, +1, 150).stop().wait(1000)
     assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
+
+
+# A Toggle that starts the door a Stop has just stopped
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+@pytest.mark.parametrize("stop_after_ms", [600, 1500])
+@pytest.mark.parametrize("toggle_after_ms", [700, 1500, 2500])
+def test_stop_goes_out_after_a_toggle_started_the_stopped_door_again(
+    dc: Door, toggle_after_ms: int, stop_after_ms: int
+) -> None:
+    """The first step comes later than the Stop, or the door reads STOPPED between the two presses."""
+    dc.calibrated(at=50).open().steps(10, +1, 150).stop().wait(toggle_after_ms)
+    m = dc.mark()
+    dc.toggle().wait(stop_after_ms).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+@known_bug(
+    "A Stop after a Toggle that started the stopped door again is taken for a repeat"
+)
+def test_stop_goes_out_after_a_toggle_started_a_door_stopped_before_its_first_step(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=50).open().wait(700).stop().wait(2000)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_stop_after_a_toggle_stopped_a_door_that_missed_the_stop_sends_nothing(
+    dc: Door,
+) -> None:
+    """The door steps for longer than it could coast, so the Toggle stopped it: a Stop would start it again."""
+    dc.calibrated(at=20).open().steps(10, +1, 150).stop().steps(20, +1, 150)
+    m = dc.mark()
+    dc.toggle().wait(600).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
