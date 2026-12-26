@@ -7,7 +7,7 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOCover : public cover::Cover, public RATGDOClient, public Component {
+class RATGDOCover final : public cover::Cover, public RATGDOClient, public Component {
  public:
   void dump_config() override;
   void setup() override;

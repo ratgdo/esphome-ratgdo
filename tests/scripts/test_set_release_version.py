@@ -20,8 +20,10 @@ _Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
 
 @pytest.mark.parametrize("board", BOARDS, ids=lambda p: p.stem)
 def test_every_board_gets_the_release(board: Path) -> None:
-    before = yaml.load(board.read_text(), _Loader)
-    after = yaml.load(set_release_version(board.read_text(), "3038"), _Loader)
+    before = yaml.load(board.read_text(encoding="utf-8"), _Loader)
+    after = yaml.load(
+        set_release_version(board.read_text(encoding="utf-8"), "3038"), _Loader
+    )
     assert after["esphome"].pop("comment") == "Release v3038"
     assert after["esphome"]["project"].pop("version") == "3038"
     before["esphome"]["project"].pop("version")

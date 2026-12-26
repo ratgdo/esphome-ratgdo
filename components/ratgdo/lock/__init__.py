@@ -35,7 +35,7 @@ def final_validate(config: ConfigType) -> None:
 FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("lock"), final_validate)
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = await lock.new_lock(config)
     hub = await register_ratgdo_child(var, config)
     LOCK_PUBLISHER.add(

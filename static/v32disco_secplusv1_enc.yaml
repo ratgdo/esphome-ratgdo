@@ -162,6 +162,6 @@ sensor:
     attenuation: auto
     update_interval: 60s
     filters:
-    - calibrate_linear:
-        - 1.16 -> 5
-        - 2.783 -> 12
+      - calibrate_linear:
+          - 1.16 -> 5
+          - 2.783 -> 12

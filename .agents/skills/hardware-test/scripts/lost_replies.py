@@ -101,7 +101,7 @@ def score_boot(ratgdo: list[tuple], fake: list[tuple], end: float):
 def score(path: Path):
     """score_boot() for every reset in the timeline; one it cannot judge does not stop the others."""
     try:
-        lines = path.read_text(errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as err:
         yield 0, [], [f"  {path}: {err.strerror}"]
         return

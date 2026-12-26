@@ -855,8 +855,6 @@ int dc_const(const char *name) {
       {"PRESS_MS", static_cast<int>(dry_contact::PRESS_MS)},
       {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
       {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
-      {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
-      {"REVERSAL_MULTIPLIER_X10", dry_contact::BeamBreaks::REVERSAL_MULTIPLIER_X10},
       {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
 #endif
 #ifdef PROTOCOL_SECPLUSV2
@@ -1024,6 +1022,7 @@ int dc_door_pending(const char *name) {
   DC_DOOR_PENDING(POSITION)
   DC_DOOR_PENDING(RETRY_OPEN)
   DC_DOOR_PENDING(RETRY_CLOSE)
+  DC_DOOR_PENDING(RETRY_POSITION)
 #undef DC_DOOR_PENDING
   return -1;
 }
@@ -1334,8 +1333,8 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 #endif
 }
 // An obstruction check, as obstruction_loop() passes it on
-int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
-  return h->protocol_.beam_break(pulses, elapsed_ms, /* gap_us= */ 0, awake);
+int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake) {
+  return h->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake);
 }
 #endif
 
