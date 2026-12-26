@@ -8,7 +8,7 @@ from esphome.const import CONF_ID
 
 from .. import (
     DOOR_STATE_PUBLISHER,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     ratgdo_ns,
     register_ratgdo_child,
 )
@@ -26,7 +26,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_ON_STATE_CHANGE): automation.validate_automation(),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
 )
 
 

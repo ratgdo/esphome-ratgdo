@@ -37,7 +37,7 @@ def test_nothing_received_reads_nothing(sp1: Door) -> None:
 @pytest.mark.parametrize("junk", [0x00, 0x2F, 0x3B, 0xFF])
 def test_junk_before_a_packet_is_ignored(sp1: Door, junk: int) -> None:
     assert sp1.uart(junk, junk, 0x38, 0x02).read() == "38.02"
-    assert sp1.log_texts("Ignoring byte") == [f"1 Ignoring byte [{junk:02X}]"] * 2
+    assert sp1.log_texts("Ignoring byte") == [f"D Ignoring byte [{junk:02X}]"] * 2
 
 
 def test_junk_alone_reads_nothing(sp1: Door) -> None:
@@ -69,6 +69,12 @@ def test_junk_after_a_packet_is_not_a_packet(sp1: Door) -> None:
     sp1.uart(0x38, 0x02, 0xFF, 0xFF)
     assert sp1.read() == "38.02"
     assert sp1.read() is None
+
+
+@pytest.mark.parametrize("byte", [0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x37])
+def test_a_command_byte_is_never_a_response(sp1: Door, byte: int) -> None:
+    """0x32 would read as an open door, and 0x31 is what a wall panel sends as it starts."""
+    assert sp1.uart(0x38, byte).read() == f"{byte:02X}.00"
 
 
 def test_query_in_place_of_a_response_starts_its_own_packet(sp1: Door) -> None:

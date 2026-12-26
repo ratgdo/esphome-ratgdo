@@ -12,9 +12,8 @@ namespace esphome::ratgdo {
 // HubEncoder (hub_encoder.h)
 class EncoderInput {
  public:
-  void set_pin_a(InternalGPIOPin *pin) { this->pin_a_ = pin; }
-  void set_pin_b(InternalGPIOPin *pin) { this->pin_b_ = pin; }
-  void setup();
+  // Starts to count. The pins are used only here, so they are not kept
+  void setup(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b);
   // The steps since the last time it gave any: 0 for none, or within DRAIN_MS of the last look
   int16_t take_steps();
 
@@ -35,8 +34,6 @@ class EncoderInput {
   ISRInternalGPIOPin isr_pin_a_;
   ISRInternalGPIOPin isr_pin_b_;
   uint32_t last_drain_ms_{0};
-  InternalGPIOPin *pin_a_{nullptr};
-  InternalGPIOPin *pin_b_{nullptr};
 };
 
 }  // namespace esphome::ratgdo

@@ -15,15 +15,15 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_LIMIT_MINUTES,
     TTC_LIMIT_PUBLISHER,
     TTC_STATE_PUBLISHER,
     add_entity_dump,
     configured_types,
     ratgdo_ns,
+    type_requirements,
     unique_type_validator,
-    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -63,20 +63,17 @@ CONFIG_SCHEMA = cv.typed_schema(
             select.ApplySelect,
             entity_category=ENTITY_CATEGORY_CONFIG,
             icon="mdi:timer-cog-outline",
-        ).extend(RATGDO_CLIENT_SCHMEA),
+        ).extend(RATGDO_CLIENT_SCHEMA),
     },
     key=CONF_TYPE,
     default_type=CONF_LOG_LEVEL,
     lower=True,
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == CONF_TTC_LIMIT:
-        validate_hub_is_secplusv2(config, "ttc_limit select")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("select"), final_validate)
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("select"),
+    type_requirements("select", secplusv2={CONF_TTC_LIMIT}),
+)
 
 
 async def to_code(config: ConfigType) -> None:

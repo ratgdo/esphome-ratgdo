@@ -1,16 +1,27 @@
 """Diff what two serial captures or timelines say, without their clocks.
 
   capture_diff.py A B --end REGEX [--only REGEX] [--mask REGEX ...] [--ms N]
+                  [--proof ROW=REGEX ...]
 
 Takes the lines --only matches and drops what differs between any two runs: colours, the capture's and the
 scripts' timestamps, the source line number of the tag and the device's own `[millis]` at the start of a
 message. Wi-Fi, safe_mode and slow-loop warnings are left out. Durations ("497 ms") count as equal within
 --ms (50) of each other. --mask blanks more, such as an estimated position (`--mask 'pos=[0-9.]+'`). --end
 names the line that a finished run logs last; a capture without it was cut off, so what it does not show
-proves nothing. The drivers append their timelines: only the last run in a file counts, and one that
-ended with END FAIL or END incomplete is refused.
+proves nothing. The drivers append their timelines: only the last run in a file counts (from the last `RUN START`, or
+the last `===== START` when there is more than one), and one that
+ended with END FAIL or END incomplete is refused. So is one with a `VOID:` line: a simulated opener logs it when it
+could not do what the row asked.
 
-Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off.
+The lines are compared row by row. A row starts at a `===== name` line (fk::mark()) or a `H MARK CASE name` line
+(secplus2_encoder.py; the one its verdict follows). Both captures must have the same rows.
+
+Two rows whose stimulus never acted say the same: nothing. A row with no --only line is void unless it is a case that
+passed or --proof shows its stimulus: `--proof 'beam=BEAM .*blocked'` wants a line that matches
+`BEAM .*blocked` in every row whose name matches `beam`. Name one for each stimulus the rows send.
+
+Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off, or a row
+is void.
 """
 
 import argparse
@@ -32,8 +43,13 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\s*(?:\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?|\d{9,}\.\d{3}(?=\s))\s*")
 # The capture's own clock behind it, in that script's SERIAL records
 SERIAL_STAMP = re.compile(r"^([ABH] SERIAL )\[?\d\d:\d\d:\d\d(?:\.\d+)?\]?\s*")
+VOID = re.compile(r"\bVOID: ")
 NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
+ROW = re.compile(r"===== (.+)|\bH MARK CASE (\S+)")
+# Marks around the rows, not rows of their own
+NOT_A_ROW = {"START", "END", "DONE"}
 RUN_START = re.compile(r"\bRUN START$")
+ROWS_START = re.compile(r"===== START(?:\x1b\[0m)?$")
 LINE_NUMBER = re.compile(r"(\[[A-Z]\]\[[\w.\-]+):\d+\]")
 # The fake opener's preamble length: it varies by a few µs
 PULSE = re.compile(r" pulse=\d+$")
@@ -48,29 +64,85 @@ def normalize(line: str, masks: list[re.Pattern]) -> str:
     return line.rstrip()
 
 
-def read(path: Path, only: re.Pattern, end: re.Pattern, masks) -> list[str]:
-    """The capture's normalized lines; exits 2 when it cannot prove anything."""
+def last_run(
+    lines: list[str], mark: re.Pattern = RUN_START, first: int = 0
+) -> list[str]:
+    """The lines from the last start mark on, or all of them; the marks before number `first` do not count."""
+    starts = [i for i, line in enumerate(lines) if mark.search(line)][first:]
+    return lines[max(starts, default=0) :]
+
+
+def counts(line: str, only: re.Pattern) -> bool:
+    return bool(only.search(line) and not NOISE.search(line))
+
+
+def split_rows(lines: list[str]) -> list[tuple[str, str | None, list[str]]]:
+    """The capture in sections, one for each mark: its label, its row's name or None, and its lines."""
+    marks: list[tuple[str, bool, list[str]]] = [("", False, [])]
+    for line in lines:
+        if m := ROW.search(ANSI.sub("", line)):
+            marks.append(((m[1] or m[2]).strip(), bool(m[2]), []))
+        else:
+            marks[-1][2].append(line)
+    sections, seen = [], []
+    for name, is_case, body in marks:
+        # Each case has one verdict; the marks of its set-up, a try before the last or a group of cases have none
+        if (
+            not name
+            or name in NOT_A_ROW
+            or (is_case and not any(f" H MARK VERDICT {name}: " in x for x in body))
+        ):
+            sections.append((name and f"{name}, no row", None, body))
+        else:
+            seen.append(name)
+            sections.append((f"{name} #{seen.count(name)}", name, body))
+    return sections
+
+
+def check_row(path: Path, name: str, body: list[str], only, proofs) -> None:
+    """Exits 2 when the row shows no sign of its stimulus."""
+    wanted = [proof for which, proof in proofs if which.search(name)]
+    for proof in wanted:
+        if not any(proof.search(line) for line in body):
+            fail(f"{path}: row {name!r} is void, no line matches {proof.pattern!r}")
+    # A case can look at the state alone: then the script's PASS is all it says
+    passed = f" H MARK VERDICT {name}: PASS"
+    if not wanted and not any(counts(x, only) or passed in x for x in body):
+        fail(f"{path}: row {name!r} is void, it is empty and has no --proof")
+
+
+def read(
+    path: Path, only: re.Pattern, end: re.Pattern, masks, proofs
+) -> tuple[list[str], list[str]]:
+    """The capture's normalized lines, each with its row, and the rows; exits 2 when it cannot prove anything."""
     try:
         text = path.read_text(errors="replace")
     except OSError as err:
         fail(f"{path}: {err.strerror}")
-    lines = text.splitlines()
-    start = max(
-        (i for i, line in enumerate(lines) if RUN_START.search(line)), default=0
-    )
-    lines = lines[start:]
+    # What comes before the first START is the boot of these rows
+    lines = last_run(last_run(text.splitlines()), ROWS_START, 1)
     if not any(end.search(line) for line in lines):
         fail(f"{path}: cut off, no line matches the end marker")
     if bad := next((line for line in lines if NOT_PASSED.search(line)), None):
         fail(f"{path}: the run did not pass: {bad}")
+    if void := next((line for line in lines if VOID.search(line)), None):
+        fail(f"{path}: a stimulus did not happen as asked: {void}")
+    sections = split_rows(lines)
+    rows = [(name, body) for _, name, body in sections if name]
+    for which, _ in proofs:
+        if not any(which.search(name) for name, _ in rows):
+            fail(f"{path}: no row matches the --proof for {which.pattern!r}")
+    for name, body in rows:
+        check_row(path, name, body, only, proofs)
     kept = [
-        normalize(line, masks)
-        for line in lines
-        if only.search(line) and not NOISE.search(line)
+        (f"[{label}] " if label else "") + normalize(line, masks)
+        for label, _, body in sections
+        for line in body
+        if counts(line, only)
     ]
-    if not kept:
+    if not kept and not rows:
         fail(f"{path}: no line matches --only")
-    return kept
+    return kept, [name for name, _ in rows]
 
 
 def compare(a: list[str], b: list[str], tolerance: int) -> list[str]:
@@ -90,6 +162,13 @@ def compare(a: list[str], b: list[str], tolerance: int) -> list[str]:
     return out
 
 
+def proof(text: str) -> tuple[re.Pattern, re.Pattern]:
+    row, _, line = text.partition("=")
+    if not row or not line:
+        raise argparse.ArgumentTypeError(f"{text!r} is not ROW=REGEX")
+    return re.compile(row), re.compile(line)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -100,12 +179,23 @@ def main() -> None:
     parser.add_argument("--end", type=re.compile, required=True)
     parser.add_argument("--mask", type=re.compile, action="append", default=[])
     parser.add_argument("--ms", type=int, default=50, metavar="N")
+    parser.add_argument(
+        "--proof", type=proof, action="append", default=[], metavar="ROW=REGEX"
+    )
     args = parser.parse_args()
-    a, b = (read(path, args.only, args.end, args.mask) for path in (args.a, args.b))
+    (a, rows_a), (b, rows_b) = (
+        read(path, args.only, args.end, args.mask, args.proof)
+        for path in (args.a, args.b)
+    )
+    if rows_a != rows_b:
+        fail(f"the captures do not hold the same rows: {rows_a} and {rows_b}")
     diff = compare(a, b, args.ms)
     for line in diff:
         print(line)
-    print(f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}")
+    unchecked = "" if rows_a else ", no rows found, rows not checked"
+    print(
+        f"{len(a)} and {len(b)} lines, {'different' if diff else 'the same'}{unchecked}"
+    )
     sys.exit(1 if diff else 0)
 
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
 #include "secplus_encoder.h"
@@ -26,7 +26,7 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
     return press.unanswered() && press.sent_within(millis(), decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS);
   }
   // A brief beam break is not looked for: the opener reports the reversal it causes
-  static constexpr bool beam_break(uint32_t, uint32_t, bool) { return false; }
+  static constexpr bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   // The wrong-direction correction is dry contact's
   template<typename Door> static void direction_intended(Door &, int8_t) {}
   template<typename Door> static void correction_dir_set(Door &, DoorPending) {}
@@ -39,7 +39,9 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED> {
   template<typename Door> static constexpr bool multi_press(Door &, DoorAction, DoorAction) { return false; }
   template<typename Door> static constexpr bool move_press_reverses(Door &, float, float) { return false; }
   template<typename Door> static constexpr bool stop_press_reversed(Door &, DoorState, DoorPending) { return false; }
-  template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
+  // 1.0 presses only for a door that has to move (Secplus1Door::door_action()). 2.0 sends no TOGGLE to a door
+  // that closes or has closed (Secplus2Door::door_press_due()); a CLOSE still goes out, and does not turn it
+  template<typename Door> static constexpr bool drops_delayed_close(Door &) { return false; }
   // At rest, 1.0 makes no toggle of a STOP (Secplus1Door::door_action()) and the 2.0 opener ignores one
   template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }
   // The protocol queues its own presses when its line is busy

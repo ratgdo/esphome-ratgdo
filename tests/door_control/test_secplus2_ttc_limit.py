@@ -176,7 +176,7 @@ def test_set_confirmed_by_a_matching_read_back(sp2: Door) -> None:
         f"0 {set_packet(300)}",
         f"{CONFIRM_MS} {LIMIT_QUERY}",
     ]
-    assert sp2.log_texts(" TTC limit", m) == [
+    assert sp2.ttc_log_texts("limit", m) == [
         "D Set TTC limit: 300s",
         "D TTC limit 300s confirmed",
     ]
@@ -234,7 +234,7 @@ def test_reply_read_before_the_read_back_query_decides_nothing(sp2: Door) -> Non
     sp2.ttc_set_limit(300).wait(200).ttc_limit(BEFORE)
     assert sp2.log_texts("not confirmed", m) == []
     sp2.wait(CONFIRM_MS).ttc_limit(300)
-    assert sp2.log_texts(" TTC limit", m)[-1] == "D TTC limit 300s confirmed"
+    assert sp2.ttc_log_texts("limit", m)[-1] == "D TTC limit 300s confirmed"
 
 
 @pytest.mark.parametrize(("state", "label"), DISABLED_STATES)
@@ -245,7 +245,7 @@ def test_off_sends_disable_and_is_confirmed_by_a_disabled_state(
     m, t0 = sp2.mark(), sp2.now
     sp2.ttc_set_limit(0).wait(CONFIRM_MS + REPLY_MS).ttc_state(state).wait(60000)
     assert ttc_packets(sp2, m, t0) == [f"0 {DISABLE}", f"{CONFIRM_MS} {STATE_QUERY}"]
-    assert sp2.log_texts(" TTC limit", m) == [
+    assert sp2.ttc_log_texts("limit", m) == [
         "D Set TTC limit: 0s",
         "D TTC limit 0s confirmed",
     ]
@@ -265,7 +265,7 @@ def test_set_from_disabled_needs_ttc_back_on(sp2: Door, state: int, label: str) 
         # TTC back on: the limit it runs with is read again
         f"{CONFIRM_MS + 2 * GAP_MS} {LIMIT_QUERY}",
     ]
-    assert sp2.log_texts(" TTC limit", m) == [
+    assert sp2.ttc_log_texts("limit", m) == [
         "D Set TTC limit: 300s",
         "D TTC limit 300s read back; reading the TTC state",
         "D TTC limit 300s confirmed",
@@ -318,7 +318,7 @@ def test_limit_dropped_by_a_stuck_line_snaps_back(sp2: Door) -> None:
     idle(sp2).line_busy()
     m = sp2.mark()
     sp2.ttc_set_limit(300).wait(11000)
-    assert sp2.log_texts(" TTC limit", m) == [
+    assert sp2.ttc_log_texts("limit", m) == [
         "D Set TTC limit: 300s",
         "W TTC limit dropped",
     ]
@@ -361,6 +361,26 @@ def test_set_refused_unless_the_door_is_closed_and_still(
     m = sp2.mark()
     sp2.ttc_set_limit(300)
     assert_refused(sp2, m, f"W TTC limit not sent: the door is {door}")
+
+
+def test_a_limit_waits_behind_another_command(sp2: Door) -> None:
+    idle(sp2)
+    m = sp2.mark()
+    sp2.line_busy().lock().ttc_set_limit(300)
+    sp2.line_busy(False).wait(1000)
+    assert [p.split()[0] for p in sp2.transmits(m)][:2] == ["LOCK", "TTC_SET_LIMIT"]
+
+
+def test_set_refused_while_a_stop_waits_for_its_answer(sp2: Door) -> None:
+    idle(sp2).sp2_motor_on().stop().wait(2500)
+    m = sp2.mark()
+    sp2.ttc_set_limit(300)
+    assert sp2.log_texts("TTC limit not sent", m) == [
+        "W TTC limit not sent: a door command is waiting to go out"
+    ]
+    assert sp2.published(m) == [f"limit {BEFORE}", "select 10"]
+    sp2.wait(60000)
+    assert ttc_names(sp2, m) == []
 
 
 def test_set_refused_while_a_door_command_waits(sp2: Door) -> None:
@@ -483,7 +503,7 @@ def test_other_limit_query_does_not_confirm_early(sp2: Door) -> None:
     idle(sp2)
     m, t0 = sp2.mark(), sp2.now
     sp2.ttc_set_limit(300).ttc_set_limit_seen(600).wait(150 + REPLY_MS).ttc_limit(600)
-    assert sp2.log_texts(" TTC limit", m) == [
+    assert sp2.ttc_log_texts("limit", m) == [
         "D Set TTC limit: 300s",
         "D TTC limit set to 600s by another device",
     ]
@@ -493,7 +513,7 @@ def test_other_limit_query_does_not_confirm_early(sp2: Door) -> None:
         f"150 {LIMIT_QUERY}",
         f"{CONFIRM_MS} {LIMIT_QUERY}",
     ]
-    assert sp2.log_texts(" TTC limit", m)[-1] == "D TTC limit 300s confirmed"
+    assert sp2.ttc_log_texts("limit", m)[-1] == "D TTC limit 300s confirmed"
 
 
 def test_set_refused_while_the_queue_is_full(sp2: Door) -> None:
@@ -561,4 +581,4 @@ def test_limit_read_back_without_ttc_values(sp2_no_ttc_values: Door) -> None:
         f"0 {set_packet(300)}",
         f"{CONFIRM_MS} {LIMIT_QUERY}",
     ]
-    assert door.log_texts(" TTC limit", m)[-1] == "D TTC limit 300s confirmed"
+    assert door.ttc_log_texts("limit", m)[-1] == "D TTC limit 300s confirmed"

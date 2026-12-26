@@ -31,3 +31,9 @@ ignore = [
 force-sort-within-sections = true
 combine-as-imports = true
 split-on-trailing-comma = false
+
+[tool.gcovr]
+# These macros hold an if of their own (log level, unknown value, assumed state), so a line that ran
+# showed as partial. The line itself still counts. A choice in their arguments is hidden too, so
+# keep those out of them; the other log macros are not listed, their choices are ours to test
+exclude-branches-by-pattern = '.*\b(ESP_LOG1|ESP_LOG_DISTANCE|LOG_COVER|ENUM|ENUM_SPARSE|PROGMEM_STRING_TABLE)\('

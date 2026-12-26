@@ -56,12 +56,12 @@ struct Command {
       : byte1(byte1), byte2(byte2), type_nibble_(pack(type, nibble)) {}
   CommandType type() const { return static_cast<CommandType>(this->type_nibble_ & TYPE_MASK); }
   uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
-  void set_nibble(uint8_t nibble) { this->type_nibble_ = pack(this->type(), nibble); }
+  // Only of a DOOR_ACTION
+  DoorAction door_action() const { return static_cast<DoorAction>(this->nibble()); }
   // A door button press, not its release
   bool is_door_press() const;
-  bool operator==(const Command &other) const {
-    return this->type_nibble_ == other.type_nibble_ && this->byte1 == other.byte1 && this->byte2 == other.byte2;
-  }
+  // For two queries: they say all they ask in the type and the nibble, their other bytes are 0
+  bool same_query(const Command &other) const { return this->type_nibble_ == other.type_nibble_; }
 
  private:
   static constexpr uint16_t TYPE_MASK = 0x0fff;

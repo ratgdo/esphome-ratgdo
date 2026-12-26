@@ -7,8 +7,44 @@
 #ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
 
 #include "dry_contact_door.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 
 namespace esphome::ratgdo::dry_contact {
+
+// The callback captures one pointer, which ESPHome stores without a heap allocation
+template<DoorState END, typename Door>
+void DryContactSwitches::limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor) {
+  (END == DoorState::OPEN ? door.protocol_.open_sensor_ : door.protocol_.close_sensor_) = sensor;
+  sensor->add_on_state_callback([&door](bool reached) { limit_reported(door, END, reached); });
+}
+
+template<typename Door> void DryContactSwitches::sync_door(Door &door) {
+  limit_reported(door, DoorState::OPEN, door.protocol_.open_sensor_->state);
+  limit_reported(door, DoorState::CLOSED, door.protocol_.close_sensor_->state);
+}
+
+template<typename Door> void DryContactSwitches::limit_reported(Door &door, DoorState end, bool reached) {
+  ESP_LOGD(TAG, "Set %s limit to %d", LOG_STR_ARG(end == DoorState::OPEN ? LOG_STR("open") : LOG_STR("close")),
+           reached);
+  DoorState &at_limit = door.protocol_.at_limit_;
+  // With both switches on, one is stuck: OPEN counts, as a press at CLOSED goes out with the beam blocked too.
+  // A switch that was off already, as a sync can read it, says nothing: the door may have stopped since
+  if (reached ? at_limit == DoorState::OPEN && end == DoorState::CLOSED : at_limit != end) {
+    return;
+  }
+  at_limit = reached ? end : DoorState::UNKNOWN;
+  if (reached && door.protocol_.waiting_ == DoorAction::STOP) {
+    // The door is at rest there, and a Stop still waiting for the press before it would start it again. A
+    // command behind it stays: it runs from the limit
+    door.protocol_.waiting_ = DoorAction::UNKNOWN;
+  }
+  door.received(reached ? end : way_from(end));
+  // The switch can release after the press that stopped the door went out. That report has just started a
+  // position estimate, which is ended here
+  if (door.door_command_pending() && door.protocol_.waiting_ != DoorAction::STOP) {
+    door.cancel_position_sync_callbacks();
+  }
+}
 
 // Where a pulse sends the door: OPEN or CLOSE with an output of its own goes that way; otherwise it
 // is a press of the single button. A door stopped mid-travel reverses its last move, an opening
@@ -73,7 +109,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP && door.door_pending_ == DoorPending::NONE) {
+      if (action != DoorAction::STOP && !door.door_command_pending()) {
         door.set_pending_(DoorPending::STOP);
       }
     }
@@ -90,11 +126,9 @@ template<typename Door> void DryContactSwitches::warn_press_reverses_move(Door &
   ESP_LOGW(TAG, "A press would move the door the other way; not moving to position %.2f", position);
 }
 
-// As many presses as state_after_press() needs: when one press does not
-// send the door the way asked, the press still goes out and the command runs again once the door
-// has answered it. A press that stops the door is answered once the door is at rest (a STOP with
-// the command pending, as a Close while opening already is); a press that reverses its last move,
-// once it moves
+// As many presses as state_after_press() needs: when one press reverses a stopped door's last move, the
+// press still goes out and the command runs again once the door moves. No press planned here stops the
+// door: door_close() sends a STOP to an opening one first, and door_open() lets it run
 template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAction command, DoorAction press) {
   const DoorState state = *door.door_state;
   if (state != DoorState::STOPPED && !door.moving_(state)) {
@@ -112,10 +146,6 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
     }
     return false;
   }
-  if (after == DoorState::STOPPED) {
-    door.stop_then_(command == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::CLOSE_AFTER_STOP);
-    return true;
-  }
   if (protocol_t<Door>::press_ruled_out(door, press)) {
     return true;  // the command is dropped: this press alone would send the door the other way
   }
@@ -123,10 +153,10 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
            LOG_STR_ARG(DoorAction_to_string(command)));
   // Not DoorControl's door_action(): its closing delay would hold the press back past the rerun below
   door.protocol_.door_action(press);
-  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(false) != 0) {
+  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(/* opens= */ false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
-    door.set_pending_(DoorPending::CLOSE_AFTER_STOP);
+    door.set_pending_(DoorPending::CLOSE);
     return true;
   }
   // A second press before the button is released reaches the opener as the same press: the
@@ -151,7 +181,7 @@ template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
   // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
   // door, which reverses its last move
   const DoorState moving = *door.door_state;
-  const bool settling = door.door_pending_ != DoorPending::NONE && state_moving(moving);
+  const bool settling = door.door_command_pending() && state_moving(moving);
   door.clear_pending_();
   if (settling) {
     door.set_resolved_door_state(DoorState::STOPPED);

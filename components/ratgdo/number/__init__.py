@@ -3,15 +3,15 @@ import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
-from esphome.types import ConfigType
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
+    add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    type_label,
+    type_requirements,
     unique_type_validator,
-    validate_has_distance,
-    validate_hub_is_secplus,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -61,7 +61,6 @@ PUBLISHERS = {
         ("rolling_code_counter", cg.uint32),
         ("opening_duration", cg.float_),
         ("closing_duration", cg.float_),
-        ("closing_delay", cg.uint32),
     )
 }
 
@@ -73,19 +72,18 @@ CONFIG_SCHEMA = (
             cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
 )
 
-
-def final_validate(config: ConfigType) -> None:
-    if config[CONF_TYPE] == "target_distance_measurement":
-        validate_has_distance("target_distance_measurement number")
-    elif config[CONF_TYPE] in ("client_id", "rolling_code_counter"):
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("number"),
+    type_requirements(
+        "number",
         # Security+ 1.0 uses neither, but its base YAMLs have the first and had the second until #707
-        validate_hub_is_secplus(config, f"{config[CONF_TYPE]} number")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(unique_type_validator("number"), final_validate)
+        secplus={"client_id", "rolling_code_counter"},
+        distance={"target_distance_measurement"},
+    ),
+)
 
 
 async def to_code(config):
@@ -96,6 +94,7 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     hub = await register_ratgdo_child(var, config)
+    add_entity_dump(hub, number.number_ns.log_number, type_label(config), var)
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 

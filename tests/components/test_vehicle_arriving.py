@@ -65,14 +65,14 @@ def test_entities_follow_vehicle_arriving(
 ) -> None:
     """With a vehicle sensor the LED and the beeper add to the vehicle_arriving function."""
     main = _generate(tmp_path, binary_sensor_type)
-    assert "set_vehicle_arriving_publisher(" in main
+    assert "set_vehicle_arriving_state_publisher(" in main
     assert item in main
 
 
 def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
     """Without a vehicle sensor nothing adds to vehicle_arriving, which does not exist."""
     main = _generate(tmp_path, "motion")
-    assert "set_vehicle_arriving_publisher(" not in main
+    assert "set_vehicle_arriving_state_publisher(" not in main
     assert "on_vehicle_arriving(" not in main
     assert "::led->write_state(" not in main
 
@@ -81,7 +81,7 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
-    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "1"
 
 
 @pytest.mark.parametrize(
@@ -92,12 +92,12 @@ def test_vehicle_arriving_slot_for_the_only_one_that_follows_it(
 ) -> None:
     sensor = SENSOR.format(binary_sensor_type="vehicle_detected")
     generate_cpp(tmp_path, HUB + entity + sensor)
-    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "1"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "1"
 
 
 def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert defines()["RATGDO_VEHICLE_ARRIVING_OBSERVED"] == "0"
+    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "0"
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])

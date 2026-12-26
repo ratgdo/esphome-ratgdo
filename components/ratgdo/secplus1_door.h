@@ -2,18 +2,20 @@
 
 #ifdef PROTOCOL_SECPLUSV1
 
-#include "door_control.h"
 #include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
 #include "secplus1_button.h"
 #include "secplus_door.h"
+#include "short_time.h"
 
-#include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <type_traits>
 #include <utility>
+
+namespace esphome::ratgdo {
+class RATGDOComponent;
+}
 
 namespace esphome::ratgdo::secplus1 {
 
@@ -35,53 +37,24 @@ ENUM_SPARSE(CommandType, uint8_t,
 // A press is even, and its release the next number
 inline constexpr bool is_release(CommandType cmd) { return static_cast<uint8_t>(cmd) & 1; }
 
+// A byte that asks the opener for its state, from a wall panel or ratgdo
+inline constexpr bool is_poll(uint8_t byte) {
+  return byte >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) &&
+         byte <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+}
+
 // The range read_command_() takes as the first byte of a packet
 static constexpr uint8_t FIRST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS);
 static constexpr uint8_t LAST_COMMAND_BYTE = static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
+
+// Bits of the opener's answer to QUERY_OTHER_STATUS
+static constexpr uint8_t OTHER_STATUS_LIGHT_ON = 0x04;
+static constexpr uint8_t OTHER_STATUS_UNLOCKED = 0x08;
 
 struct RxCommand {
   CommandType req{CommandType::UNKNOWN};
   uint8_t resp{0};
 };
-
-enum class WallPanelEmulationState : uint8_t {
-  WAITING,
-  RUNNING,
-  PANEL_SEEN,  // until a restart
-};
-
-// The emulate_wall_panel option
-enum class EmulateWallPanel : uint8_t {
-  AUTO,
-  ALWAYS,
-  NEVER,
-};
-#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::ALWAYS;
-#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::NEVER;
-#else
-inline constexpr EmulateWallPanel EMULATE_WALL_PANEL = EmulateWallPanel::AUTO;
-#endif
-inline constexpr WallPanelEmulationState EMULATION_AT_BOOT = EMULATE_WALL_PANEL == EmulateWallPanel::NEVER
-                                                                 ? WallPanelEmulationState::PANEL_SEEN
-                                                                 : WallPanelEmulationState::WAITING;
-
-// The bytes an emulated wall panel sends: a startup burst, then the polls from SECPLUS1_POLLS_START on, repeated
-static const uint8_t SECPLUS1_STATES[] PROGMEM = {0x35, 0x35, 0x35, 0x35, 0x33, 0x33, 0x53, 0x53, 0x38,
-                                                  0x3A, 0x3A, 0x3A, 0x39, 0x38, 0x3A, 0x38, 0x3A, 0x39};
-static constexpr size_t SECPLUS1_POLLS_START = 15;
-static constexpr uint32_t EMULATION_SLOT_MS = 250;  // between two of them
-
-// How long ratgdo looks for a wall panel before it emulates one, checking every PANEL_CHECK_MS
-static constexpr uint32_t PANEL_SEARCH_MS = 35000;
-static constexpr uint32_t PANEL_CHECK_MS = 2000;
-
-// A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
-// LATE_PANEL_WINDOW slots of EMULATION_SLOT_MS, end the emulation; a panel sends about 12 in that time
-static constexpr uint8_t LATE_PANEL_POLLS = 5;
-static constexpr uint8_t LATE_PANEL_WINDOW = 12;
-static_assert(LATE_PANEL_POLLS < 16 && LATE_PANEL_WINDOW <= 16, "both are counted in 4 bits");
 
 // Longer than the slowest doors take to travel (about 90 s): door_moving expires after it
 // without a status showing the door at rest (#723)
@@ -105,12 +78,10 @@ static constexpr uint32_t LIGHT_PRESS_SPACING = 750;
 static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
               "a light press must follow the last release");
 
-// The door command sequencing, door status, received command and wall panel emulation handling
-// of Secplus1, split out so unit tests can build it against a fake host instead of ESPHome, as
-// DoorControl is for RATGDOComponent. Host is the class that derives from this one (CRTP):
-// Secplus1 on the device. The door, light and lock states live in Host; the state of the
-// door, light and lock presses and of the wall panel is here. The definitions are in secplus1_door_impl.h, compiled
-// once in secplus1.cpp; the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
+// The door command sequencing, door status and received command handling of Secplus1, split out so unit tests can build
+// it against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class that derives from
+// this one (CRTP): Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
+// the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
 template<typename Host> class Secplus1Door : public SecplusSharedHooks {
  public:
   void door_action(DoorAction action);
@@ -128,11 +99,12 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // door_action() works out a Close's toggles itself
   static constexpr bool closes_without_sensors() { return true; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  static constexpr bool QUERIES_STATUS = false;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): the next new
-  // state the opener reports answers it (door_status_received_()). A moving door reports its state
-  // every 200 to 400 ms, which leaves ample margin
+  // state the opener reports answers it (door_status_received_()), which takes one poll:
+  // every 200 to 750 ms, by wall panel
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
+  // The wall panel can ask for the door only every 750 ms, and a new state takes two reports that agree
+  static constexpr uint32_t REPORT_WAIT_MS = 2000;
   // Past the STOP's answer window
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
   // The unanswered press's direction, else the newest report, confirmed or not. With no report yet,
@@ -170,8 +142,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // The opener's answer ages out once its polls stop
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
     // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    if (door.flags_.obstruction_opener && static_cast<uint16_t>(now - door.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
-      drop_opener_obstruction(door);
+    auto &protocol = door.protocol_;
+    if (protocol.flags_.obstruction_opener && protocol.obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
+      protocol.drop_opener_obstruction();
     }
   }
   template<typename Door>
@@ -181,22 +154,18 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // and a queued byte holding one off renews it (poll_slot_taken())
   static constexpr uint16_t OPENER_FRESH_MS = 2000;
   // The opener's answer to the 0x39 poll, asked every poll cycle
-  template<typename Door> static void opener_obstruction(Door &door, ObstructionState obstruction_state);
+  void opener_obstruction(ObstructionState obstruction_state);
   // The polls that renew the opener's answer stopped (a sync, or a 0x37 panel took over): forget it
-  template<typename Door> static void drop_opener_obstruction(Door &door);
+  void drop_opener_obstruction();
   // The emulated panel sent a queued byte in a poll's place, so the polls come a slot later: what
   // waits behind a STOP waits from this slot for the polls that confirm its answer, and the
   // opener's 0x39 answer stays fresh until its poll goes out
-  template<typename Door> static void poll_slot_taken(Door &door);
+  void poll_slot_taken();
 
-  bool emulating() {
-    return EMULATE_WALL_PANEL != EmulateWallPanel::NEVER &&
-           this->host_()->wall_panel_emulation_state_ == WallPanelEmulationState::RUNNING;
-  }
   void set_door_moving(bool moving);
   void set_door_state_expiry();
   void cancel_door_state_expiry();
-  // Restart the wall panel search sync() runs after boot: emulation starts if no panel shows up
+  // Forgets the states and starts the search for a wall panel (secplus1_panel.h), for sync()
   void start_wall_panel_search();
   // A command from the transmit queue goes out
   void on_send(CommandType cmd);
@@ -206,9 +175,15 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
   }
-  // cmd, at the front of the queue, is a cancelled light, lock or door press: true, and it counts as gone.
-  // So is a door press the blocked beam rules out (press_ruled_out_()), however long it waited there
-  bool take_cancelled(CommandType cmd);
+  // The door press is the next byte to go out. True if the blocked beam rules it out, however long it waited: it has
+  // left the queue then
+  bool door_press_ruled_out() {
+    if (!this->press_ruled_out_()) {
+      return false;
+    }
+    this->give_up_press_();
+    return true;
+  }
   // Every byte ratgdo sends goes out here, so its echo is known as its own
   void send_byte(uint8_t byte) {
     this->own_byte_ = byte;
@@ -221,9 +196,27 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
 
  protected:
   // What the beam pin and the opener's answer say together
-  template<typename Door> static ObstructionState obstruction_shown(Door &door);
-  // Once the pin is detected, show obstruction_shown()
-  template<typename Door> static void publish_obstruction_sources(Door &door);
+  ObstructionState obstruction_shown_() const;
+  // Once the pin is detected, show obstruction_shown_()
+  void publish_obstruction_sources_();
+  // Stores the state asked for, unless the state is unknown. True if that takes a press in the transmit queue; one
+  // still there is called off instead
+  template<typename T> bool ask_button_(ButtonPresses &presses, T &state, T asked, CommandType press) {
+    if (state == asked || state == T::UNKNOWN) {
+      return false;
+    }
+    state = asked;
+    if (presses.ask()) {
+      return true;
+    }
+    this->host_()->remove_transmit_(press);
+    return false;
+  }
+  // Calls off the door press waiting in the transmit queue, if there is one
+  void remove_door_press_() {
+    this->door_press_queued_ = false;
+    this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
+  }
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
@@ -244,9 +237,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // it can only have turned around by itself
   bool went_wrong_way_(DoorAction action, DoorState s) const {
     const bool opens = action == DoorAction::OPEN;
-    const DoorState other_end = opens ? DoorState::CLOSED : DoorState::OPEN;
-    return this->press_out_.before() != other_end &&
-           (s == other_end || s == (opens ? DoorState::CLOSING : DoorState::OPENING));
+    const DoorState other_end = end_for(!opens);
+    return this->press_out_.before() != other_end && (s == other_end || s == way_for(!opens));
   }
   // For on_door_state(): what a press from STOPPED did. A door that goes the other way is stopped,
   // which turns it on some openers, and sent back
@@ -280,23 +272,28 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   DoorAction stop_waiting_();  // returns it, or UNKNOWN for none
   // A QUERY_DOOR_STATUS response from the opener
   void door_status_received_(uint8_t resp);
+  // The door state reported differs from the last report's, confirmed or not
+  inline void ESPHOME_ALWAYS_INLINE door_state_changed_(DoorState door_state);
+  // The door state reported is confirmed, changed or not
+  inline void ESPHOME_ALWAYS_INLINE door_state_confirmed_(DoorState door_state);
+  // In a move to a position the door is confirmed to move; before: the state confirmed last. After received(),
+  // which can end the move's timer: this may start it again
+  inline void ESPHOME_ALWAYS_INLINE position_move_reported_(DoorState door_state, DoorState before);
   // A command read from the bus, sent by the opener or the wall panel
   void handle_command_(const RxCommand &cmd);
-  void wall_panel_emulation_(size_t index = 0);
-  // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel,
-  // or with force. Keeps the reading in maybe for the next poll
-  template<typename T> bool confirm_(T state, T &maybe, bool force);
+  // Two polls in a row with the same reading confirm it; one is enough behind a 0x37 wall panel.
+  // Keeps the reading in maybe for the next poll
+  template<typename T> bool confirm_(T state, T &maybe);
   // The light's or lock's state in a poll's answer, published once it is confirmed and ratgdo's own
   // presses have settled. The first one after them is published as is, then two polls confirm again
   template<typename T> void button_status_(ButtonPresses &presses, T reported, T &maybe, T &state);
 
-  void panel_poll_heard_();
-  // There is a wall panel: ratgdo does not emulate one until it restarts
-  void panel_seen_();
+  // A poll with 0x37: notes that kind of panel; unless emulating, sends a lock press or asks for the status
+  inline void ESPHOME_ALWAYS_INLINE poll_0x37_heard_();
 
   Host *host_() { return static_cast<Host *>(this); }
-  // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
-  auto *parent_() { return this->host_()->ratgdo_; }
+  // The hub the protocol reports to. auto: its members are looked up only where it is complete
+  auto *parent_() { return this->ratgdo_; }
 
   // The light's or lock's presses, for one of their bytes in the transmit queue; else nullptr
   ButtonPresses *presses_for_(CommandType cmd) {
@@ -308,22 +305,36 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     return pair == static_cast<uint8_t>(CommandType::TOGGLE_LOCK_PRESS) >> 1 ? &this->lock_presses_ : nullptr;
   }
 
+  RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
-  QueuedPress door_press_{QueuedPress::NONE};
-  DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
-  DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
+  ShortTime last_status_query_;                // after a silent 0x37 panel, the wrap makes one query up to 10 s late
+  ShortTime obstruction_opener_ms_;            // when the opener's last 0x39 answer came
+  bool door_press_queued_{false};              // a door press is in the transmit queue, one at most
+  bool replaces_open_{false};                  // the last command called off an Open before its press went out
+  DoorAction press_for_{DoorAction::UNKNOWN};  // the command of the last press, queued or sent
+  DoorAction waiting_{DoorAction::UNKNOWN};    // the command wait_for_answer_() holds back
   void (*next_)(Secplus1Door &, DoorState){nullptr};  // on_door_state()'s step, or none
   uint8_t own_byte_{0};  // the last byte sent, until its echo is read; every board reads its polls back
-  struct {
-    uint8_t window_slots : 4;  // emulation slots until polls starts over
-    uint8_t polls : 4;         // polls read that ratgdo did not send
-  } late_panel_{};
   // press_for_'s next presses are ratgdo's own: given up if someone else stops the door
   bool correcting_{false};
   bool to_position_{false};  // press_for_ is a move to a position
   bool move_seen_{false};    // a report showed the last move: moved_down_ is not a guess
   bool moved_down_{false};   // the last move was down: from STOPPED a press opens the door
+  struct {
+    bool door_moving : 1;
+    bool is_0x37_panel : 1;
+    bool obstruction_pin : 1;     // the beam pin's last reading was a break
+    bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
+  } flags_{};
+  // The state confirmed by the opener's reports (for the light and lock, the one asked for until they
+  // settle), and in maybe_ the last report
+  DoorState door_state_{DoorState::UNKNOWN};
+  DoorState maybe_door_state_{DoorState::UNKNOWN};
+  LightState light_state_{LightState::UNKNOWN};
+  LightState maybe_light_state_{LightState::UNKNOWN};
+  LockState lock_state_{LockState::UNKNOWN};
+  LockState maybe_lock_state_{LockState::UNKNOWN};
 };
 
 }  // namespace esphome::ratgdo::secplus1

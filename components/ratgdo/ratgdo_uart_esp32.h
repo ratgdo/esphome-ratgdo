@@ -7,17 +7,24 @@
 #ifdef PROTOCOL_SECPLUSV2
 #include <driver/rmt_tx.h>
 #endif
+#include <driver/gpio.h>
 #include <driver/uart.h>
 #include <driver/uart_select.h>
 #include <freertos/FreeRTOS.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include "esphome/core/gpio.h"
+
 namespace esphome::ratgdo {
 
+// Nothing may be called before begin(), which restarts the chip when it fails
 class RatgdoUART {
  public:
-  void begin(int rx_pin, int tx_pin);
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+    this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
+    this->start_(rx_pin->get_pin());
+  }
   void write(const uint8_t *data, size_t len);
   void write(uint8_t data);
   int available();
@@ -28,11 +35,13 @@ class RatgdoUART {
   void transmit_secplus2_preamble();
 #endif
 
-  void on_shutdown();
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
 
   static void uart_rx_isr_callback(uart_port_t uart_num, uart_select_notif_t uart_select_notif, BaseType_t *task_woken);
 
  private:
+  // Apart from begin(): ESP_ERROR_CHECK keeps the signature as text in flash, so it is a short one
+  void start_(int rx_pin);
   // The UART drives the TX pin
   void connect_tx_();
 
@@ -43,12 +52,7 @@ class RatgdoUART {
   int rmt_channel_id_{0};
 #endif
 
-  // 4-byte members
-  int tx_pin_{-1};
-  int rx_pin_{-1};
-
-  // 1-byte members packed at the end
-  bool is_initialized_{false};
+  gpio_num_t tx_pin_;    // set by begin(); the number itself, for the switch between RMT and UART
   bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 

@@ -10,27 +10,28 @@ from pathlib import Path
 
 import pytest
 
-from .firmware import HERE, SAVED_MS, Board, boot, build_firmware
+from .firmware import (
+    DISTANCE_YAML,
+    HERE,
+    HUB_YAML,
+    SAVED_MS,
+    Board,
+    boot,
+    build_firmware,
+)
 
-WITHOUT_DETECTED_YAML = """
-ratgdo:
-  id: hub
+WITHOUT_DETECTED_YAML = (
+    HUB_YAML
+    + """\
   protocol: drycontact
-  output_gdo_pin: 1
-  input_gdo_pin: 2
-  input_obst_pin: 3
   discrete_open_pin: 4
   discrete_close_pin: 5
   discrete_controls: true
   dry_contact_open_sensor: open_limit
   dry_contact_close_sensor: close_limit
-sensor:
-  - platform: vl53l4cx
-    id: tof
-  - platform: ratgdo
-    type: distance
-    distance_sensor_id: tof
-    name: Distance
+"""
+    + DISTANCE_YAML
+    + """
 number:
   - platform: ratgdo
     type: target_distance_measurement
@@ -64,6 +65,7 @@ binary_sensor:
     type: vehicle_leaving
     name: Leaving
 """
+)
 YAML = (
     WITHOUT_DETECTED_YAML
     + """
@@ -77,10 +79,10 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after two times 256
-# readings at 0%, which is rounded down: up to two of the 256 may still be in range
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone OFF_READINGS after they
+# dropped to 0%, which is rounded down: up to two of the 256 may still be in range
 READINGS_TO_DETECT = 13
-READINGS_TO_CLEAR = 256 - 2 + 2 * 256
+READINGS_TO_CLEAR = 256 - 2 + 512
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
@@ -95,7 +97,6 @@ class Garage(Board):
     def __init__(self, firmware: ctypes.CDLL, *, door_open: bool = False) -> None:
         super().__init__(firmware)
         firmware.beeping.restype = ctypes.c_bool
-        firmware.vehicle_distance.argtypes = [ctypes.c_float]
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
         self.command("Target", TARGET_MM)
         firmware.vehicle_door(door_open, not door_open)
@@ -103,8 +104,7 @@ class Garage(Board):
 
     def readings(self, meters: float, count: int, every_ms: int = READING_MS) -> Garage:
         for _ in range(count):
-            self.firmware.vehicle_distance(meters)
-            self.wait(every_ms)
+            self.distance(meters).wait(every_ms)
         return self
 
     def closed(self) -> Garage:
@@ -193,6 +193,19 @@ def test_a_car_is_there_after_5_percent_of_the_readings(garage: Garage) -> None:
 
 def test_a_reading_at_the_target_is_in_range(garage: Garage) -> None:
     garage.readings(2.0, READINGS_TO_DETECT)
+    assert garage.detected
+
+
+def test_a_reading_beyond_the_target_is_out_of_range(garage: Garage) -> None:
+    garage.readings(2.001, READINGS_TO_DETECT)
+    assert not garage.detected
+
+
+def test_a_new_target_counts_from_the_next_reading(garage: Garage) -> None:
+    garage.readings(NO_CAR, READINGS_TO_DETECT).command("Target", 3000)
+    garage.readings(NO_CAR, READINGS_TO_DETECT - 1)
+    assert not garage.detected
+    garage.readings(NO_CAR, 1)
     assert garage.detected
 
 
@@ -423,6 +436,13 @@ def test_the_led_can_be_switched(garage: Garage) -> None:
     assert not garage.command("LED", 0).pin(LED_PIN)
 
 
+def test_the_led_is_off_after_a_restart(library: Path, tmp_path: Path) -> None:
+    """An ESP32 keeps the level of a pin over a restart that does not cut the power."""
+    with boot(library, tmp_path, high=[LED_PIN]) as firmware:
+        garage = Garage(firmware)
+        assert (garage.shown("LED"), garage.pin(LED_PIN)) == (0, False)
+
+
 def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> None:
     garage.opened().closes_after(10)
     assert garage.songs_in(9900) == 4  # one every SONG_MS + 500 ms
@@ -460,6 +480,15 @@ def test_an_open_between_two_songs_stops_the_beeper(garage: Garage) -> None:
     assert not garage.beeping
     garage.command("Door", 1)
     assert garage.songs_in(10_000) == 0
+
+
+def test_the_closing_delay_is_in_whole_seconds(garage: Garage) -> None:
+    garage.command("Closing delay", 2.5).wait(100)
+    assert garage.shown("Closing delay") == 2
+    garage.opened().command("Door", 0).wait(1900)
+    assert not garage.pressed
+    garage.wait(200)
+    assert garage.pressed == {BUTTON_PIN, CLOSE_PIN}
 
 
 def test_the_closing_delay_survives_a_restart(library: Path, tmp_path: Path) -> None:

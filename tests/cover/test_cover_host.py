@@ -26,11 +26,8 @@ def _build(out: Path, protocol: str) -> Path:
     for source in (COMPONENT / "cover").glob("*.[ch]*"):
         copy_source(source, src / "cover" / source.name)
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
-    (src / "ratgdo_state.h").write_text(
-        f'#pragma once\n#include "{COMPONENT / "ratgdo_state.h"}"\n'
-    )
-    # The door_control stub of log.h has the macros common.h defines
-    (src / "common.h").write_text('#pragma once\n#include "esphome/core/log.h"\n')
+    for header in ("common.h", "ratgdo_state.h"):
+        (src / header).write_text(f'#pragma once\n#include "{COMPONENT / header}"\n')
     return build_library(
         out / f"cover_{protocol}.so",
         [

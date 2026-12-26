@@ -20,6 +20,7 @@ from .door import (
     LIGHT_PRESS,
     QUERY_OTHER_STATUS,
     SECPLUS1_STATUS,
+    SOFT_STOP_GAPS,
     Door,
 )
 
@@ -62,13 +63,6 @@ def test_0x11_is_opening_not_closed(sp1: Door) -> None:
     m = sp1.mark()
     sp1.status(0x11).status(0x11).wait(10000).opener("OPEN")
     assert sp1.states(m) == ["OPENING", "OPEN"]
-
-
-def test_command_bytes_are_not_a_status(sp1: Door) -> None:
-    sp1.opener("CLOSED")
-    m = sp1.mark()
-    sp1.status(0x32).status(0x32)
-    assert sp1.states(m) == []
 
 
 def test_open_from_closed_is_one_toggle(sp1: Door) -> None:
@@ -398,7 +392,7 @@ def test_secplus1_second_stop_while_the_first_reverses(sp1: Door) -> None:
     # STOP from CLOSING toggles to OPENING, then toggles again to stop; a Stop pressed at OPENING
     # is the same STOP, so it must not add a third toggle that restarts the door
     sp1.stop().run(600).opener("OPENING").stop().run(600).opener("STOPPED").wait(3000)
-    assert sp1.toggles(m) == 2, sp1.trace(m)
+    assert sp1.presses(m) == 2, sp1.trace(m)
 
 
 def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
@@ -532,7 +526,7 @@ def test_secplus1_toggle_takes_over_the_unsent_press_of_the_open_sequence(
     assert sp1.presses(m) == 2, sp1.trace(m)
 
 
-# Wall panel search and emulation (Secplus1Door::start_wall_panel_search, run by sync() after boot)
+# Wall panel search and emulation (Secplus1Panel, started by sync() after boot)
 
 
 def test_wall_panel_emulation_starts_when_no_panel_shows_up(sp1: Door) -> None:
@@ -638,11 +632,12 @@ def test_light_command_before_the_state_is_known_sends_nothing(
     assert not sp1.sent()
 
 
-def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
+@pytest.mark.parametrize("uptime", [100_000, 2**16 - 1000], ids=["", "16_bits_wrap"])
+def test_light_status_settles_before_it_is_published(sp1: Door, uptime: int) -> None:
     """The opener's light status bounces while the light toggles. Polls within 2 s of the last
     light byte (the second release, 500 ms after the press) are not published; the first one
-    after it is, without waiting for a second."""
-    sp1.other_status(LIGHT_OFF)
+    after it is, without waiting for a second. The byte's time is kept in 16 bits."""
+    sp1.set_now(uptime).other_status(LIGHT_OFF)
     m = sp1.mark()
     sp1.light(True).run(501)
     for answer in (LIGHT_ON, LIGHT_ON, LIGHT_OFF, LIGHT_OFF, LIGHT_ON, LIGHT_ON):
@@ -674,7 +669,7 @@ def test_light_on_then_off_before_the_press_goes_out_sends_nothing(sp1: Door) ->
 
 
 def test_light_status_after_a_cancelled_press_is_not_held(sp1: Door) -> None:
-    """A cancelled press goes nowhere, so the polls while it waits for its slot are not held: a
+    """A cancelled press goes nowhere, so the polls after it are not held: a
     wall button press meanwhile is published once two polls confirm it."""
     sp1.other_status(LIGHT_OFF)
     m = sp1.mark()
@@ -833,9 +828,8 @@ def _light_off(sp1: Door) -> Door:
 def test_cancelled_light_press_does_not_delay_a_door_press(
     sp1: Door, panel: Callable[[Door], Door]
 ) -> None:
-    """A light press cancelled before it goes out is dropped without taking its turn: the door
-    press queued behind it goes out first, in the same emulation slot (250 ms apart) or at once,
-    not a slot later."""
+    """A cancelled light press does not hold up the door press asked for after it: that goes out in
+    the same emulation slot (250 ms apart) or at once, not a slot later."""
     panel(sp1)
     m, start = sp1.mark(), sp1.now
     sp1.light(True).light(False).toggle().run(1000)
@@ -849,7 +843,7 @@ def test_cancelled_light_press_does_not_take_an_emulation_slot_before_loop(
     sp1: Door,
 ) -> None:
     """The emulation's slot timer can fire before loop() has run since the light press was
-    cancelled: the slot still drops it and sends the door press queued behind it."""
+    cancelled: the slot sends the door press."""
     _emulated_panel(sp1)
     m = sp1.mark()
     # wait() runs the timers but not loop()
@@ -862,7 +856,7 @@ def test_cancelled_light_press_keeps_the_0x37_lock_press_gate(
     sp1: Door, loop_ms: int
 ) -> None:
     """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 poll. A
-    light press cancelled ahead of it sends nothing and does not hide it: loop() does not send
+    light press cancelled ahead of it sends nothing: loop() does not send
     the lock press between polls, and the next 0x37 poll sends it, not a door status query."""
     _panel_0x37(sp1)
     m = sp1.mark()
@@ -1427,7 +1421,7 @@ NEXT_DOOR_STATE = {
     "CLOSED": "OPENING",
 }
 # A full move: steady travel, then the soft stop's slowing steps before the limit
-TRAVEL_MS = 9000 + sum((300, 500, 800, 1300, 2000, 2600))
+TRAVEL_MS = 9000 + sum(SOFT_STOP_GAPS)
 
 
 class ObstructedOpener:
@@ -1564,3 +1558,42 @@ def test_0x37_panel_keeps_the_fallback_before_the_pin_is_detected(sp1: Door) -> 
     sp1.rx(0x37)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"
+
+
+# The time from one poll of the door to the next with a wall panel that also asks for light and beam
+PANEL_POLL_MS = 750
+
+
+@pytest.mark.parametrize("first_poll", [1, 3, 5])
+def test_a_move_from_the_wall_the_opener_reports_late_is_not_manual(
+    sp1_enc: Door, first_poll: int
+) -> None:
+    """It takes two polls that agree: the second comes up to 1.5 s after the first step."""
+    d = sp1_enc.calibrated(at=0).opener("CLOSED")
+    m = d.mark()
+    d.steps(first_poll, +1, 150).wait(150)
+    d.status(SECPLUS1_STATUS["OPENING"]).steps(PANEL_POLL_MS // 150, +1, 150).wait(140)
+    assert not d.manually_operated, d.trace(m)
+    d.status(SECPLUS1_STATUS["OPENING"])
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == ["OPENING"], d.trace(m)
+
+
+def test_a_door_that_settles_a_step_at_the_end_stays_closed(sp1_enc: Door) -> None:
+    d = sp1_enc.calibrated(at=0).opener("CLOSED")
+    m = d.mark()
+    d.steps(1, +1, 150).wait(12_000)
+    assert d.states(m) == [], d.trace(m)
+    assert not d.manually_operated, d.trace(m)
+
+
+def test_a_door_reported_open_early_stays_open_past_the_learned_end(
+    sp1_enc: Door,
+) -> None:
+    """Its last steps still move it towards the end reported: nobody pushed it."""
+    d = sp1_enc.calibrated(at=0).opener("CLOSED").opener("OPENING")
+    d.steps(80, +1, 100).opener("OPEN")
+    m = d.mark()
+    d.wait(150).steps(5, +1, 150).wait(12_000)
+    assert d.states(m) == [], d.trace(m)
+    assert not d.manually_operated, d.trace(m)

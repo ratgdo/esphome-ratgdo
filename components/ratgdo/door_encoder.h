@@ -56,11 +56,11 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void on_encoder_update(int16_t raw);
   void check_encoder_stopped();
   void recalculate_encoder_state();
-  // After boot, where the encoder is the only source of the door's state: shows the saved count and the
-  // state it gives, so it returns true
-  bool encoder_sync();
+  // After boot, where the encoder is the only source of the door's state (dry contact): shows the saved count
+  // and the state it gives
+  void encoder_sync();
   // For the generated code, with a manually operated binary sensor
-  void set_manually_operated_publisher(void (*fn)(ManuallyOperatedState));
+  void set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
   // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
   // since an opener stopped at the limit before the restart answers so
@@ -68,8 +68,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE encoder_calibration_loaded(const RATGDOEncoderSettings &saved);
 
  protected:
-  // From the hub's setup() and loop(): the pins, and the steps they counted
-  void encoder_setup_() { this->host_()->encoder_input_.setup(); }
+  // From the hub's loop(): the steps the pins counted
   void encoder_loop_() {
     const int16_t steps = this->host_()->encoder_input_.take_steps();
     if (steps != 0) {
@@ -109,10 +108,21 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // A door command came: a door that has arrived at its end is shown there now, not only after its
   // stopped wait, since a press that is to stop it would start it again
   inline void ESPHOME_ALWAYS_INLINE show_arrived_();
-  // The door makes a move's first steps, and does not read moving yet
+  // The door makes a move's first steps, or a press just went out to start one, and it does not read moving yet
   inline bool ESPHOME_ALWAYS_INLINE move_starting_();
+  // A pulse meant to stop the door did not: the next Stop goes out again. Only on a board whose opener reports
+  // nothing, where such a pulse can start the door
+  inline bool ESPHOME_ALWAYS_INLINE stop_missed_();
+
+  // The door stopped (check_encoder_stopped()). decreasing: the count went down; boundary_state: the end the
+  // move was towards. While calibrating, it stopped by itself: that end is learned
+  inline void ESPHOME_ALWAYS_INLINE learn_end_at_stop_(bool decreasing, DoorState boundary_state);
+  // The same with both ends known: shows whether the door is at one, and corrects the end if it is off
+  inline void ESPHOME_ALWAYS_INLINE check_ends_at_stop_(bool decreasing, DoorState boundary_state, bool stop_commanded);
 
   void encoder_save_();
+  // The count goes the other way than assumed: turns the direction around, also of the move under way
+  inline void ESPHOME_ALWAYS_INLINE turn_direction_around_();
 };
 #else
 inline constexpr bool ENCODER_FITTED = false;
@@ -121,11 +131,7 @@ inline constexpr bool ENCODER_FITTED = false;
 // state but are not static: they share the names of the version above, and the name of a static method
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
- public:
-  constexpr bool encoder_sync() const { return false; }
-
  protected:
-  constexpr void encoder_setup_() const {}
   constexpr void encoder_loop_() const {}
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }
@@ -138,6 +144,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void position_restored_(float position) { protocol_t<Host>::restored_at_boot(*this->host_(), position == 0.0f); }
   constexpr void show_arrived_() const {}
   constexpr bool move_starting_() const { return false; }
+  constexpr bool ESPHOME_ALWAYS_INLINE stop_missed_() const { return false; }
 };
 #endif
 

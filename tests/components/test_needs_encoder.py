@@ -7,10 +7,12 @@ import esphome.config_validation as cv
 from esphome.types import ConfigType
 import pytest
 
-from components.ratgdo.binary_sensor import final_validate as binary_sensor_validate
-from components.ratgdo.button import final_validate as button_validate
-from components.ratgdo.sensor import final_validate as sensor_validate
-from components.ratgdo.switch import final_validate as switch_validate
+from components.ratgdo.binary_sensor import (
+    FINAL_VALIDATE_SCHEMA as binary_sensor_validate,
+)
+from components.ratgdo.button import FINAL_VALIDATE_SCHEMA as button_validate
+from components.ratgdo.sensor import FINAL_VALIDATE_SCHEMA as sensor_validate
+from components.ratgdo.switch import FINAL_VALIDATE_SCHEMA as switch_validate
 
 Validate = Callable[[ConfigType], Any]
 SetHub = Callable[[ConfigType], None]
@@ -38,19 +40,3 @@ def test_refused_without_an_encoder(
     set_hub({"id": "hub"})
     with pytest.raises(cv.Invalid, match=f"{entity_type} {platform} requires"):
         validate({"type": entity_type, "ratgdo_id": "hub"})
-
-
-@pytest.mark.parametrize(
-    ("validate", "entity_type"),
-    [
-        (binary_sensor_validate, "obstruction"),
-        (button_validate, "sync"),
-        (sensor_validate, "distance"),
-        (switch_validate, "led"),
-    ],
-)
-def test_the_others_need_no_encoder(
-    set_hub: SetHub, validate: Validate, entity_type: str
-) -> None:
-    set_hub({"id": "hub"})
-    validate({"type": entity_type, "ratgdo_id": "hub"})

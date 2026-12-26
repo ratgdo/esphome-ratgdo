@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Container
 import logging
 from pathlib import Path
 
@@ -77,29 +77,28 @@ OPTIONAL_OBSERVABLES = (
     "ttc_countdown",
     "battery_state",
     "door_action_delayed",
-    "manually_operated",
+    "manually_operated_state",
     "distance",
-    "vehicle_detected",
-    "vehicle_arriving",
-    "vehicle_leaving",
+    "vehicle_detected_state",
+    "vehicle_arriving_state",
+    "vehicle_leaving_state",
 )
 
 
 class ObservingPublisher(cg.HubFunction):
-    """A generated hub function that marks its hub value as observed when an item is added."""
+    """A generated hub function, named after the hub value it gets, that marks the value as observed
+    when an item is added."""
 
     def __init__(
         self,
         name: str,
         value_type: cg.MockObj,
         parameter: str = "state",
-        *,
-        observable: str | None = None,
     ) -> None:
-        super().__init__(name, cg.void, [(value_type, parameter)])
-        self._observable = observable or name
         # A wrong name fails on import
-        assert self._observable in OPTIONAL_OBSERVABLES, self._observable
+        assert name in OPTIONAL_OBSERVABLES, name
+        super().__init__(name, cg.void, [(value_type, parameter)])
+        self._observable = name  # HubFunction keeps it too, but as a private attribute
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
         super().add(hub, item)
@@ -119,10 +118,10 @@ TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value"
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
-# generated function, passed to the hub's set_vehicle_arriving_publisher()
+# generated function, passed to the hub's set_vehicle_arriving_state_publisher()
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
 VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
-    "vehicle_arriving", VehicleArrivingState
+    "vehicle_arriving_state", VehicleArrivingState
 )
 # Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
 VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
@@ -131,6 +130,12 @@ VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving
 def has_vehicle_sensors() -> bool:
     """Whether a ratgdo vehicle binary sensor is configured, so vehicle_arriving exists."""
     return not VEHICLE_SENSOR_TYPES.isdisjoint(configured_types("binary_sensor"))
+
+
+def has_encoder() -> bool:
+    """Whether the hub has a door encoder."""
+    # Only here: an encoder sensor entity is refused without encoder_sensor
+    return CONF_ENCODER_SENSOR in CORE.config[DOMAIN]
 
 
 def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
@@ -268,7 +273,7 @@ PROTOCOL_DRYCONTACT = "drycontact"
 # Every protocol the option offers, with the sources only it needs
 _PROTOCOL_SOURCE_FILES = {
     PROTOCOL_SECPLUSV1: ("secplus1.cpp",),
-    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "ttc_limit_options.cpp"),
+    PROTOCOL_SECPLUSV2: ("secplus2.cpp", "hub_secplus2.cpp", "ttc_limit_options.cpp"),
     PROTOCOL_DRYCONTACT: ("dry_contact.cpp",),
 }
 
@@ -284,8 +289,7 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
-    # The encoder sensor sets RATGDO_USE_ENCODER
-    if CONF_ENCODER not in configured_types("sensor"):
+    if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
         excluded.append("hub_vehicle.cpp")
@@ -305,7 +309,6 @@ CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
-CONF_ENCODER = "encoder"  # the ratgdo sensor type
 CONF_ENCODER_SENSOR = "encoder_sensor"
 # Here and not in the sensor platform, which imports this module
 RATGDOEncoderSensor = ratgdo_ns.class_(
@@ -353,7 +356,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
 def validate_protocol(config):
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
-    has_encoder = CONF_ENCODER_SENSOR in config
+    with_encoder = CONF_ENCODER_SENSOR in config
 
     if (
         config[CONF_EMULATE_WALL_PANEL] != EMULATE_AUTO
@@ -364,7 +367,7 @@ def validate_protocol(config):
         )
 
     if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
-        if has_encoder:
+        if with_encoder:
             if has_open or has_close:
                 raise cv.Invalid(
                     "drycontact protocol cannot use limit switch sensors "
@@ -384,7 +387,7 @@ def validate_protocol(config):
 
     has_pin_a = CONF_ENCODER_PIN_A in config
     has_pin_b = CONF_ENCODER_PIN_B in config
-    if has_encoder:
+    if with_encoder:
         if not (has_pin_a and has_pin_b):
             raise cv.Invalid(
                 "encoder_sensor requires both encoder_pin_a and "
@@ -544,18 +547,6 @@ CONFIG_SCHEMA = cv.All(
 )
 
 
-def validate_hub_has_encoder(config: ConfigType, entity: str) -> None:
-    """Raise cv.Invalid unless the ratgdo hub ``config`` points at has an encoder.
-
-    For final validation of a child entity that needs the encoder code compiled in.
-    """
-    hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
-    if CONF_ENCODER_SENSOR not in hub:
-        raise cv.Invalid(
-            f"The {entity} requires an encoder to be configured on the main ratgdo component."
-        )
-
-
 def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> None:
     """Raise cv.Invalid unless the ratgdo hub ``config`` points at uses one of ``protocols``."""
     hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
@@ -563,29 +554,49 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
         raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
 
 
-def validate_hub_is_secplusv2(config: ConfigType, entity: str) -> None:
-    """For final validation of a child entity that only Security+ 2.0 supports."""
-    _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
-
-
 def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
 
 
-def validate_has_distance(entity: str) -> None:
-    """Raise cv.Invalid unless a ratgdo distance sensor is configured.
+def type_requirements(
+    platform: str,
+    *,
+    secplus: Container[str] = (),
+    secplusv2: Container[str] = (),
+    encoder: Container[str] = (),
+    distance: Container[str] = (),
+) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator for a platform where some types need more than the hub itself.
 
-    For final validation of a child entity that works from the distance.
+    Each keyword names the types that need: ``secplus``, either Security+ version; ``secplusv2``,
+    Security+ 2.0; ``encoder``, an encoder on the hub; ``distance``, a ratgdo distance sensor.
     """
-    if not fv.platform_entries(
-        domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
-    ):
-        raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+
+    def validator(config: ConfigType) -> ConfigType:
+        type_ = config[CONF_TYPE]
+        entity = f"{type_} {platform.replace('_', ' ')}"
+        if type_ in secplus:
+            validate_hub_is_secplus(config, entity)
+        if type_ in secplusv2:
+            _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
+        if type_ in encoder:
+            hub = fv.get_declaring_config(config[CONF_RATGDO_ID])
+            if CONF_ENCODER_SENSOR not in hub:
+                raise cv.Invalid(
+                    f"The {entity} requires an encoder to be configured on the main ratgdo component."
+                )
+        if type_ in distance and not fv.platform_entries(
+            domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
+        ):
+            raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+        return config
+
+    return validator
 
 
-# Child entities without a class of their own publish their first state from the hub's setup()
-# and log their config from its dump_config(); both hooks are declared under one define.
+# Child entities can publish their first state from the hub's setup() and log their config from its
+# dump_config(); both hooks are declared under one define.
 ENTITY_SETUP = cg.HubFunction(
     "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
 )
@@ -611,7 +622,12 @@ def add_entity_dump(hub, log_fn, label: str, var) -> None:
     )
 
 
-RATGDO_CLIENT_SCHMEA = cv.Schema(
+def type_label(config: ConfigType) -> str:
+    """An entity's type as its name in the config dump."""
+    return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
+
+
+RATGDO_CLIENT_SCHEMA = cv.Schema(
     {
         cv.GenerateID(CONF_RATGDO_ID): cv.use_id(RATGDO),
     }
@@ -635,10 +651,15 @@ async def to_code(config):
     await cg.add_variable(
         var.set_dry_contact_close_sensor, config.get(CONF_DRY_CONTACT_CLOSE_SENSOR)
     )
+    if has_encoder():
+        cg.add_define("RATGDO_USE_ENCODER")
+        pins = [
+            await cg.gpio_pin_expression(config[pin])
+            for pin in (CONF_ENCODER_PIN_A, CONF_ENCODER_PIN_B)
+        ]
+        cg.add(var.setup_encoder_pins(*pins))
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
-    await cg.add_pin(var.set_encoder_pin_a, config.get(CONF_ENCODER_PIN_A))
-    await cg.add_pin(var.set_encoder_pin_b, config.get(CONF_ENCODER_PIN_B))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
         cg.add_define("RATGDO_USE_ON_SYNC_FAILED")
@@ -699,7 +720,11 @@ async def to_code(config):
     # Emit the observables' defines after all children register
     CORE.add_job(_emit_subscriber_defines)
 
-    await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
-    await cg.add_pin(var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN))
-    if config[CONF_DISCRETE_CONTROLS]:
-        cg.add(var.set_discrete_controls(True))
+    # The options are accepted on Security+ too, which has no use for them
+    if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:
+        await cg.add_pin(var.set_discrete_open_pin, config.get(CONF_DISCRETE_OPEN_PIN))
+        await cg.add_pin(
+            var.set_discrete_close_pin, config.get(CONF_DISCRETE_CLOSE_PIN)
+        )
+        if config[CONF_DISCRETE_CONTROLS]:
+            cg.add(var.set_discrete_controls(True))

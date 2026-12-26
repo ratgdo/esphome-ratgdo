@@ -2,12 +2,14 @@
 
 #ifdef PROTOCOL_SECPLUSV2
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
+#include "paired_devices.h"
 #include "ratgdo_state.h"
 #include "secplus2_command_queue.h"
 #include "secplus2_encoder.h"
 #include "secplus_door.h"
+#include "short_time.h"
 
 #include <cstdint>
 
@@ -47,10 +49,11 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // A Close can wait in the queue while the door moves: door_press_due() picks the fallback as it
   // goes out
   static constexpr bool CLOSE_FALLBACK_AS_SENT = true;
-  static constexpr bool QUERIES_STATUS = true;
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+  // The opener reports a move by itself, about when it starts
+  static constexpr uint32_t REPORT_WAIT_MS = 500;
   // Past the STOP's answer window
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = PRESS_ANSWER_WAIT_MS + 500;
   // The unanswered press's direction, else the state shown. Each press sent, STOP included, is matched
@@ -62,6 +65,11 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // off a read_status_in_(), unless the last press is still unanswered
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE door_state_received(Door &door, DoorState door_state, bool from_opener);
+  // Also asks for the status when the report of a move's end is due and has not come: a move from the
+  // wall or a remote has no press of ratgdo's to arm that read (#699), and a STOPPED calls it off.
+  // At CLOSED it asks for the opener's count of openings, which may be a new one
+  template<typename Door>
+  static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
   // A door that may be at the closed end is taken as not seen leaving CLOSED: an opener stopped at
   // the limit before the restart answers STOPPED there
   template<typename Door> static void restored_at_boot(Door &door, bool maybe_closed) {
@@ -105,6 +113,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   static constexpr uint32_t BATTERY_SETTLED_MS = 120000;
   // Byte1 of a STATUS: the opener runs on its battery, see check_battery_()
   static constexpr uint8_t STATUS_ON_BATTERY = 0x10;
+  // Also byte1: the beam is clear, see beam_received_()
+  static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
+  // Byte2 of a STATUS
+  static constexpr uint8_t STATUS_LOCKED = 0x01;
+  static constexpr uint8_t STATUS_LIGHT_ON = 0x02;
+  static constexpr uint8_t STATUS_LEARNING = 0x20;
   // How long after a STATUS the opener's own battery report may take: 0.3 s seen
   static constexpr uint32_t BATTERY_REPORT_LAG_MS = 1000;
   // Byte2 of an OBST_1, see beam_received_()
@@ -124,15 +138,14 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
     this->door_flags_.sync_probe_unanswered = false;
   }
 
-  void query_status() { this->queue_command_(CommandType::GET_STATUS); }
-  void query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
+  void query_status();
+  void query_openings();
   void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+  // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
-  // All kinds, ALL to ACCESSORY
-  void query_paired_devices();
   void clear_paired_devices(PairedDevice kind);
-  void activate_learn() { this->learn_(LEARN_NIBBLE_ACTIVATE); }
-  void inactivate_learn() { this->learn_(LEARN_NIBBLE_IDLE); }
+  // Sent as the wall control's learn button sends them; the status shows whether learn is on
+  void set_learn(bool on);
 
  protected:
   // The door press about to go out: a Close becomes its TOGGLE fallback without obstruction
@@ -142,6 +155,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
   // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
   template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
+  // Reads the status END_REPORT_WAIT_S after the door should have reached `end` (after_s from now), unless
+  // it shows it by then: the report may be lost
+  template<typename Door> static void read_status_unless_at(Door &door, DoorState end, float after_s);
+  static constexpr int END_REPORT_WAIT_S = 2;
+  // after_s for an Open at OPEN or a Close at CLOSED (#298: answered CLOSING only)
+  static constexpr float AT_END_STATUS_READ_S = 2;
   // The mark for a state the opener reported, and the state to show for it
   template<typename Door>
   static inline DoorState ESPHOME_ALWAYS_INLINE closed_mark_shown(Door &door, DoorState reported);
@@ -191,14 +210,14 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   // The only way a command goes out
   void queue_command_(const Command &cmd);
-  // Sent as the wall control's learn button sends them; the status shows whether learn is on
-  void learn_(uint8_t second_nibble);
 
   // Queues a query for every value still unknown; false once all are known, and then asks for the
   // battery state once: an opener without a battery may never answer, so no sync waits for it
   bool sync_pass_();
   // True if the count is known; otherwise queries it
   bool sync_paired_(uint8_t count, PairedDevice kind);
+  // Asks for one count, ALL being the total
+  void query_paired_(PairedDevice kind);
 
   // A sync query: its answer shows the opener takes our code, so one left unanswered moves the
   // code on (sync_pass_). Not every query: one an opener may not support would jump it falsely
@@ -254,10 +273,11 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   void line_busy_(uint32_t now);
 
   // Whether the next queued packet is still wanted (false: dropped); a door press gets DoorControl's action
-  bool send_due_(Command &cmd, uint8_t &intent);
+  bool send_due_(Command &cmd, DoorAction &intent);
   // Two bytes of flags
   struct DoorFlags {
-    uint8_t press_nibble : 3;           // the last press's DoorAction, for its release
+    uint8_t press_nibble : 2;           // the last press's DoorAction, for its release; never UNKNOWN
+    bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
     bool release_pending : 1;           // a press went out (press_nibble): its release is next
     bool line_busy : 1;                 // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
@@ -272,10 +292,10 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   // Largest first, so no padding is left between them
   uint32_t last_tx_ms_{0};
-  uint32_t sync_probe_ms_{0};
-  uint32_t line_busy_since_ms_{0};
   CommandQueue queue_;
   DoorFlags door_flags_{};
+  ShortTime sync_probe_ms_;
+  ShortTime line_busy_since_ms_;
 };
 
 }  // namespace esphome::ratgdo::secplus2

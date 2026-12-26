@@ -7,11 +7,9 @@ import ctypes
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep, enum_name, pressed
+from .door import END_STEPS, STOPPED_WAIT_MAX_MS, Door, EndStep, enum_name, pressed
 
 ANSWER_MS = 2000
-# The wait for the next step before any move timed one (EncoderTracker::STOPPED_WAIT_MAX_MS)
-MAX_WAIT_MS = 10000
 # DoorPending
 PENDING_NONE, PENDING_STOP, PENDING_OPEN = 0, 1, 2
 
@@ -50,7 +48,7 @@ def stop_wait(d: Door, pending: int) -> int:
 
 def by_hand(d: Door) -> Door:
     """A move the opener does not report, which latches the manual operation."""
-    d.calibrated(at=0).received("CLOSED").steps(4, +1, 300)
+    d.calibrated(at=0).received("CLOSED").steps(9, +1, 300)
     assert d.manually_operated
     return d
 
@@ -87,6 +85,7 @@ def test_without_encoder_a_stop_waits_for_its_answer(door: Door, pending: int) -
 def test_without_encoder_no_move_starts_unseen(door: Door, state: str) -> None:
     door.received(state)
     assert not door.lib.de_move_starting(door.h)
+    assert not door.lib.de_stop_missed(door.h)
 
 
 @boards(WITHOUT)
@@ -104,7 +103,6 @@ def test_without_encoder_presses_and_stops_leave_no_trace(door: Door) -> None:
 def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
     door.received("OPEN")
     m = door.mark()
-    door.lib.de_setup(door.h)
     door.wait(100)
     door.lib.de_loop(door.h)
     assert not door.since(m), door.trace(m)
@@ -115,10 +113,9 @@ def test_without_encoder_the_hub_has_no_steps_to_take(door: Door) -> None:
 
 @pytest.fixture
 def pins(door: Door) -> Iterator[ctypes.c_void_p]:
-    """Pins wired to the door, set up by the hub."""
+    """Pins wired to the door."""
     p = door.lib.ei_new()
     door.lib.de_wire(door.h, p)
-    door.lib.de_setup(door.h)
     yield p
     door.lib.ei_free(p)
 
@@ -213,7 +210,7 @@ def test_a_move_further_is_shown_before_the_ends_are_learned(
 def test_closing_repeated_after_a_close_leaves_the_door_closed(door: Door) -> None:
     """The reporter's close: the count stops at the end, then CLOSED once, then CLOSING on every poll."""
     door.calibrated(at=12, opened=12).received("OPEN").received("CLOSING")
-    door.steps(12, -1, 800).wait(MAX_WAIT_MS)
+    door.steps(12, -1, 800).wait(STOPPED_WAIT_MAX_MS)
     door.received("CLOSED")
     m = door.mark()
     for _ in range(10):
@@ -228,7 +225,7 @@ def test_a_move_further_in_security_1_polls_leaves_the_door_at_the_end(
     sp1_enc: Door, at: int, end: str, further: str
 ) -> None:
     """The same from the status bytes, which take two polls alike to count."""
-    sp1_enc.calibrated(at=at).opener(end).wait(MAX_WAIT_MS)
+    sp1_enc.calibrated(at=at).opener(end).wait(STOPPED_WAIT_MAX_MS)
     m = sp1_enc.mark()
     for _ in range(6):
         sp1_enc.opener(further).wait(1300)
@@ -248,7 +245,7 @@ def test_a_move_past_the_end_is_dropped_before_the_encoder_counts_as_stopped(
     m = door.mark()
     door.wait(1500).received(case.returning)
     assert door.state == case.end, door.trace(m)
-    door.wait(MAX_WAIT_MS)
+    door.wait(STOPPED_WAIT_MAX_MS)
     assert door.state == case.end, door.trace(m)
 
 
@@ -261,7 +258,7 @@ def test_a_dropped_report_repeated_as_the_door_leaves_stays_dropped(
     """The opener says it still moves into the end until the door is a few steps away from it. Taken
     in then, that would turn the encoder's direction around."""
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     m = door.mark()
     for _ in range(5):
         door.steps(1, case.away).wait(gap).received(case.returning)
@@ -278,9 +275,9 @@ def test_the_end_reported_again_keeps_a_dropped_report_dropped(
     """The opener still says the door is at the end, and then again that it moves into it, once the
     encoder shows it leaving."""
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     m = door.mark()
-    for _ in range(4):
+    for _ in range(9):
         door.steps(1, case.away).wait(300)
     door.received(case.end).received(case.returning)
     assert door.states(m) == [case.leaving], door.trace(m)
@@ -293,7 +290,7 @@ def test_a_stopped_door_that_opens_keeps_a_dropped_closing_dropped(
     """A STOPPED shown as CLOSED is taken back once the encoder moves off the end: ratgdo works that
     out itself, the opener has said nothing new."""
     sp2_enc.calibrated(at=0).received("CLOSED").received("STOPPED")
-    sp2_enc.wait(MAX_WAIT_MS).received("CLOSING")
+    sp2_enc.wait(STOPPED_WAIT_MAX_MS).received("CLOSING")
     m = sp2_enc.mark()
     for _ in range(4):
         sp2_enc.steps(1, +1).wait(300).received("CLOSING")
@@ -307,37 +304,54 @@ def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
     door: Door, case: EndStep
 ) -> None:
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
-    door.wait(MAX_WAIT_MS).received(case.returning)
-    for _ in range(5):
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
+    for _ in range(9):
         door.steps(1, case.away).wait(300).received(case.returning)
     assert door.state == case.leaving
-    for _ in range(5):
+    for _ in range(9):
         door.steps(1, -case.away).wait(300).received(case.returning)
     assert door.state == case.returning
-    door.received(case.end).wait(MAX_WAIT_MS)
+    door.received(case.end).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == case.end
 
 
-@boards(OPENER_REPORTS)
-@pytest.mark.parametrize("case", END_STEPS)
-def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
-    door: Door, case: EndStep
-) -> None:
-    """The last steps show the move again; the false reports among them do not hold it there."""
+def _ends_two_steps_after_the_report(door: Door, case: EndStep) -> int:
+    """The mark from just after the report of the end."""
     door.calibrated(at=case.at + 10 * case.away).reverse(case.reverse)
     door.received(case.returning).steps(8, -case.away, 600).wait(600)
     door.received(case.end)
     m = door.mark()
     for _ in range(2):
         door.steps(1, -case.away).wait(700).received(case.returning)
-    door.wait(MAX_WAIT_MS).received(case.returning)
+    door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
+    return m
+
+
+@boards(("sp2_enc",))
+@pytest.mark.parametrize("case", END_STEPS)
+def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
+    door: Door, case: EndStep
+) -> None:
+    """The last steps show the move again; the false reports among them do not hold it there."""
+    m = _ends_two_steps_after_the_report(door, case)
     assert door.states(m) == [case.returning, case.end], door.trace(m)
+
+
+@boards(("sp1_enc",))
+@pytest.mark.parametrize("case", END_STEPS)
+def test_an_end_reported_two_steps_early_stays_shown_with_slow_polls(
+    door: Door, case: EndStep
+) -> None:
+    """The steps are over before they count as a move the opener does not know of."""
+    m = _ends_two_steps_after_the_report(door, case)
+    assert door.states(m) == [], door.trace(m)
+    assert door.state == case.end
 
 
 @boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
-    by_hand(door).steps(4, -1, 300).wait(MAX_WAIT_MS)
+    by_hand(door).steps(9, -1, 300).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == "CLOSED"
     door.received("CLOSING")
     assert door.state == "CLOSED"
@@ -428,7 +442,7 @@ def test_at_rest_a_stop_waits_for_its_answer_and_the_stop(
     dc: Door, pending: int
 ) -> None:
     dc.calibrated(at=0)
-    assert stop_wait(dc, pending) == ANSWER_MS + MAX_WAIT_MS
+    assert stop_wait(dc, pending) == ANSWER_MS + STOPPED_WAIT_MAX_MS
 
 
 def test_the_stopped_watchdog_ends_the_wait_of_a_moving_door(dc: Door) -> None:
@@ -513,6 +527,45 @@ def test_the_encoder_does_not_say_a_move_starts_where_the_opener_reports_it(
     assert not door.lib.de_move_starting(door.h)
 
 
+# A pulse meant to stop the door that did not
+
+
+def test_steps_long_after_a_stop_show_it_was_missed(dc: Door) -> None:
+    press(dc.calibrated(at=50).steps(5, +1, 150), "STOP")
+    dc.steps(15, +1, 150)
+    assert dc.lib.de_stop_missed(dc.h)
+
+
+def test_a_coast_after_a_stop_is_no_missed_one(dc: Door) -> None:
+    press(dc.calibrated(at=50).steps(5, +1, 150), "STOP")
+    dc.steps(13, +1, 150)
+    assert not dc.lib.de_stop_missed(dc.h)
+
+
+def test_a_move_without_a_stop_missed_none(dc: Door) -> None:
+    dc.calibrated(at=50).steps(30, +1, 150)
+    assert not dc.lib.de_stop_missed(dc.h)
+
+
+@pytest.mark.parametrize(
+    ("command", "way"), [("open", +1), ("close", -1), ("toggle", +1)]
+)
+def test_a_new_move_forgets_a_stop_the_door_never_moved_after(
+    dc: Door, command: str, way: int
+) -> None:
+    press(dc.calibrated(at=50), "STOP")
+    getattr(dc.wait(20_000), command)()
+    dc.steps(3, way, 100)
+    assert not dc.lib.de_stop_missed(dc.h), dc.trace()
+
+
+@boards(OPENER_REPORTS)
+def test_a_missed_stop_is_the_openers_to_report(door: Door) -> None:
+    press(door.calibrated(at=50).received("OPENING").steps(5, +1, 150), "STOP")
+    door.steps(15, +1, 150)
+    assert not door.lib.de_stop_missed(door.h)
+
+
 # What Security+ 2.0 makes of an opener that answers STOPPED at the closed end after a restart
 
 
@@ -547,17 +600,9 @@ def test_with_encoder_and_no_known_closed_end_a_stop_is_shown(
 # After boot, where the encoder is the only source of the door's state (DryContact::sync())
 
 
-def sync(d: Door) -> bool:
-    shown = d.lib.de_sync(d.h)
+def sync(d: Door) -> None:
+    d.lib.de_sync(d.h)
     d.wait(0)  # collects what it did
-    return bool(shown)
-
-
-@boards(WITHOUT)
-def test_without_encoder_a_sync_shows_nothing(door: Door) -> None:
-    m = door.mark()
-    assert not sync(door)
-    assert not door.since(m), door.trace(m)
 
 
 @pytest.mark.parametrize(
@@ -568,14 +613,14 @@ def test_a_sync_shows_the_saved_count(
     dc: Door, count: int, state: str, position: float
 ) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 100, count, 1, 1)
-    assert sync(dc)
+    sync(dc)
     assert (dc.state, dc.door_position) == (state, pytest.approx(position))
     assert dc.lib.de_sensor_shown(dc.h) == count
 
 
 def test_a_sync_with_no_ends_learned_shows_no_state(dc: Door) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 0, 7, 0, 0)
-    assert sync(dc)
+    sync(dc)
     assert dc.state == "UNKNOWN"
     assert dc.logs("Encoder not yet calibrated; door state unknown")
     assert dc.lib.de_sensor_shown(dc.h) == 7
@@ -585,7 +630,7 @@ def test_a_sync_with_no_ends_learned_shows_no_state(dc: Door) -> None:
 def test_a_count_outside_the_ends_at_boot_clears_them(dc: Door, count: int) -> None:
     """The door was moved while the power was off."""
     dc.lib.dc_load_calibration(dc.h, 0, 100, count, 1, 1)
-    assert sync(dc)
+    sync(dc)
     assert dc.logs("Encoder moved while powered off; clearing calibration")
     assert dc.state == "UNKNOWN"
     assert dc.lib.de_sensor_shown(dc.h) == 0
@@ -593,8 +638,22 @@ def test_a_count_outside_the_ends_at_boot_clears_them(dc: Door, count: int) -> N
 
 def test_only_the_first_sync_looks_for_a_move_with_the_power_off(dc: Door) -> None:
     dc.lib.dc_load_calibration(dc.h, 0, 100, 0, 1, 1)
-    assert sync(dc)
+    sync(dc)
     dc.lib.dc_load_calibration(dc.h, 0, 100, 105, 1, 1)
     m = dc.mark()
-    assert sync(dc)
+    sync(dc)
     assert not dc.logs("Encoder moved while powered off", m)
+
+
+@pytest.mark.parametrize("build", OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_short_push_by_hand_is_shown_once_the_door_stops(
+    request: pytest.FixtureRequest, build: str, case: EndStep
+) -> None:
+    """The door left its end for less time than the opener has to report it."""
+    door = request.getfixturevalue(build).calibrated(at=case.at).reverse(case.reverse)
+    door.received(case.end)
+    m = door.mark()
+    door.steps(4, case.away, 150).wait(12_000)
+    assert door.states(m) == ["STOPPED"], door.trace(m)
+    assert door.manually_operated, door.trace(m)

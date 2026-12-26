@@ -5,7 +5,7 @@ import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_TYPE
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     VEHICLE_ARRIVING_PUBLISHER,
     ObservingPublisher,
     has_vehicle_sensors,
@@ -37,7 +37,7 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_RTTTL): cv.use_id(rtttl.Rtttl),
         cv.Required(CONF_SONG): cv.string,
     }
-).extend(RATGDO_CLIENT_SCHMEA)
+).extend(RATGDO_CLIENT_SCHEMA)
 
 
 async def to_code(config):

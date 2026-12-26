@@ -43,6 +43,7 @@ EVERY_PROTOCOL = [
     ("number", "closing_duration"),
     ("number", "closing_delay"),
     ("select", "log_level"),
+    ("sensor", "distance"),
     ("switch", "led"),
 ]
 

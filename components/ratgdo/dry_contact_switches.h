@@ -2,11 +2,16 @@
 
 #ifdef PROTOCOL_DRYCONTACT
 
-#include "door_control.h"
+#include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include <cstdint>
+
+namespace esphome::binary_sensor {
+class BinarySensor;
+}
 
 namespace esphome::ratgdo::dry_contact {
 
@@ -22,12 +27,16 @@ class DryContactSwitches {
   static constexpr bool REPORTS_STOPS = false;
   // The way a press sends it, before its limit switch shows that
   template<typename Door> static DoorState door_state_ahead(Door &door) { return door_motion(door); }
+  // door_state_ahead() always knows the way
+  template<typename Door> static constexpr bool press_unanswered(Door &) { return false; }
+  // The one button has no other press to try
+  template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   // The press is planned from the last state
   template<typename Door> static bool multi_press(Door &door, DoorAction command, DoorAction press);
   // One button reverses a door stopped mid-travel
   template<typename Door>
   static inline bool ESPHOME_ALWAYS_INLINE move_press_reverses(Door &door, float delta, float position) {
-    if (press_reverses(door, delta > 0 ? DoorAction::OPEN : DoorAction::CLOSE)) {
+    if (press_reverses(door, action_for(delta > 0))) {
       warn_press_reverses_move(door, position);
       return true;
     }
@@ -53,7 +62,6 @@ class DryContactSwitches {
   template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
   template<typename Door> static void correction_called_off(Door &) {}
   template<typename Door> static void correct_direction(Door &, DoorState) {}
-  template<typename Door> static constexpr bool close_after_stop(Door &) { return false; }
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
@@ -64,6 +72,8 @@ class DryContactSwitches {
       door.protocol_.stopped_from_ = from;
     }
   }
+  // The limit switch at END, set before setup() runs
+  template<DoorState END, typename Door> static void limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
 
  protected:
   // What DryContactDoor asks, or tells it (DryContactSource, dry_contact_door.h)
@@ -82,7 +92,7 @@ class DryContactSwitches {
   }
   // While the beam break that reported the reversal holds (reversal_begins())
   template<typename Door> static bool may_still_close(Door &door, DoorState motion) {
-    return motion == DoorState::OPENING && door.protocol_.hold_left_ms_ != 0;
+    return motion == DoorState::OPENING && door.protocol_.beam_.held();
   }
   // By the limit switches: the state can be STOPPED while a switch is still on. Not while a press has just
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
@@ -90,26 +100,8 @@ class DryContactSwitches {
   template<typename Door> static DoorState end_shown(Door &door) {
     return door.protocol_.leaving_ ? DoorState::UNKNOWN : door.protocol_.at_limit_;
   }
-  template<typename Door> static void limit_read(Door &door, DoorState end, bool reached) {
-    DoorState &at_limit = door.protocol_.at_limit_;
-    // With both switches on, one is stuck: OPEN counts, as a press at CLOSED goes out with the beam blocked too.
-    // A switch that was off already, as a sync can read it, says nothing: the door may have stopped since
-    if (reached ? at_limit == DoorState::OPEN && end == DoorState::CLOSED : at_limit != end) {
-      return;
-    }
-    at_limit = reached ? end : DoorState::UNKNOWN;
-    if (reached && door.protocol_.waiting_ == DoorAction::STOP) {
-      // The door is at rest there, and a Stop still waiting for the press before it would start it again. A
-      // command behind it stays: it runs from the limit
-      door.protocol_.waiting_ = DoorAction::UNKNOWN;
-    }
-    door.received(reached ? end : way_from(end));
-    // The switch can release after the press that stopped the door went out. That report has just started a
-    // position estimate, which is ended here
-    if (door.door_pending_ != DoorPending::NONE && door.protocol_.waiting_ != DoorAction::STOP) {
-      door.cancel_position_sync_callbacks();
-    }
-  }
+  // A switch's first state calls no callback, so the sync after boot reads both
+  template<typename Door> static void sync_door(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE press_going_out(Door &door, DoorAction action);
   // Recorded as ratgdo's own Toggle would be. A control line that loses its voltage later on (the opener
   // without power, a loose wire) reads as a press too: a stopped door then shows moving until a limit switch
@@ -120,23 +112,14 @@ class DryContactSwitches {
   // The limit switches only report the ends of travel: it is reported here
   template<typename Door> static void reversal_begins(Door &door) { door.received(DoorState::OPENING); }
   // Runs on timer (multi_press())
-  template<typename Door> static void rerun_called_off(Door &door, uint32_t timer) { door.cancel_timeout(timer); }
+  template<typename Door> static void rerun_called_off(Door &door) {
+    door.cancel_timeout(scheduler_ids::TIMEOUT_COMMAND_RERUN);
+  }
   template<typename Door> static void waiting_press_called_off(Door &) {}
 
  private:
-  // How long a door counts as moving after a press at an end: its limit switch is filtered for 500 ms
-  // and releases only once the door has moved off it. If the opener missed the press, no repeat of it
-  // is sent until then. Also the wait before the switches are read again for a door turned back to OPEN
-  static constexpr uint32_t LEAVING_MS = 2000;
-
   // The way an Open (OPEN) or a Close (CLOSE or the TOGGLE fallback) asks the door to go
-  static constexpr DoorState way_asked(DoorAction action) {
-    return action == DoorAction::OPEN ? DoorState::OPENING : DoorState::CLOSING;
-  }
-  // The way a door leaves an end
-  static constexpr DoorState way_from(DoorState end) {
-    return end == DoorState::OPEN ? DoorState::CLOSING : DoorState::OPENING;
-  }
+  static constexpr DoorState way_asked(DoorAction action) { return way_for(action == DoorAction::OPEN); }
   // Where a pulse sends the door, and whether it reverses a door stopped mid-travel
   template<typename Door> static DoorState state_after_press(Door &door, DoorAction action);
   template<typename Door> static bool press_reverses(Door &door, DoorAction action);
@@ -145,9 +128,14 @@ class DryContactSwitches {
   // A press sent the door off, away from an end it still shows or back to it. LEAVING_MS later the door
   // no longer counts as leaving, and one shown OPENING has its limit switches read again
   template<typename Door> static void wait_for_limit(Door &door);
+  // The switch at END reported, or a sync read it
+  template<typename Door> static void limit_reported(Door &door, DoorState end, bool reached);
 
  protected:
-  // Small members only: those of DryContactDoor follow them without padding
+  // The limit switches; the config requires both
+  binary_sensor::BinarySensor *open_sensor_{nullptr};
+  binary_sensor::BinarySensor *close_sensor_{nullptr};
+  // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
   // The direction a STOP ended: the next press reverses it
   DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the

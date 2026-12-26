@@ -21,8 +21,8 @@ template<bool FITTED> class HubEncoder {};
 // this pointer is then no longer the component's
 template<> class HubEncoder<true> {
  public:
-  void set_encoder_pin_a(InternalGPIOPin *pin) { this->encoder_input_.set_pin_a(pin); }
-  void set_encoder_pin_b(InternalGPIOPin *pin) { this->encoder_input_.set_pin_b(pin); }
+  // From the generated code, before any component's setup(): the steps wait for the hub's loop()
+  void setup_encoder_pins(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b) { this->encoder_input_.setup(pin_a, pin_b); }
   // Dry contact: the Encoder Reverse switch, at boot and when it is switched. After the latter
   // recalculate_encoder_state() follows
   void set_reverse_encoder(bool reverse) { this->encoder_.set_reversed(reverse); }
@@ -36,7 +36,7 @@ template<> class HubEncoder<true> {
   DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
-  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_OBSERVED> manually_operated_state{
+  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED> manually_operated_state{
       ManuallyOperatedState::NO};
 
  protected:

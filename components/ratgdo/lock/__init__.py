@@ -5,7 +5,7 @@ import esphome.config_validation as cv
 from esphome.types import ConfigType
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
@@ -18,14 +18,14 @@ DEPENDENCIES = ["ratgdo"]
 
 RATGDOLock = ratgdo_ns.class_("RATGDOLock", lock.Lock)
 
-# Passed to the hub's set_lock_publisher(), which subscribes it to the lock state
+# Passed to the hub's set_lock_state_publisher(), which subscribes it to the lock state
 LOCK_PUBLISHER = ObservingPublisher(
-    "lock", ratgdo_ns.enum("LockState", is_class=True), observable="lock_state"
+    "lock_state", ratgdo_ns.enum("LockState", is_class=True)
 )
 publish_lock_state = ratgdo_ns.publish_lock_state
 
 
-CONFIG_SCHEMA = lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHMEA)
+CONFIG_SCHEMA = lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHEMA)
 
 
 def final_validate(config: ConfigType) -> None:

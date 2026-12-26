@@ -39,7 +39,57 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   // CLOSED (closed_mark_shown()). Sooner after a STOP for a closing door: an Open behind it may go out
   // as a TOGGLE (door_press_due())
   door.protocol_.read_status_in_(press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
+  const bool to_position = door.flags_.move_to_position;  // door_sent_() clears it
   door.door_sent_(action);
+  const bool opens = action == DoorAction::OPEN;
+  if (to_position || (!opens && action != DoorAction::CLOSE)) {
+    return;
+  }
+  const DoorState end = end_for(opens);
+  // With no duration learned there is no deadline: a long first move is not cut short (#194)
+  read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : door.duration_(opens));
+}
+
+template<typename Host>
+template<typename Door>
+void Secplus2Door<Host>::read_status_unless_at(Door &door, DoorState end, float after_s) {
+  if (after_s <= 0) {
+    return;  // no duration learned
+  }
+  door.protocol_.door_flags_.status_read_armed = true;
+  door.set_timeout(TIMEOUT_DOOR_QUERY_STATE, (after_s + END_REPORT_WAIT_S) * 1000, [&door, end]() {
+    door.protocol_.door_flags_.status_read_armed = false;
+    if (*door.door_state != end) {
+      door.query_status();
+    }
+  });
+}
+
+template<typename Host>
+template<typename Door>
+void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32_t now) {
+  SecplusSharedHooks::door_state_changing(door, state, now);
+  if (state == DoorState::STOPPED) {
+    door.cancel_timeout(TIMEOUT_DOOR_QUERY_STATE);
+    door.protocol_.door_flags_.status_read_armed = false;
+    return;
+  }
+  if (state == DoorState::CLOSED) {
+    door.query_openings();
+  }
+  const DoorState from = *door.door_state;
+  if (!state_moving(state) || state_moving(from)) {
+    return;  // at an end no read is armed, and a reversal keeps the one its move armed
+  }
+  const bool opens = state == DoorState::OPENING;
+  if (door.protocol_.press_out_.direction() == way_for(!opens)) {
+    // Someone else's move, after a press the opener ignored: a move to a position does not stop it
+    door.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  }
+  // #298: a close from CLOSED keeps the read its CLOSE armed
+  if (opens || from != DoorState::CLOSED || !door.protocol_.door_flags_.status_read_armed) {
+    read_status_unless_at(door, end_for(opens), door.duration_(opens));
+  }
 }
 
 template<typename Host>
@@ -71,10 +121,7 @@ template<typename Host> DoorState Secplus2Door<Host>::press_direction(DoorAction
       return from == DoorState::CLOSED ? DoorState::CLOSED : DoorState::CLOSING;
     case DoorAction::TOGGLE:
       // From an end a toggle goes the other way; from STOPPED or moving, either way
-      if (from == DoorState::OPEN) {
-        return DoorState::CLOSING;
-      }
-      return from == DoorState::CLOSED ? DoorState::OPENING : DoorState::UNKNOWN;
+      return state_at_end(from) ? way_for(from == DoorState::CLOSED) : DoorState::UNKNOWN;
     default:
       return DoorState::STOPPED;  // a STOP
   }
@@ -158,14 +205,14 @@ template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder
   // The count, not the steps: a wobble or a settling step stays within a step of the closed end.
   // Only a step away from it: a door still settling after an early CLOSED has not left
   const ClosedMark mark = door.protocol_.door_flags_.closed_mark;
-  const bool away_from_closed = (steps > 0) != door.encoder_.reversed();
+  const bool away_from_closed = door.encoder_.opens(steps);
   if (mark != ClosedMark::LEFT && away_from_closed && Encoder::off_the_bottom(door)) {
     door.protocol_.door_flags_.closed_mark = ClosedMark::LEFT;
     // Once a move is shown, the old STOPPED would end it, and with it the stop of a move to a position
     if (mark == ClosedMark::STOPPED_SHOWN_CLOSED && *door.door_state == DoorState::CLOSED) {
       // The opener's STOPPED, no longer shown as CLOSED; not a new report from it
       ESP_LOGD(TAG, "Encoder shows the door off the bottom, showing its STOPPED");
-      door.received(DoorState::STOPPED, false);
+      door.received(DoorState::STOPPED, /* from_opener= */ false);
     }
   }
 }
