@@ -1223,7 +1223,11 @@ def _position_move_stops_partway(
     sp1.position(target)
     opener.ends("STOPPED")
     # Wider than _stops_at(): the reports come up to 750 ms late
-    assert opener.position / FULL == pytest.approx(target, abs=0.25), opener.position
+    reached = opener.position / FULL
+    assert reached == pytest.approx(target, abs=0.25), opener.position
+    assert (reached > 0.5) == (target > 0.5), (
+        opener.position
+    )  # it left the middle, that way
 
 
 @pytest.mark.parametrize("phase", range(0, 200, 50))
@@ -1287,6 +1291,7 @@ def test_position_move_to_where_a_slow_door_still_is_stops_partway(sp1: Door) ->
     opener = SlowToggleOpener(sp1.durations(12, 12), last_direction=1)
     sp1.close()
     opener.run(300).wall_press()
-    opener.run(200)
+    opener.run(200).expect("STOPPED", "STOPPED", presses=1)
     sp1.position(0.5)
     opener.ends("STOPPED")
+    assert opener.presses == 3, sp1.trace(opener.mark)
