@@ -27,19 +27,24 @@ inline bool opening_or_open(DoorState state) { return state == DoorState::OPENIN
 inline bool closing_or_closed(DoorState state) { return state == DoorState::CLOSING || state == DoorState::CLOSED; }
 // UNKNOWN is neither
 inline bool state_moving(DoorState state) { return state == DoorState::OPENING || state == DoorState::CLOSING; }
+inline bool state_at_end(DoorState state) { return state == DoorState::OPEN || state == DoorState::CLOSED; }
+// Written out, not with state_at_end(): the compiler then makes it one range check, inline
 inline bool state_at_rest(DoorState state) {
   return state == DoorState::OPEN || state == DoorState::CLOSED || state == DoorState::STOPPED;
 }
+// Where a move ends and the way it goes: opening if opens, else closing
+inline constexpr DoorState end_for(bool opens) { return opens ? DoorState::OPEN : DoorState::CLOSED; }
+inline constexpr DoorState way_for(bool opens) { return opens ? DoorState::OPENING : DoorState::CLOSING; }
+// The way a door leaves an end
+inline constexpr DoorState way_from(DoorState end) { return way_for(end != DoorState::OPEN); }
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
 /// Enum for all states a the light can be in.
 ENUM(LightState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
-LightState light_state_toggle(LightState state);
 
 /// Enum for all states a the lock can be in.
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))
-LockState lock_state_toggle(LockState state);
 
 /// MotionState for all states a the motion can be in.
 ENUM(MotionState, uint8_t, (CLEAR, 0), (DETECTED, 1), (UNKNOWN, 2))
@@ -51,6 +56,9 @@ ENUM(ObstructionState, uint8_t, (OBSTRUCTED, 0), (CLEAR, 1), (UNKNOWN, 2))
 ENUM(MotorState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
 ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
+
+/// Whether the opener refused a close since the door last closed.
+ENUM(CloseRefusedState, uint8_t, (NO, 0), (YES, 1))
 
 /// Enum for all states the button can be in.
 ENUM(ButtonState, uint8_t, (PRESSED, 0), (RELEASED, 1), (UNKNOWN, 2))
@@ -65,7 +73,8 @@ ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
             (CHARGE_STARTED, 0x7),  // a battery was found, after a restart or once connected; shown as CHARGING
             (FULL, 0x8))
 
-// User-facing labels, indexed by the BatteryState value. The values not shown are empty
+// User-facing labels, indexed by the BatteryState value, for the text sensor and the logs. The values
+// battery_received_() replaces are empty.
 PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery connected", "Low battery", "On battery", "",
                      "Charging", "", "Full");
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
@@ -79,9 +88,40 @@ ENUM(PairedDevice, uint8_t, (ALL, 0), (REMOTE, 1), (KEYPAD, 2), (WALL_CONTROL, 3
 // actions
 ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
 
-ENUM(LockAction, uint8_t, (UNLOCK, 0), (LOCK, 1), (TOGGLE, 2), (UNKNOWN, 3))
-
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))
+// The action that opens or closes the door
+inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::OPEN : DoorAction::CLOSE; }
+
+// What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
+// its next state (on encoder builds, when the stopped watchdog fires); until then:
+//   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
+//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
+//   CLOSE     door_close() once the door is at rest (Close while opening, or while closing behind
+//             a STOP or a position move), with its TOGGLE fallback when no obstruction sensor is
+//             detected
+//   POSITION  move to door_pending_position_ once the door is at rest
+//   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
+//             intent so a second wrong-way start is not corrected again
+//   RETRY_POSITION  the correction of a move to a position: the move again, sent once, so that it ends
+//             at its target
+// Any other command replaces it. A STOP that the door never answers expires; on dry contact
+// encoder builds the others wait for the stopped watchdog, which always ends a move.
+// Each command is next to its retry: door_at_rest_() is smaller for it
+enum class DoorPending : uint8_t {
+  NONE,
+  STOP,
+  OPEN,
+  RETRY_OPEN,
+  CLOSE,
+  RETRY_CLOSE,
+  POSITION,
+  RETRY_POSITION,
+};
+
+// Whether a command waits behind the STOP
+inline constexpr bool command_waits(DoorPending pending) {
+  return pending != DoorPending::NONE && pending != DoorPending::STOP;
+}
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 ENUM(VehicleDetectedState, uint8_t, (NO, 0), (YES, 1))
@@ -157,7 +197,13 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
          (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
 }
 
-// Obstruction sensor checks (obstruction_loop(), and the dry contact beam break check)
+// The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)
+static constexpr uint32_t CLIENT_ID_BASE = 0x539;
+// The same bits of a wall control's ID, sent with LIGHT: after a LIGHT with CLIENT_ID_BASE a wall control
+// stops following the lock state. Not for other packets: openers did not take every door command then (#89)
+static constexpr uint32_t WALL_CONTROL_ID_BASE = 0x908;
+
+// Obstruction sensor checks (ObstructionInput, obstruction_check(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms
 static constexpr uint32_t OBSTRUCTION_PULSES_LOWER_LIMIT = 3;  // pulses in a check for an awake sensor
 // after the sensor last read asleep, before an obstruction is reported

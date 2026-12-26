@@ -7,13 +7,13 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOCover : public cover::Cover, public RATGDOClient, public Component {
+class RATGDOCover final : public cover::Cover, public RATGDOClient, public Component {
  public:
   void dump_config() override;
   void setup() override;
 
   cover::CoverTraits get_traits() override;
-  void on_door_state(DoorState state, float position);
+  void on_door_state(DoorState state);
 
  protected:
   void control(const cover::CoverCall &call) override;

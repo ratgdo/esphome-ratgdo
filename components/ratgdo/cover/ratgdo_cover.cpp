@@ -22,42 +22,21 @@ void RATGDOCover::setup() {
     this->position = state.value().position;
 #endif
   }
-  this->parent_->subscribe_door_state(
-      [this](DoorState state, float position) { this->on_door_state(state, position); });
 }
 
-void RATGDOCover::on_door_state(DoorState state, float position) {
-  // ESP_LOGD("ON_DOOR_STATE", "%s %f", LOG_STR_ARG(DoorState_to_string(state)), position);
-  bool save_to_flash = true;
-  switch (state) {
-    case DoorState::OPEN:
-      this->position = COVER_OPEN;
-      this->current_operation = COVER_OPERATION_IDLE;
-      break;
-    case DoorState::CLOSED:
-      this->position = COVER_CLOSED;
-      this->current_operation = COVER_OPERATION_IDLE;
-      break;
-    case DoorState::OPENING:
-      this->current_operation = COVER_OPERATION_OPENING;
-      this->position = position;
-      save_to_flash = false;
-      break;
-    case DoorState::CLOSING:
-      this->current_operation = COVER_OPERATION_CLOSING;
-      this->position = position;
-      save_to_flash = false;
-      break;
-    case DoorState::STOPPED:
-    case DoorState::UNKNOWN:
-    default:
-      this->current_operation = COVER_OPERATION_IDLE;
-      this->position = position;
-
-      break;
+void RATGDOCover::on_door_state(DoorState state) {
+  const bool moving = state_moving(state);
+  if (state_at_end(state)) {
+    this->position = state == DoorState::OPEN ? COVER_OPEN : COVER_CLOSED;
+  } else {
+    this->position = this->parent_->door_position;
   }
-
-  this->publish_state(save_to_flash);
+  if (moving) {
+    this->current_operation = state == DoorState::OPENING ? COVER_OPERATION_OPENING : COVER_OPERATION_CLOSING;
+  } else {
+    this->current_operation = COVER_OPERATION_IDLE;
+  }
+  this->publish_state(!moving);  // saved to flash at rest
 }
 
 CoverTraits RATGDOCover::get_traits() {

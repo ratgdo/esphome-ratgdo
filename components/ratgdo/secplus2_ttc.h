@@ -29,8 +29,9 @@ static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Security+ 2.0 auto close (TTC): the hold and limit requests, the sync's TTC queries, and the answer
 // to the opener's auto close check (CRTP, mixed into Secplus2 next to Secplus2Door; definitions in
-// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due_(), packet_sent_() and
-// queue_flushed_() hooks to ttc_send_due_(), ttc_packet_sent_() and ttc_queue_flushed_()
+// secplus2_ttc_impl.h). The Host, a friend, forwards Secplus2Door's packet_due_(), packet_sent_(),
+// queue_flushed_() and other_packet_received_() hooks to ttc_send_due_(), ttc_packet_sent_(),
+// ttc_queue_flushed_() and ttc_received_()
 template<typename Host> class Secplus2Ttc {
  public:
   // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
@@ -53,11 +54,11 @@ template<typename Host> class Secplus2Ttc {
       this->query_ttc_(CommandType::TTC_GET_STATE, TTC_QUERY_TRIES);
       return;
     }
-    this->query_missing_(state, false, true);
+    this->query_missing_(state, /* limit_stale= */ false, /* countdown_stale= */ true);
   }
 
  protected:
-  // Every packet handle_command_() does not handle itself; the one list of TTC packet types
+  // Every packet Secplus2Door::handle_command_() does not handle itself; the one list of TTC packet types
   void ttc_received_(const Command &cmd);
   void ttc_state_received_(const Command &cmd);
   void ttc_limit_received_(uint16_t seconds);
@@ -128,13 +129,12 @@ template<typename Host> class Secplus2Ttc {
   bool ttc_idle_or_warn_(const LogString *what) const;
   // Logs and returns false unless TTC is enabled
   static bool ttc_enabled_or_warn(TtcState state);
-  // Why a limit may not go out now (detail: the door or TTC state named), nullptr when it may.
-  // Checked again just before it goes out: a door command can overtake it in the queue
-  const LogString *ttc_limit_refusal_(const char **detail);
+  // Logs why and returns false when a limit may not go out now. Checked again just before it goes
+  // out: a door command can overtake it in the queue
+  bool ttc_limit_allowed_or_warn_();
   void queue_ttc_toggle_();
 
   Host *host_() { return static_cast<Host *>(this); }
-  const Host *host_() const { return static_cast<const Host *>(this); }
   auto *parent_() { return this->host_()->ratgdo_; }
 
   // A hold or limit request's progress; the limit phases last (ttc_limit_phase_())

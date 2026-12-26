@@ -6,7 +6,7 @@
 namespace esphome {
 
 namespace gpio {
-enum InterruptType : uint8_t { INTERRUPT_ANY_EDGE = 3 };
+enum InterruptType : uint8_t { INTERRUPT_FALLING_EDGE = 2, INTERRUPT_ANY_EDGE = 3 };
 }  // namespace gpio
 
 class InternalGPIOPin;
@@ -26,14 +26,20 @@ class InternalGPIOPin {
   void setup() {}
   bool digital_read() { return this->level_; }
   ISRInternalGPIOPin to_isr() { return ISRInternalGPIOPin(this); }
-  template<typename T> void attach_interrupt(void (*isr)(T *), T *arg, gpio::InterruptType) {
+  template<typename T> void attach_interrupt(void (*isr)(T *), T *arg, gpio::InterruptType type) {
     this->isr_ = reinterpret_cast<void (*)(void *)>(isr);
     this->arg_ = arg;
+    this->type_ = type;
   }
   // The level changes without an interrupt: before one is attached, or an edge too fast to see
   void set_level(bool level) { this->level_ = level; }
-  void interrupt() {
-    if (this->isr_ != nullptr) {
+  // The level changes, with an interrupt if one is attached for that edge
+  void change(bool level) {
+    if (level == this->level_) {
+      return;
+    }
+    this->level_ = level;
+    if (this->isr_ != nullptr && (this->type_ == gpio::INTERRUPT_ANY_EDGE || !level)) {
       this->isr_(this->arg_);
     }
   }
@@ -42,6 +48,7 @@ class InternalGPIOPin {
   bool level_{false};
   void (*isr_)(void *){nullptr};
   void *arg_{nullptr};
+  gpio::InterruptType type_{gpio::INTERRUPT_ANY_EDGE};
 };
 
 inline bool ISRInternalGPIOPin::digital_read() { return this->pin_->digital_read(); }

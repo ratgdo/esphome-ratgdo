@@ -1,0 +1,855 @@
+"""Security+ 2.0 as a whole board: the opener's packets to the entities, the sync after boot, and the
+client ID and rolling code of what ratgdo sends."""
+
+from __future__ import annotations
+
+import ctypes
+from itertools import accumulate
+from pathlib import Path
+import struct
+from typing import NamedTuple
+
+import pytest
+
+from components.ratgdo.select import TTC_LIMIT_MINUTES
+from tests.door_control.door import (
+    BATTERY_STATUS,
+    CLEAR_PAIRED_DEVICES,
+    DOOR_ACTION,
+    GET_OPENINGS,
+    GET_PAIRED_DEVICES,
+    GET_STATUS,
+    LEARN,
+    LIGHT,
+    LOCK,
+    MOTION,
+    MOTOR_ON,
+    OBST_1,
+    TTC_ACTION,
+    TTC_COUNTDOWN,
+    TTC_DISABLED,
+    TTC_ENABLED_COUNTING,
+    TTC_ENABLED_HOLDING,
+    TTC_ENABLED_READY,
+    TTC_GET_LIMIT,
+    TTC_GET_STATE,
+    TTC_LIMIT,
+    TTC_SET_LIMIT,
+    TTC_STATE,
+    TTC_UNDECODED,
+    known_bug,
+    seconds_bytes,
+)
+
+from .firmware import (
+    CLOSED,
+    CLOSING,
+    LINE_PIN,
+    MINUTE_MS,
+    OBST_PIN,
+    OPEN,
+    OPENING,
+    SAVED_MS,
+    UNKNOWN,
+    Board,
+    Line,
+    boot,
+    secplus_yaml,
+)
+
+YAML = (
+    secplus_yaml("secplusv2")
+    + """  - {platform: ratgdo, type: motor, name: Motor}
+  - {platform: ratgdo, type: light_button, name: Light button}
+  - {platform: ratgdo, type: close_refused, name: Close refused}
+sensor:
+  - {platform: ratgdo, type: openings, id: openings, name: Openings}
+  - {platform: ratgdo, type: paired_devices_total, name: Paired}
+  - {platform: ratgdo, type: paired_devices_remotes, name: Remotes}
+  - {platform: ratgdo, type: paired_devices_keypads, name: Keypads}
+  - {platform: ratgdo, type: paired_devices_wall_controls, name: Wall controls}
+  - {platform: ratgdo, type: paired_devices_accessories, name: Accessories}
+  - {platform: ratgdo, type: ttc_limit, name: Auto close limit}
+number:
+  - {platform: ratgdo, type: client_id, name: Client ID}
+  - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+switch:
+  - {platform: ratgdo, type: learn, name: Learn}
+  - {platform: ratgdo, type: hold_auto_close, name: Hold}
+select:
+  - {platform: ratgdo, type: ttc_limit, name: Auto close time}
+  - {platform: ratgdo, type: log_level, name: Log level}
+text_sensor:
+  - {platform: ratgdo, type: ttc_state, name: Auto close}
+  - {platform: ratgdo, type: battery_state, name: Battery}
+packages:
+  secplusv2_button:  # secplus_yaml() has a button: list already
+    button:
+      - {platform: ratgdo, type: query_openings, name: Ask for the openings}
+"""
+)
+
+PACKET_LENGTH = 19
+OPENER_ID = 0x12345678
+SYNC_MS = 5000
+# The waits between the sync's tries while something stays unknown; it fails at the end of the last one
+SYNC_WAITS_MS = [wait for wait in (750, 1125, 1687, 2530, 3795) for _ in range(3)] + [
+    5692
+]
+SYNC_TRIES_MS = list(accumulate(SYNC_WAITS_MS, initial=0))
+SYNC_FAILS_MS = SYNC_TRIES_MS[-1]
+SYNC_LATE_MS = 50  # at most, each try being up to one loop late
+
+
+class Packet(NamedTuple):
+    command: int
+    nibble: int = 0
+    byte1: int = 0
+    byte2: int = 0
+
+
+# The packets only the opener sends that door.py does not have
+STATUS = 0x081
+OBST_2 = 0x085
+PAIRED = 0x308
+OPENINGS = 0x48C
+
+FULL = 8  # the battery
+TTC_HOLD_TOGGLE = 4  # byte1 of a TTC_ACTION
+FIVE_MINUTES, TEN_MINUTES = seconds_bytes(300), seconds_bytes(600)
+FIVE_MINUTES_OPTION = TTC_LIMIT_MINUTES.index(5)
+TEN_MINUTES_OPTION = TTC_LIMIT_MINUTES.index(10)
+BEAM_CLEAR = 0x40  # byte1 of a STATUS
+LIGHT_ON, LOCKED, LEARNING = 0b10, 0b1, 0b100000  # byte2 of a STATUS
+CLOSED_STATUS = Packet(STATUS, CLOSED, BEAM_CLEAR, 0)
+
+ANSWERS = {
+    Packet(GET_STATUS): CLOSED_STATUS,
+    Packet(GET_OPENINGS): Packet(OPENINGS, 0, 0x01, 0x02),
+    **{
+        Packet(GET_PAIRED_DEVICES, kind): Packet(PAIRED, kind, 0, 5 - kind)
+        for kind in range(5)
+    },
+    Packet(TTC_GET_STATE, 1): Packet(TTC_STATE, 0, TTC_ENABLED_READY),
+    Packet(TTC_GET_LIMIT, 1): Packet(TTC_LIMIT, 0, *TEN_MINUTES),
+}
+
+# The limit is asked for once the auto close state is known
+SYNC_QUERIES = set(ANSWERS) - {Packet(TTC_GET_LIMIT, 1)}
+
+
+class Opener(Line):
+    """The opener. It answers what answers has."""
+
+    def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
+        super().__init__(firmware)
+        self.answers = answers
+        self.received: list[Packet] = []
+        self.received_ms: list[int] = []
+        self.rolling_codes: list[int] = []
+        self.client_ids: list[int] = []
+        firmware.encode_wireline.restype = ctypes.c_int8
+        firmware.decode_wireline.restype = ctypes.c_int8
+        firmware.encode_wireline.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_uint64,
+            ctypes.c_uint32,
+            ctypes.c_char_p,
+        ]
+
+    def wire(self, packet: Packet, sender: int = OPENER_ID) -> bytes:
+        fixed = (packet.command & ~0xFF) << 24 | sender
+        data = (
+            packet.byte2 << 24
+            | packet.byte1 << 16
+            | packet.nibble << 8
+            | (packet.command & 0xFF)
+        )
+        wire = ctypes.create_string_buffer(PACKET_LENGTH)
+        assert self.firmware.encode_wireline(1, fixed, data, wire) == 0
+        return wire.raw
+
+    def send_bytes(self, data: bytes) -> Opener:
+        self.put(data)
+        return self.wait(100)
+
+    def line_busy(self, busy: bool = True) -> Opener:
+        """Another device sends."""
+        self.firmware.fw_set_pin(LINE_PIN, busy)
+        return self
+
+    def send(self, *packet: int, sender: int = OPENER_ID) -> Opener:
+        return self.send_bytes(self.wire(Packet(*packet), sender))
+
+    def _take(self, wire: bytes) -> None:
+        rolling, fixed, data = ctypes.c_uint32(), ctypes.c_uint64(), ctypes.c_uint32()
+        error = self.firmware.decode_wireline(
+            wire, ctypes.byref(rolling), ctypes.byref(fixed), ctypes.byref(data)
+        )
+        assert error == 0
+        packet = Packet(
+            (fixed.value >> 24) & 0xF00 | data.value & 0xFF,
+            (data.value >> 8) & 0xF,
+            (data.value >> 16) & 0xFF,
+            data.value >> 24,
+        )
+        self.received.append(packet)
+        self.received_ms.append(self.now)
+        self.rolling_codes.append(rolling.value)
+        self.client_ids.append(fixed.value & 0xFFFFFFFF)
+        if packet in self.answers:
+            self.put(self.wire(self.answers[packet]))
+
+    @property
+    def commands(self) -> set[int]:
+        return {packet.command for packet in self.received}
+
+    def heard(self, data: bytes) -> None:
+        for start in range(0, len(data), PACKET_LENGTH):
+            self._take(data[start : start + PACKET_LENGTH])
+
+
+@pytest.fixture
+def opener(firmware: ctypes.CDLL) -> Opener:
+    """An opener that answered everything asked after boot."""
+    return Opener(firmware, ANSWERS).wait(SYNC_MS)
+
+
+@pytest.fixture
+def silent(firmware: ctypes.CDLL) -> Opener:
+    """An opener that answers nothing."""
+    return Opener(firmware, {})
+
+
+@pytest.fixture
+def mute(opener: Opener) -> Opener:
+    """An opener that no longer tells its door state, the only value ratgdo misses. A sync then asks for
+    the status alone, so each packet goes out right at its try."""
+    opener.answers = {}
+    opener.send(STATUS, 6, BEAM_CLEAR)  # no such state: unknown
+    opener.received_ms.clear()
+    opener.received.clear()
+    return opener
+
+
+def test_the_sync_fills_every_value(opener: Opener) -> None:
+    assert opener.firmware.door_state() == CLOSED
+    assert opener.shown("Openings") == 0x0102
+    assert TTC_GET_STATE in opener.commands
+    names = ("Paired", "Remotes", "Keypads", "Wall controls", "Accessories")
+    assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
+
+
+def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
+    opener.firmware.set_openings(5)
+    opener.firmware.set_openings(6)
+    # From the main loop, not from within the change
+    assert opener.shown("Openings") == 0x0102
+    published = opener.firmware.openings_published()
+    opener.wait(100)
+    assert opener.shown("Openings") == 6
+    assert opener.firmware.openings_published() == published + 1
+
+
+def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
+    opener.received.clear()
+    opener.wait(SYNC_FAILS_MS)
+    assert not set(opener.received) & set(ANSWERS)
+    assert opener.shown("Sync failed") is None
+
+
+def test_the_sync_fails_without_an_answer(silent: Opener) -> None:
+    silent.wait(30_000)
+    assert silent.shown("Sync failed") is None
+    assert set(silent.received) >= SYNC_QUERIES
+    silent.wait(15_000)
+    assert silent.shown("Sync failed") == 1
+
+
+def sync_tries(start: int) -> list[int]:
+    """When a sync begun at start asks."""
+    return [start + ms for ms in SYNC_TRIES_MS]
+
+
+def test_the_sync_waits_longer_after_every_third_try(mute: Opener) -> None:
+    start = mute.now
+    mute.command("Sync").wait(2 * SYNC_FAILS_MS)
+    assert set(mute.received) == {Packet(GET_STATUS)}
+    assert mute.received_ms == pytest.approx(sync_tries(start), abs=SYNC_LATE_MS)
+
+
+def test_a_busy_line_does_not_shift_the_sync(mute: Opener) -> None:
+    start = mute.now
+    mute.line_busy().command("Sync").wait(5000)
+    assert not mute.received
+    mute.line_busy(False).wait(2 * SYNC_FAILS_MS)
+    # Those before 5 s went out as one, once the line was free
+    late = [start + 5000, *(ms for ms in sync_tries(start) if ms > start + 5000)]
+    assert mute.received_ms == pytest.approx(late, abs=SYNC_LATE_MS)
+
+
+def test_the_sync_fails_at_its_last_try(mute: Opener) -> None:
+    mute.command("Sync").wait(SYNC_FAILS_MS - SYNC_LATE_MS)
+    assert mute.shown("Sync failed") is None
+    assert mute.wait(2 * SYNC_LATE_MS).shown("Sync failed") == 1
+
+
+def test_a_sync_during_another_starts_the_waits_over(mute: Opener) -> None:
+    mute.command("Sync").wait(20_000)
+    mute.received_ms.clear()
+    start = mute.now
+    mute.command("Sync").wait(SYNC_FAILS_MS - SYNC_LATE_MS)
+    assert mute.received_ms == pytest.approx(sync_tries(start)[:-1], abs=SYNC_LATE_MS)
+
+
+@pytest.mark.parametrize(
+    ("packet", "name", "value"),
+    [
+        ((MOTION,), "Motion", 1),
+        ((MOTOR_ON,), "Motor", 1),
+        ((DOOR_ACTION, 0, 1), "Button", 1),
+        ((DOOR_ACTION, 0, 3), "Button", 1),  # only the lowest bit is the button
+        ((OBST_1, 0, 0, 0x09), "Obstruction", 1),
+        ((OPENINGS, 0, 0x12, 0x34), "Openings", 0x1234),
+        ((PAIRED, 0, 0, 9), "Paired", 9),
+        ((PAIRED, 1, 0, 9), "Remotes", 9),
+        ((PAIRED, 2, 0, 9), "Keypads", 9),
+        ((PAIRED, 3, 0, 9), "Wall controls", 9),
+        ((PAIRED, 4, 0, 9), "Accessories", 9),
+        ((TTC_LIMIT, 0, *FIVE_MINUTES), "Auto close limit", 300),
+    ],
+)
+def test_a_packet_reaches_its_entity(
+    opener: Opener, packet: tuple[int, ...], name: str, value: float
+) -> None:
+    assert opener.shown(name) != value
+    opener.send(*packet)
+    assert opener.shown(name) == value
+
+
+def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
+    names = ("Light", "Lock", "Learn", "Obstruction")
+    assert [opener.shown(name) for name in names] == [0, 0, 0, 0]
+    opener.send(STATUS, OPENING, 0, LIGHT_ON | LOCKED | LEARNING)
+    assert opener.firmware.door_state() == OPENING
+    assert [opener.shown(name) for name in names] == [1, 1, 1, 1]
+
+
+def test_a_beam_sensor_that_wakes_reads_blocked_only_after_700_ms(
+    opener: Opener,
+) -> None:
+    """A sleeping sensor holds the line low. Awake it pulses, but not at once: until then the high line
+    of a blocked beam is not believed."""
+    set_pin = opener.firmware.fw_set_pin
+    set_pin(OBST_PIN, 0)
+    opener.wait(1000)
+    set_pin(OBST_PIN, 1)
+    assert opener.wait(550).shown("Obstruction") == 0
+    assert opener.wait(300).shown("Obstruction") == 1
+
+
+def test_an_unknown_door_state_shows_as_unknown(opener: Opener) -> None:
+    opener.send(STATUS, 6, BEAM_CLEAR)  # the states end at 5
+    assert opener.firmware.door_state() == UNKNOWN
+
+
+def test_openings_not_asked_for_count_only_once_the_number_is_known(
+    silent: Opener,
+) -> None:
+    silent.wait(SYNC_MS).send(OPENINGS, 1, 0, 7)
+    assert silent.shown("Openings") != 7
+    silent.send(OPENINGS, 0, 0, 7).send(OPENINGS, 1, 0, 8)
+    assert silent.shown("Openings") == 8
+
+
+@pytest.mark.parametrize(
+    ("before", "action", "light"),
+    [(LIGHT_ON, 0, 0), (0, 1, 1), (LIGHT_ON, 2, 0), (0, 2, 1)],
+)
+def test_a_light_command_of_a_wall_control_shows_at_once(
+    opener: Opener, before: int, action: int, light: int
+) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, before).send(LIGHT, action)
+    assert opener.shown("Light") == light
+
+
+@known_bug("on_turn_off runs only for ratgdo's own command")
+def test_a_light_the_opener_turns_off_runs_on_turn_off(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    assert opener.shown("Light went off") == 0
+    opener.send(STATUS, CLOSED, BEAM_CLEAR).wait(500)
+    assert opener.shown("Light went off") == 1
+
+
+def test_a_light_the_opener_turns_on_runs_on_turn_on(opener: Opener) -> None:
+    opener.command("Light", 0).wait(1500)
+    assert opener.shown("Light went off") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    assert opener.shown("Light went off") == 0
+
+
+@known_bug("the light shows the report and sends that instead of the command")
+def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    opener.received.clear()
+    opener.put(opener.wire(Packet(STATUS, CLOSED, BEAM_CLEAR), OPENER_ID))
+    # The packet takes 20 ms; the hub has read it, and the light shows it in the next loop
+    opener.wait(21).command("Light").wait(1500)
+    assert [p.nibble for p in opener.received if p.command == LIGHT] == [1]
+    assert opener.shown("Light") == 1
+
+
+def test_an_unknown_light_command_of_a_wall_control_changes_nothing(
+    opener: Opener,
+) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).send(LIGHT, 5)
+    assert opener.shown("Light") == 1
+
+
+def test_a_light_button_press_does_not_tell_whether_the_light_is_on(
+    silent: Opener,
+) -> None:
+    """The press toggles a light whose state ratgdo does not know, so a light command after it is
+    still not sent."""
+    silent.wait(SYNC_MS).send(LIGHT, 2).command("Light").wait(1000)
+    assert LIGHT not in silent.commands
+
+
+def test_a_count_of_an_unknown_kind_of_device_changes_nothing(opener: Opener) -> None:
+    opener.send(PAIRED, 5, 0, 9)
+    names = ("Paired", "Remotes", "Keypads", "Wall controls", "Accessories")
+    assert [opener.shown(name) for name in names] == [5, 4, 3, 2, 1]
+
+
+def test_the_button_is_released_again(opener: Opener) -> None:
+    opener.send(DOOR_ACTION, 0, 1).send(DOOR_ACTION, 0, 0)
+    assert opener.shown("Button") == 0
+
+
+def test_a_refused_close_shows_until_the_door_has_closed(opener: Opener) -> None:
+    """As a LiftMaster 8550 sends it: a press with the beam blocked, then a close that works."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.send(OBST_1, 0, 0, 0x08).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+    opener.send(OBST_1).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSING, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 1
+    opener.send(OBST_1).send(OBST_2)
+    assert opener.shown("Close refused") == 0
+
+
+def test_a_closed_door_ends_a_refused_close_by_itself(opener: Opener) -> None:
+    """The opener sends the OBST_2 that ends it once, so it can be lost."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR).send(OBST_2, 0, 0, 0x20)
+    assert opener.shown("Close refused") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR)
+    assert opener.shown("Close refused") == 0
+
+
+def test_a_light_button_press_shows_for_a_moment(opener: Opener) -> None:
+    assert opener.shown("Light button") == 0
+    opener.send(LIGHT, 2)
+    assert opener.shown("Light button") == 1
+    opener.wait(200)
+    assert opener.shown("Light button") == 0
+
+
+def test_a_second_light_button_press_shows_again(opener: Opener) -> None:
+    opener.send(LIGHT, 2).wait(300).send(LIGHT, 2)
+    assert opener.shown("Light button") == 1
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((MOTION,), id="motion"),
+        pytest.param((DOOR_ACTION, 0, 1), id="door button"),
+        pytest.param((LIGHT, 1), id="light on"),
+        pytest.param((STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON), id="light came on"),
+    ],
+)
+def test_only_the_light_button_shows_as_one(
+    opener: Opener, packet: tuple[int, ...]
+) -> None:
+    opener.send(*packet)
+    assert opener.shown("Light button") == 0
+
+
+def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
+    opener.command("Light", 1).wait(1500)
+    assert opener.received[-1].command == LIGHT
+    opener.send(LIGHT, 2, sender=opener.client_ids[-1])
+    assert opener.shown("Light button") == 0
+
+
+def test_motion_clears_after_3_seconds(opener: Opener) -> None:
+    opener.send(MOTION).wait(2500)
+    assert opener.shown("Motion") == 1
+    opener.wait(600)
+    assert opener.shown("Motion") == 0
+
+
+def test_motion_with_the_light_off_asks_whether_it_came_on(opener: Opener) -> None:
+    opener.received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) in opener.received
+
+
+def test_motion_with_the_light_on_asks_for_nothing(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) not in opener.received
+
+
+def test_motion_after_ratgdos_own_light_on_asks_for_nothing(opener: Opener) -> None:
+    """The light counts as on from the command, before the opener reports it."""
+    opener.command("Light", 1).wait(1500).received.clear()
+    opener.send(MOTION).wait(1000)
+    assert Packet(GET_STATUS) not in opener.received
+
+
+def test_the_motor_starting_with_the_door_still_asks_for_the_status(
+    opener: Opener,
+) -> None:
+    opener.received.clear()
+    opener.send(MOTOR_ON).wait(SYNC_MS)
+    assert Packet(GET_STATUS) in opener.received
+
+
+def test_the_end_of_learning_asks_for_the_paired_devices(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LEARNING).received.clear()
+    opener.send(*CLOSED_STATUS).wait(SYNC_MS)
+    kinds = {p.nibble for p in opener.received if p.command == GET_PAIRED_DEVICES}
+    assert kinds == {0, 1, 2, 3, 4}
+
+
+@pytest.mark.parametrize(
+    ("kind", "cleared"),
+    [
+        ("all", [0, 1, 2, 3]),
+        ("remote", [0]),
+        ("keypad", [1]),
+        ("wall", [2]),
+        ("accessory", [3]),
+    ],
+)
+def test_the_wipe_action_clears_the_kind_named(
+    opener: Opener, kind: str, cleared: list[int]
+) -> None:
+    """As the wipe_devices_from_gdo_memory action of the board YAMLs calls it."""
+    opener.received.clear()
+    opener.firmware.clear_paired_devices(kind.encode())
+    opener.wait(SYNC_MS)
+    sent = [p.nibble for p in opener.received if p.command == CLEAR_PAIRED_DEVICES]
+    assert sent == cleared
+
+
+# None, words as long as a real kind, and real kinds in the plural
+@pytest.mark.parametrize(
+    "kind",
+    ["", "xyz", "window", "cars", "something", "remotes", "keypads", "accessories"],
+)
+def test_the_wipe_action_clears_nothing_for_an_unknown_kind(
+    opener: Opener, kind: str
+) -> None:
+    opener.received.clear()
+    opener.firmware.clear_paired_devices(kind.encode())
+    assert not opener.wait(SYNC_MS).received
+
+
+def test_the_auto_close_state_and_countdown_show(opener: Opener) -> None:
+    opener.send(TTC_STATE, 0, TTC_ENABLED_COUNTING).send(TTC_COUNTDOWN, 0, 0x01, 0x04)
+    assert opener.text("Auto close") == "Counting"
+    assert opener.firmware.ttc_countdown() == 0x0104
+
+
+def test_an_unknown_auto_close_state_changes_nothing(opener: Opener) -> None:
+    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING).send(TTC_STATE, 0, TTC_UNDECODED)
+    assert opener.text("Auto close") == "Holding"
+
+
+def test_a_limit_refused_before_the_first_report_leaves_it_unknown(
+    silent: Opener,
+) -> None:
+    silent.wait(1000).command("Auto close time", FIVE_MINUTES_OPTION).wait(200)
+    assert silent.shown("Auto close limit") is None
+
+
+def test_a_packet_with_ratgdos_own_id_is_ignored(opener: Opener) -> None:
+    opener.send(STATUS, OPEN, BEAM_CLEAR, sender=opener.client_ids[0])
+    assert opener.firmware.door_state() == CLOSED
+
+
+def test_a_broken_packet_is_dropped_and_the_next_one_read(opener: Opener) -> None:
+    wire = opener.wire(Packet(STATUS, OPEN, BEAM_CLEAR))
+    # One bit wrong: still a STATUS with an open door, but the parity does not fit
+    opener.send_bytes(wire[:8] + bytes([wire[8] ^ 1]) + wire[9:])
+    assert opener.firmware.door_state() == CLOSED
+    opener.send_bytes(wire)
+    assert opener.firmware.door_state() == OPEN
+
+
+def test_a_packet_of_an_unknown_type_changes_nothing(opener: Opener) -> None:
+    opener.send(0x3FF, 1, 2, 3).send(MOTION)
+    assert opener.firmware.door_state() == CLOSED
+    assert opener.shown("Motion") == 1
+
+
+def test_the_status_is_asked_for_after_6_minutes_without_one(opener: Opener) -> None:
+    opener.received.clear()
+    opener.wait(5 * MINUTE_MS)
+    assert Packet(GET_STATUS) not in opener.received
+    opener.wait(3 * MINUTE_MS)
+    assert Packet(GET_STATUS) in opener.received
+
+
+def test_the_status_is_asked_for_again_only_6_minutes_later(opener: Opener) -> None:
+    opener.received.clear()
+    opener.answers = {}
+    opener.wait(10 * MINUTE_MS)
+    assert opener.received.count(Packet(GET_STATUS)) == 1
+
+
+def test_the_status_is_not_asked_for_while_reports_come(opener: Opener) -> None:
+    opener.received.clear()
+    for _ in range(4):
+        opener.wait(4 * MINUTE_MS).send(*CLOSED_STATUS)
+    assert Packet(GET_STATUS) not in opener.received
+
+
+def test_a_battery_report_shows(opener: Opener) -> None:
+    opener.send(BATTERY_STATUS, 0, FULL)
+    assert opener.text("Battery") == "Full"
+
+
+def test_an_unknown_battery_report_replaces_the_last_one(opener: Opener) -> None:
+    opener.send(BATTERY_STATUS, 0, FULL).send(BATTERY_STATUS, 0, 0x55)
+    assert opener.text("Battery") == "Unknown"
+
+
+@pytest.mark.parametrize(
+    ("value", "label"), [(FULL, "Full"), (0x55, "Unknown")], ids=["full", "unknown"]
+)
+def test_a_battery_report_is_logged_with_its_label(
+    opener: Opener, capfd: pytest.CaptureFixture[str], value: int, label: str
+) -> None:
+    opener.send(BATTERY_STATUS, 0, value)
+    assert f"Battery state={label}" in capfd.readouterr().out
+
+
+def test_every_packet_has_the_next_rolling_code(opener: Opener) -> None:
+    first = opener.rolling_codes[0]
+    count = len(opener.rolling_codes)
+    assert count >= len(ANSWERS)
+    assert opener.rolling_codes == list(range(first, first + count))
+
+
+def test_packets_carry_the_client_id_shown(opener: Opener) -> None:
+    assert {float(client_id) for client_id in opener.client_ids} == {
+        opener.shown("Client ID")
+    }
+    assert opener.client_ids[0] & 0xFFF == 0x539
+
+
+def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> None:
+    """A wall control stops following the lock after a LIGHT from an ID that ends in 0x539."""
+    client_id = int(opener.shown("Client ID"))
+    opener.client_ids.clear()
+    opener.received.clear()
+    opener.command("Light", 1).wait(1500)
+    opener.command("Lock", 1).wait(1500)
+    sent = [packet.command for packet in opener.received]
+    assert dict(zip(sent, opener.client_ids, strict=True)) == {
+        LIGHT: client_id - 0x539 + 0x908,
+        LOCK: client_id,
+    }
+
+
+def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
+    client_ids = set()
+    for board in ("a", "b", "c", "d"):  # two alike are possible, all four are not
+        saved = tmp_path / board
+        saved.mkdir()
+        with boot(library, saved) as firmware:
+            client_ids.add(Board(firmware).shown("Client ID"))
+    assert len(client_ids) > 1
+
+
+@pytest.mark.parametrize(
+    ("client_id", "shown"),
+    [
+        (0x539, 0x539),
+        (0x53A, 0x1539),
+        (0x553A, 0x6539),
+        (0x7FF538, 0x7FF539),
+        (0x7FF539, 0x7FF539),
+    ],
+)
+def test_a_client_id_off_the_steps_is_rounded_up(
+    opener: Opener, client_id: int, shown: int
+) -> None:
+    opener.command("Client ID", client_id)
+    assert opener.shown("Client ID") == shown
+
+
+def test_the_client_id_and_the_rolling_code_survive_a_restart(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
+    with boot(library, tmp_path) as firmware:
+        after = Opener(firmware, ANSWERS).wait(SYNC_MS)
+    assert after.client_ids[0] == before.client_ids[0]
+    assert after.rolling_codes[0] > before.rolling_codes[-1]
+
+
+def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
+    library: Path, tmp_path: Path
+) -> None:
+    """An ID that does not end in 0x539 gives way to a random one. Rounded up, this one would be
+    0x7FF539, which is never picked at random."""
+    with boot(library, tmp_path) as firmware:
+        first = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    (saved,) = tmp_path.glob("*.prefs")
+    data = saved.read_bytes()
+    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
+    assert data.count(old) == 1
+    saved.write_bytes(data.replace(old, off_step))
+    with boot(library, tmp_path) as firmware:
+        replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
+    with boot(library, tmp_path) as firmware:
+        after = Board(firmware).shown("Client ID")
+    assert int(replaced) & 0xFFF == 0x539
+    assert replaced != 0x7FF539
+    assert after == replaced
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "sent"),
+    [
+        ("Light", 1, [(LIGHT, 1)]),
+        ("Light", 0, [(LIGHT, 0)]),
+        ("Lock", 1, [(LOCK, 1)]),
+        ("Lock", 0, [(LOCK, 0)]),
+        ("Learn", 1, [(LEARN, 0), (LEARN, 1), (GET_STATUS,)]),
+        ("Learn", 0, [(LEARN, 0), (LEARN, 0), (GET_STATUS,)]),
+        ("Ask for the status", 1, [(GET_STATUS,)]),
+        ("Ask for the openings", 1, [(GET_OPENINGS,)]),
+        ("Toggle", 1, [(DOOR_ACTION, 2, 1, 1), (DOOR_ACTION, 2, 0, 1)]),
+    ],
+)
+def test_a_command_reaches_the_opener(
+    opener: Opener, name: str, value: int, sent: list[tuple[int, ...]]
+) -> None:
+    opener.received.clear()
+    opener.command(name, value).wait(1500)
+    assert opener.received == [Packet(*packet) for packet in sent]
+
+
+def test_the_sync_button_asks_for_everything_unknown_again(silent: Opener) -> None:
+    silent.wait(2 * SYNC_FAILS_MS)
+    assert silent.shown("Sync failed") == 1
+    silent.received.clear()
+    silent.command("Sync").wait(SYNC_MS)
+    assert set(silent.received) >= SYNC_QUERIES
+
+
+def test_showing_a_report_sends_no_command(opener: Opener) -> None:
+    opener.received.clear()
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON | LOCKED)
+    assert not {LIGHT, LOCK} & opener.commands
+
+
+def test_the_light_is_left_alone_until_its_state_is_known(silent: Opener) -> None:
+    silent.command("Light").wait(SYNC_MS)
+    assert LIGHT not in silent.commands
+
+
+def test_the_hold_switch_asks_first_then_toggles(opener: Opener) -> None:
+    opener.received.clear()
+    opener.command("Hold").wait(1000)
+    assert opener.received == [
+        Packet(TTC_GET_STATE, 1),
+        Packet(TTC_ACTION, 1, TTC_HOLD_TOGGLE),
+    ]
+    assert opener.shown("Hold") == 0
+    opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING)
+    assert opener.shown("Hold") == 1
+
+
+def test_the_auto_close_time_is_set_and_shown(opener: Opener) -> None:
+    assert opener.shown("Auto close time") == TEN_MINUTES_OPTION
+    opener.received.clear()
+    opener.command("Auto close time", FIVE_MINUTES_OPTION).wait(500)
+    assert opener.received == [Packet(TTC_SET_LIMIT, 1, *FIVE_MINUTES)]
+    # Until the opener reports the new time, the old one stays
+    assert opener.shown("Auto close time") == TEN_MINUTES_OPTION
+    opener.send(TTC_LIMIT, 0, *FIVE_MINUTES)
+    assert opener.shown("Auto close time") == FIVE_MINUTES_OPTION
+
+
+def test_the_auto_close_time_is_off_while_auto_close_is_disabled(
+    opener: Opener,
+) -> None:
+    opener.send(TTC_STATE, 0, TTC_DISABLED)
+    assert opener.shown("Auto close time") == 0
+
+
+def test_auto_close_and_battery_are_unknown_until_reported(silent: Opener) -> None:
+    silent.wait(SYNC_MS)
+    assert (silent.text("Auto close"), silent.text("Battery")) == ("Unknown", "Unknown")
+
+
+def test_the_log_level_is_normal_after_boot_and_can_be_changed(opener: Opener) -> None:
+    assert (opener.shown("Log level"), opener.firmware.log_level()) == (0, 0)
+    opener.command("Log level", 1)
+    assert (opener.shown("Log level"), opener.firmware.log_level()) == (1, 1)
+
+
+def test_the_packets_received_are_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    opener.send(MOTION)
+    assert "Handle command" not in capfd.readouterr().out
+    opener.command("Log level", 1).send(MOTION)
+    assert "Handle command: MOTION" in capfd.readouterr().out
+
+
+def test_the_numbers_are_in_the_config_dump(
+    silent: Opener, capfd: pytest.CaptureFixture[str]
+) -> None:
+    silent.wait(SYNC_MS)
+    out = capfd.readouterr().out
+    assert "RATGDO Client ID 'Client ID'" in out
+    assert "RATGDO Rolling Code Counter 'Rolling code'" in out
+
+
+def test_the_line_is_released_for_a_restart(opener: Opener) -> None:
+    assert not opener.firmware.fw_line_released()
+    opener.firmware.fw_shut_down()
+    assert opener.firmware.fw_line_released()
+
+
+@pytest.mark.parametrize(
+    ("level", "logged"), [(0, False), (1, True)], ids=["normal", "verbose"]
+)
+def test_junk_on_the_line_is_logged_at_the_verbose_level(
+    opener: Opener, capfd: pytest.CaptureFixture[str], level: int, logged: bool
+) -> None:
+    opener.command("Log level", level).send_bytes(b"\xff").send(STATUS, OPEN)
+    assert opener.firmware.door_state() == OPEN
+    assert ("Ignoring byte (0): FF" in capfd.readouterr().out) == logged
+
+
+def test_a_command_waits_while_the_line_is_busy(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(1000)
+    assert not opener.received
+    assert opener.line_busy(False).wait(1000).received == [Packet(LOCK, 1)]
+
+
+def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Lock").wait(11_000)
+    assert LOCK not in opener.line_busy(False).wait(1000).commands

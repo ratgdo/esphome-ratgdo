@@ -11,7 +11,7 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-CommandQueue::Kind CommandQueue::kind_of(const Command &cmd) {
+CommandQueue::WhenQueued CommandQueue::when_queued(const Command &cmd) {
   switch (cmd.type()) {
     case CommandType::GET_STATUS:
     case CommandType::GET_OPENINGS:
@@ -20,23 +20,21 @@ CommandQueue::Kind CommandQueue::kind_of(const Command &cmd) {
     case CommandType::TTC_GET_STATE:
     case CommandType::TTC_GET_LIMIT:
     case CommandType::TTC_GET_COUNTDOWN:
-      return Kind::QUERY;
-    case CommandType::DOOR_ACTION:
+      return WhenQueued::DROP_REPEAT;
     case CommandType::LIGHT:
     case CommandType::LOCK:
-      return cmd.nibble() == TOGGLE_NIBBLE ? Kind::OTHER : Kind::ABSOLUTE;
     case CommandType::TTC_STATE:
-      return Kind::ABSOLUTE;  // ratgdo's answer: a newer one replaces the queued one
+      return WhenQueued::REPLACE;
     default:
-      return Kind::OTHER;
+      return WhenQueued::KEEP_BOTH;
   }
 }
 
-static void log_removed(ENUM_STR_RET name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
+static void log_removed(const LogString *name) { ESP_LOGD(TAG, "Removing queued %s", LOG_STR_ARG(name)); }
 
 DoorAction CommandQueue::cancel_door() {
   if (this->has_door()) {
-    log_removed(DoorAction_to_string(static_cast<DoorAction>(this->door_.nibble())));
+    log_removed(DoorAction_to_string(this->door_));
   }
   return this->drop_door_();
 }
@@ -56,20 +54,20 @@ void CommandQueue::remove(CommandType type) {
 }
 
 DoorAction CommandQueue::add(const Command &added) {
-  const Kind kind = kind_of(added);
   if (added.type() == CommandType::DOOR_ACTION) {
     const DoorAction removed = this->cancel_door();
-    this->door_ = added;
+    this->door_ = added.door_action();
     return removed;
   }
-  if (kind == Kind::QUERY) {
+  const WhenQueued rule = when_queued(added);
+  if (rule == WhenQueued::DROP_REPEAT) {
     // Only among the queries at the tail: one behind another command reads what it changed
-    for (uint8_t i = this->count_; i > 0 && kind_of(this->entries_[i - 1]) == Kind::QUERY; i--) {
-      if (this->entries_[i - 1] == added) {
+    for (uint8_t i = this->count_; i > 0 && when_queued(this->entries_[i - 1]) == WhenQueued::DROP_REPEAT; i--) {
+      if (this->entries_[i - 1].same_query(added)) {
         return DoorAction::UNKNOWN;
       }
     }
-  } else if (kind == Kind::ABSOLUTE) {
+  } else if (rule == WhenQueued::REPLACE) {
     this->remove(added.type());
   }
   if (this->count_ >= SIZE) {
@@ -81,10 +79,10 @@ DoorAction CommandQueue::add(const Command &added) {
 }
 
 void CommandQueue::pop_next() {
-  if (this->drop_door_() != DoorAction::UNKNOWN || this->count_ == 0) {
-    return;
+  // Nothing left: an automation on the log line of the packet being sent can cancel the door's command
+  if (this->drop_door_() == DoorAction::UNKNOWN && this->count_ != 0) {
+    this->erase_at_(0);
   }
-  this->erase_at_(0);
 }
 
 }  // namespace esphome::ratgdo::secplus2

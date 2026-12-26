@@ -17,23 +17,34 @@ from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_fil
         pytest.param("secplusv2", {"secplus1.cpp", "dry_contact.cpp"}, id="secplusv2"),
         pytest.param(
             "secplusv1",
-            {"secplus2.cpp", "ttc_limit_options.cpp", "dry_contact.cpp"},
+            {
+                "secplus2.cpp",
+                "hub_secplus2.cpp",
+                "ttc_limit_options.cpp",
+                "dry_contact.cpp",
+            },
             id="secplusv1",
         ),
         pytest.param(
             "drycontact",
-            {"secplus1.cpp", "secplus2.cpp", "ttc_limit_options.cpp"},
+            {
+                "secplus1.cpp",
+                "secplus2.cpp",
+                "hub_secplus2.cpp",
+                "ttc_limit_options.cpp",
+                "ratgdo_uart_esp32.cpp",
+            },
             id="drycontact",
         ),
     ],
 )
-def test_hub_leaves_out_other_protocols(
+def test_hub_leaves_out_what_the_protocol_does_not_use(
     set_core_config: Callable[..., None], protocol: str, excluded: set[str]
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
     CORE.config = {
-        "ratgdo": {"protocol": protocol},
-        "sensor": [{"platform": "ratgdo", "type": "encoder"}],
+        "ratgdo": {"protocol": protocol, "encoder_sensor": "encoder"},
+        "binary_sensor": [{"platform": "ratgdo", "type": "vehicle_detected"}],
     }
     assert set(hub_filter()) == excluded
 
@@ -42,11 +53,19 @@ def test_hub_leaves_out_the_encoder_pins_without_an_encoder(
     set_core_config: Callable[..., None],
 ) -> None:
     set_core_config(PlatformFramework.ESP32_IDF)
+    CORE.config = {"ratgdo": {"protocol": "secplusv2"}}
+    assert "encoder_input.cpp" in hub_filter()
+
+
+def test_hub_leaves_out_the_vehicle_code_without_a_vehicle_sensor(
+    set_core_config: Callable[..., None],
+) -> None:
+    set_core_config(PlatformFramework.ESP32_IDF)
     CORE.config = {
         "ratgdo": {"protocol": "secplusv2"},
-        "sensor": [{"platform": "ratgdo", "type": "openings"}],
+        "binary_sensor": [{"platform": "ratgdo", "type": "motion"}],
     }
-    assert "encoder_input.cpp" in hub_filter()
+    assert "hub_vehicle.cpp" in hub_filter()
 
 
 @pytest.mark.parametrize(

@@ -31,6 +31,7 @@ class ToggleOpener(FakeOpener):
     """Stopped half way, and confirmed so, with a wall panel that polls the door every POLL_MS."""
 
     held = False  # a press is out and its release is not
+    poll_ms = POLL_MS
 
     def __init__(
         self, door: Door, last_direction: int = 1, position: int = FULL // 2
@@ -51,7 +52,7 @@ class ToggleOpener(FakeOpener):
     def run(self, ms: int, *, busy: bool = False) -> ToggleOpener:
         for _ in range(ms // BUS_STEP):
             self.ms += BUS_STEP
-            polled = self.ms % POLL_MS == 0
+            polled = self.ms % self.poll_ms == 0
             # The poll's bytes keep the bus busy up to the report
             self.bus(BUS_STEP, busy=busy or polled)
             if polled:
@@ -295,7 +296,7 @@ def test_cancelled_light_and_door_presses_keep_the_0x37_lock_press_gate(
     sp1.panel_0x37().rx(0x3A, 0x00).opener("STOPPED").open().run(1000)
     sp1.opener("CLOSING")  # queues the Open's second toggle
     m = sp1.mark()
-    sp1.light("ON").light("OFF").close().toggle_lock().run(300)
+    sp1.light(True).light(False).close().toggle_lock().run(300)
     assert sp1.sent(m) == [], sp1.trace(m)
     sp1.rx(0x37)
     assert sp1.sent(m) == ["34"], sp1.trace(m)

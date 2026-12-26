@@ -116,8 +116,10 @@ def render(changes: list[Change], previous: str | None, release: int, sha: str) 
     if previous:
         compare = f"{URL}/compare/{previous}...v{release}"
         lines += [
-            f"Changes since [{previous}]({URL}/releases/tag/{previous})"
-            f" ([full diff]({compare}))",
+            (
+                f"Changes since [{previous}]({URL}/releases/tag/{previous})"
+                f" ([full diff]({compare}))"
+            ),
             "",
         ]
     if not changes:

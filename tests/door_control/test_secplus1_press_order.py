@@ -2,10 +2,11 @@
 before the next press, or the opener reads press, press, release as one long press and the second
 command is lost.
 
-Secplus1Transmit keeps the bytes to send in pending_tx_, a priority queue ordered by due time
-(FirstToSend), and loop() sends the earliest due byte more than 200 ms after the last one. A press
+Secplus1Transmit keeps the bytes to send in pending_tx_, a queue ordered by due time
+(TxQueue), and loop() sends the earliest due byte more than 200 ms after the last one. A press
 is queued due now; its release is queued when the press goes out (enqueue_command_pair_()), due
-500 ms later for the door and 3500 ms later for the lock. A press due before the last one's release
+500 ms later for the door and 3500 ms later for the lock. The status query that follows a door press
+is queued with its release, due 600 ms after the press. A press due before the last one's release
 waits for it (settle_front_()). run() drives that real queue and loop().
 """
 
@@ -20,6 +21,7 @@ from .test_secplus1 import _emulated_panel
 
 DOOR_PRESS = "30"
 DOOR_RELEASE = "31"
+LIGHT_PRESS = "32"
 LOCK_PRESS = "34"
 LOCK_RELEASE = "35"
 QUERY_DOOR_STATUS = "38"
@@ -36,8 +38,8 @@ def _presses(sp1: Door, mark: int) -> list[str]:
 
 
 def test_door_toggle_is_press_release_then_status_query(sp1: Door) -> None:
-    """A single toggle: the press at once, its release 500 ms later, and the status query
-    Secplus1Door queues for 600 ms once more than 200 ms have passed after the release."""
+    """A single toggle: the press at once, its release 500 ms later, and the status query,
+    due 600 ms after the press, once more than 200 ms have passed after the release."""
     sp1.opener("CLOSED")
     start = sp1.now
     m = sp1.mark()
@@ -49,8 +51,18 @@ def test_door_toggle_is_press_release_then_status_query(sp1: Door) -> None:
     ], sp1.trace(m)
 
 
+def test_the_status_is_asked_for_after_the_release_of_a_held_up_press(
+    sp1: Door,
+) -> None:
+    sp1.opener("CLOSED").toggle().run(3000, busy=True)
+    m = sp1.mark()
+    sp1.run(3000)
+    assert sp1.sent(m) == [DOOR_PRESS, DOOR_RELEASE, QUERY_DOOR_STATUS], sp1.trace(m)
+
+
 def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     """A lock toggle: the press at once, its release 3.5 s later."""
+    sp1.other_status()
     start = sp1.now
     m = sp1.mark()
     sp1.toggle_lock().run(5000)
@@ -79,6 +91,7 @@ def test_second_lock_toggle_waits_for_the_first_release(
 ) -> None:
     """A second lock toggle while the first press's release waits must go out after that
     release."""
+    sp1.other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(second_after).toggle_lock().run(10000)
     assert _presses(sp1, m) == [
@@ -90,15 +103,19 @@ def test_second_lock_toggle_waits_for_the_first_release(
 
 
 def test_second_door_toggle_goes_out_next_after_the_first_release(sp1: Door) -> None:
-    """Ahead of the status queries, and more than 200 ms after the release as any byte."""
+    """Ahead of the first press's status query, and more than 200 ms after the release as any byte. Its own
+    query does not hold up its release."""
     sp1.opener("CLOSED")
     start = sp1.now
     m = sp1.mark()
-    sp1.toggle().run(100).toggle().run(1000)
-    assert _sent(sp1, m, start)[:3] == [
+    sp1.toggle().run(100).toggle().run(3000)
+    assert _sent(sp1, m, start) == [
         (0, DOOR_PRESS),
         (500, DOOR_RELEASE),
         (701, DOOR_PRESS),
+        (902, QUERY_DOOR_STATUS),
+        (1201, DOOR_RELEASE),
+        (1402, QUERY_DOOR_STATUS),
     ], sp1.trace(m)
 
 
@@ -114,7 +131,7 @@ def test_two_unsent_door_toggles_cancel(sp1: Door) -> None:
     sp1.opener("OPEN")
     m = sp1.mark()
     sp1.toggle().run(100, busy=True).toggle().run(5000)
-    assert _presses(sp1, m) == [], sp1.trace(m)
+    assert sp1.sent(m) == [], sp1.trace(m)
 
 
 @pytest.mark.parametrize(
@@ -191,7 +208,20 @@ def test_closed_report_before_the_press_takes_effect_keeps_fast_polling(
     assert sp1.door_moving
 
 
+def test_report_that_calls_off_the_waiting_press_ends_fast_polling(sp1: Door) -> None:
+    """Behind a 0x37 panel one report both changes and confirms the state. The door went down for an
+    Open, and is stopped from the wall while the press to correct it waits: that press is called off
+    before the report is taken as confirmed, so the door reads at rest."""
+    sp1.panel_0x37().status(0x04).status(0x00).open().run(100)
+    m = sp1.mark()
+    assert sp1.status(0x04).toggles(m) == 1, sp1.trace(m)
+    sp1.status(0x00)
+    assert not sp1.door_moving, sp1.trace(m)
+    assert sp1.run(5000).presses(m) == 0, sp1.trace(m)
+
+
 def test_a_waiting_lock_press_does_not_hold_a_door_press(sp1: Door) -> None:
+    sp1.other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(100).toggle_lock().run(300).toggle().run(1000)
     assert _presses(sp1, m) == [LOCK_PRESS, DOOR_PRESS, DOOR_RELEASE], sp1.trace(m)
@@ -208,6 +238,18 @@ def _panel_polls(sp1: Door, ms: int) -> Door:
     return sp1
 
 
+def test_0x37_panel_back_after_a_minute_gets_the_status_within_10_s(sp1: Door) -> None:
+    """The time of the last status query is kept in 16 bits. After a silence of just over 65 s it
+    looks new, and the next query still goes out 10 s later at the latest."""
+    sp1.panel_0x37().status(0x05)
+    _panel_polls(sp1, 11000)
+    m = sp1.mark()
+    sp1.run(2**16)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    _panel_polls(sp1, 10500)
+    assert sp1.sent(m) == [QUERY_DOOR_STATUS], sp1.trace(m)
+
+
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int
@@ -215,7 +257,7 @@ def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     """Behind a 0x37 panel a lock press goes out only in answer to the panel's 0x37 query
     (handle_command_()), not from loop(); the second press must still wait for the first
     release."""
-    sp1.panel_0x37()
+    sp1.panel_0x37().other_status()
     m = sp1.mark()
     sp1.toggle_lock().rx(0x37).run(second_after).toggle_lock()
     _panel_polls(sp1, 10000)

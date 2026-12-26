@@ -25,24 +25,21 @@ def _sent(sp1: Door, mark: int, start: int) -> list[tuple[int, str]]:
     return [((e.t - start) % ROLLOVER, e.text) for e in sp1.since(mark, "sent")]
 
 
-def test_lock_release_due_before_the_rollover_waits_its_time(sp1: Door) -> None:
-    """A lock toggle 5 s before the rollover: its release is due before it, 3.5 s after the
-    press, and the run crosses the rollover after."""
-    start = ROLLOVER - 5000
-    sp1.set_now(start)
-    m = sp1.mark()
-    sp1.toggle_lock().run(6000)
-    assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
-
-
-@pytest.mark.parametrize("before_rollover", [300, 3000])
-def test_lock_release_due_after_the_rollover_waits_its_time(
+@pytest.mark.parametrize(
+    "before_rollover",
+    [
+        pytest.param(5000, id="release_before_it"),
+        pytest.param(3500, id="release_exactly_at_it"),
+        pytest.param(3000, id="release_after_it"),
+        pytest.param(300, id="press_just_before_it"),
+    ],
+)
+def test_lock_release_waits_its_time_across_the_rollover(
     sp1: Door, before_rollover: int
 ) -> None:
-    """A lock toggle shortly before the rollover: its release is due after it, and must still
-    go out 3.5 s after the press, not with the next send."""
+    """The release goes out 3.5 s after the press, not with the next send."""
     start = ROLLOVER - before_rollover
-    sp1.set_now(start)
+    sp1.set_now(start).other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(6000)
     assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
@@ -55,7 +52,7 @@ def test_press_before_the_rollover_goes_ahead_of_a_release_due_after_it(
     of a door press due before it, or the press waits behind it for about 3 s. The lock still
     gets its release 3.5 s after its press."""
     start = ROLLOVER - 1000
-    sp1.set_now(start)
+    sp1.set_now(start).other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(600).toggle().run(4000)
     assert _sent(sp1, m, start) == [
@@ -65,16 +62,6 @@ def test_press_before_the_rollover_goes_ahead_of_a_release_due_after_it(
         (1301, QUERY_DOOR_STATUS),
         (3500, LOCK_RELEASE),
     ], sp1.trace(m)
-
-
-def test_lock_release_due_exactly_at_the_rollover_waits_its_time(sp1: Door) -> None:
-    """A lock press sent exactly 3.5 s before the rollover has its release due at 0, which
-    must still mean 3.5 s later, not now."""
-    start = ROLLOVER - 3500
-    sp1.set_now(start)
-    m = sp1.mark()
-    sp1.toggle_lock().run(5000)
-    assert _sent(sp1, m, start) == [(0, LOCK_PRESS), (3500, LOCK_RELEASE)], sp1.trace(m)
 
 
 @pytest.mark.parametrize("before_rollover", [200, 400])
@@ -95,7 +82,7 @@ def test_second_door_press_waits_for_the_release_across_the_rollover(
 def test_second_lock_press_waits_for_the_release_across_the_rollover(sp1: Door) -> None:
     """As above for the lock, whose release comes 3.5 s after the press."""
     start = ROLLOVER - 2000
-    sp1.set_now(start)
+    sp1.set_now(start).other_status()
     m = sp1.mark()
     sp1.toggle_lock().run(300).toggle_lock().run(9000)
     assert _sent(sp1, m, start) == [

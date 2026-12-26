@@ -3,99 +3,83 @@ import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
+from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     VEHICLE_ARRIVING_PUBLISHER,
+    VEHICLE_SENSOR_TYPES,
+    ObservingPublisher,
+    VehicleArrivingState,
     add_entity_dump,
-    observe,
     ratgdo_ns,
+    type_label,
+    type_requirements,
     unique_type_validator,
-    validate_hub_has_encoder,
 )
 
 DEPENDENCIES = ["ratgdo"]
 
 
-# Binary sensor type -> (the hub's state enum, the value that reads as on)
+def _type(value: str, enum: str, on: str) -> tuple[ObservingPublisher, cg.MockObj]:
+    state = ratgdo_ns.enum(enum, is_class=True)
+    return ObservingPublisher(value, state), getattr(state, on)
+
+
+# Binary sensor type -> (the publisher of its hub value, the state that reads as on)
 TYPES = {
-    "motion": ("MotionState", "DETECTED"),
-    "obstruction": ("ObstructionState", "OBSTRUCTED"),
-    "motor": ("MotorState", "ON"),
-    "button": ("ButtonState", "PRESSED"),
-    "manually_operated": ("ManuallyOperatedState", "YES"),
-    "vehicle_detected": ("VehicleDetectedState", "YES"),
-    "vehicle_arriving": ("VehicleArrivingState", "YES"),
-    "vehicle_leaving": ("VehicleLeavingState", "YES"),
-}
-_STATES = {
-    key: ratgdo_ns.enum(state, is_class=True) for key, (state, _) in TYPES.items()
-}
-
-# One generated function per type, subscribed through the hub's set_<type>_publisher();
-# vehicle_arriving's is shared with the LED switch and the beeper output
-PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(state, "state")])
-    for key, state in _STATES.items()
-    if key != "vehicle_arriving"
-}
-PUBLISHERS["vehicle_arriving"] = VEHICLE_ARRIVING_PUBLISHER
-
-# The hub state each type subscribes to (see OPTIONAL_OBSERVABLES)
-_OBSERVED = {
-    "motion": "motion_state",
-    "obstruction": "obstruction_state",
-    "motor": "motor_state",
-    "button": "button_state",
-    "manually_operated": "manually_operated",
-    "vehicle_detected": "vehicle_detected",
-    "vehicle_arriving": "vehicle_arriving",
-    "vehicle_leaving": "vehicle_leaving",
+    "motion": _type("motion_state", "MotionState", "DETECTED"),
+    "obstruction": _type("obstruction_state", "ObstructionState", "OBSTRUCTED"),
+    "close_refused": _type("close_refused", "CloseRefusedState", "YES"),
+    "motor": _type("motor_state", "MotorState", "ON"),
+    "button": _type("button_state", "ButtonState", "PRESSED"),
+    "light_button": _type("light_button_state", "ButtonState", "PRESSED"),
+    "manually_operated": _type(
+        "manually_operated_state", "ManuallyOperatedState", "YES"
+    ),
+    "vehicle_detected": _type("vehicle_detected_state", "VehicleDetectedState", "YES"),
+    # Shared with the LED switch and the beeper output
+    "vehicle_arriving": (VEHICLE_ARRIVING_PUBLISHER, VehicleArrivingState.YES),
+    "vehicle_leaving": _type("vehicle_leaving_state", "VehicleLeavingState", "YES"),
 }
 
 
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     binary_sensor.binary_sensor_schema()
     .extend(
         {
             cv.Required(CONF_TYPE): cv.one_of(*TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA),
-    unique_type_validator("binary_sensor", "binary sensor"),
+    .extend(RATGDO_CLIENT_SCHEMA)
+)
+
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("binary_sensor"),
+    type_requirements(
+        "binary_sensor",
+        secplus={"motion"},
+        secplusv2={"close_refused", "light_button", "motor"},
+        encoder={"manually_operated"},
+        distance=VEHICLE_SENSOR_TYPES,
+    ),
 )
 
 
-def final_validate(config):
-    if config[CONF_TYPE] == "manually_operated":
-        validate_hub_has_encoder(config, "manually_operated binary sensor")
-    return config
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(final_validate)
-
-
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     sensor_type = config[CONF_TYPE]
     var = await binary_sensor.new_binary_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])
-    publisher = PUBLISHERS[sensor_type]
-    is_on = publisher.param("state") == getattr(
-        _STATES[sensor_type], TYPES[sensor_type][1]
-    )
-    publisher.add(hub, parent_ref(var).publish_state(is_on))
-    if sensor_type == "vehicle_detected":
-        publisher.add(hub, parent_ref(hub).presence_change(is_on))
+    publisher, on = TYPES[sensor_type]
+    publisher.add(hub, parent_ref(var).publish_state(publisher.param("state") == on))
     # The motor sensor stays unknown until the opener reports it
     if sensor_type != "motor":
         ENTITY_SETUP.add(hub, parent_ref(var).publish_initial_state(False))
     add_entity_dump(
         hub,
         binary_sensor.binary_sensor_ns.log_binary_sensor,
-        sensor_type.replace("_", " ").title(),
+        type_label(config),
         var,
     )
-
-    observe(_OBSERVED[sensor_type])

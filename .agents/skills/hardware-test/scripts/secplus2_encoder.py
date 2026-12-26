@@ -11,7 +11,7 @@ inline, and prints a `VERDICT <case>: PASS|FAIL|INVALID` line per case. The run 
 with "END N verdicts, all PASS" (exit 0), "END FAIL" when a verdict is FAIL, or "END incomplete" when one is
 INVALID or the run was cut off (both exit 1). The learned closed end is kept
 in a JSON file next to OUT, so a later run starts from it. Boot cases read the boot over serial, with
-the ESPHome hardware test skill's serial_capture.py. `view` prints one case's timeline from OUT.
+the ESPHome hardware test skill's serial_capture.py; `restart` does too when it is given. `view` prints one case's timeline from OUT.
 
 Cases (recipes.md, "Security+ 2.0 with a fake opener and encoder", says what each checks):
   calib, calibrev       reset the calibration and learn both ends (count up / down while opening)
@@ -30,7 +30,6 @@ import argparse
 import asyncio
 import contextlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -52,6 +51,8 @@ from aioesphomeapi import (
 NAMES = {
     0x080: "GET_STATUS",
     0x081: "STATUS",
+    0x0A0: "TTC_GET_STATE",
+    0x0A1: "TTC_STATE",
     0x18C: "LOCK",
     0x280: "DOOR",
     0x281: "LIGHT",
@@ -59,6 +60,10 @@ NAMES = {
     0x285: "MOTION",
     0x307: "GET_PAIRED",
     0x308: "PAIRED",
+    0x400: "TTC_GET_LIMIT",
+    0x401: "TTC_LIMIT",
+    0x409: "TTC_GET_COUNTDOWN",
+    0x40A: "TTC_COUNTDOWN",
     0x48B: "GET_OPENINGS",
     0x48C: "OPENINGS",
 }
@@ -130,6 +135,7 @@ VIEW_KEEP = (
 )
 BOOT_LINES = re.compile(
     r"Door state=|Door never left|STATUS|Encoder|Sync|boundary|calibration|everse|nibble=3|\[[WE]\]\["
+    r"|Log initialized|Encode rolling|received rolling|cmd="  # for lost_replies.py
 )
 # set_saved_encoder's write, or read_saved_encoder's read of ratgdo's own save
 SAVED_PREF = re.compile(
@@ -147,27 +153,36 @@ BOUNDS = re.compile(
 CAL_END, CAL_DIR_KNOWN, CAL_REVERSE = 1, 2, 4
 # the counts between the ends after a full travel: Enc fwd / Enc back send 120 cycles, soft stop included
 FULL_TRAVEL = 120
-# DUT uptime (s) past safe_mode's boot-success preference save (60 s): bursts during it lose steps
-SETTLED_UPTIME = 70
+# DUT uptime (s) past safe_mode's boot success (60 s) and the preference save up to 60 s later: bursts during it
+# lose steps
+SETTLED_UPTIME = 125
 
 
 # restore_fake's step that turns the fake's door answers back on
 AUTO_ON = ("set_auto", {"enabled": True})
 # Cases that only set something up and give no verdict
 HELPER = re.compile(r"query|restart|sleep.*")
+CASE_END_WAIT = 5  # seconds for the fake's last line of a case
 
 
 class SetupError(Exception):
     """The bench could not be set up for a case: the case is INVALID, not FAIL."""
 
 
-def decode_tx(text: str) -> str | None:
-    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+def parse_packet(text: str) -> tuple[int, int, int] | None:
+    """(rolling code, command, data) of ratgdo's `Encode rolling=...` or `received rolling=...` line."""
     m = re.search(r"rolling=([0-9a-f]+) fixed=([0-9a-f]+) data=([0-9a-f]+)", text)
     if not m:
         return None
-    rolling, fixed, data = int(m[1], 16), int(m[2], 16), int(m[3], 16)
-    cmd = ((fixed >> 24) & 0xF00) | (data & 0xFF)
+    rolling, fixed, data = (int(x, 16) for x in m.groups())
+    return rolling, ((fixed >> 24) & 0xF00) | (data & 0xFF), data
+
+
+def decode_tx(text: str) -> str | None:
+    """ratgdo's `Encode rolling=... fixed=... data=...` line as `rc=<n> DOOR OPEN press` and the like."""
+    if not (packet := parse_packet(text)):
+        return None
+    rolling, cmd, data = packet
     nibble, byte1 = (data >> 8) & 0xF, (data >> 16) & 0xFF
     name = NAMES.get(cmd, hex(cmd))
     if cmd == 0x280:
@@ -362,6 +377,8 @@ def checked_verdict(
     if fake_rx_lost(events, since):
         # a lost press or release: the fake's answers and the pairing prove nothing
         return None, " (the fake lost a packet it could not decode)"
+    if void := next((t for _, _, _, t in events[since:] if "VOID: " in t), None):
+        return None, f" (a stimulus did not happen as asked: {void})"
     if fake_tx_lost(events, since):
         # the fake's side of the exchange did not go out as planned
         return None, " (the fake could not send or schedule a packet on time)"
@@ -498,15 +515,19 @@ def boot_states(lines: list[str]) -> list[str]:
 
 
 def boot_capture_ok(returncode: int | None, lines: list[str]) -> bool:
-    """Did serial_capture.py exit cleanly and catch at least one of ratgdo's door states?"""
-    return returncode == 0 and bool(boot_states(lines))
+    """Did serial_capture.py exit cleanly and catch one boot, with at least one of ratgdo's door states?"""
+    boots = sum(
+        "Log initialized" in line for line in lines
+    )  # lost_replies.py needs the line
+    return returncode == 0 and boots == 1 and bool(boot_states(lines))
 
 
 def door_presses(events: list, since: int = 0) -> list[str]:
     """The door actions ratgdo sent (each press once; its release is not counted)."""
     out = []
-    for _, tag, _, text in events[since:]:
-        if tag == "A" and "Encode rolling" in text:
+    for _, tag, kind, text in events[since:]:
+        # a boot capture repeats what the API log has
+        if tag == "A" and kind != "SERIAL" and "Encode rolling" in text:
             decoded = decode_tx(text) or ""
             if " DOOR " in decoded and decoded.endswith(" press"):
                 out.append(decoded.split("DOOR ")[1].split()[0])
@@ -865,7 +886,7 @@ class Dev:
             try:
                 await self.open(timeout=5)
             # connect() gives up with SystemExit; that must not end the run from a task
-            except (Exception, SystemExit) as err:
+            except (Exception, SystemExit) as err:  # noqa: BLE001 - any failure is retried
                 self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
                 if time.time() >= end:
                     self.run.mark(
@@ -897,6 +918,12 @@ class Dev:
     async def restart(self) -> None:
         """Press Restart and connect again once the device is back."""
         await self.require_connected("button Restart")
+        if self.tag == "A":
+            # no reply to an earlier query may reach the restarting board
+            since = len(self.run.events)
+            await self.run.b.action("ratgdo_reset")
+            if not await self.run.wait_for("B", "RATGDO RESET", 5, since=since):
+                raise SetupError("the fake opener did not confirm ratgdo_reset")
         # the drop is this script's own: no reopen task may race the open() below
         self.closing = True
         if self.reopening and not self.reopening.done():
@@ -988,7 +1015,8 @@ class Dev:
 class Run:
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        self.f = open(args.out, "a", buffering=1)  # noqa: SIM115 - open for the whole run
+        # Open for the whole run
+        self.f = Path(args.out).open("a", buffering=1, encoding="utf-8")  # noqa: SIM115
         self.events = []
         self.a = Dev(self, "A", args.dut, args.key)
         # the DUT is a pre-#802 control: its saves carry no direction bits
@@ -1008,6 +1036,7 @@ class Run:
         self.state_since = 0
         self.closed_at = -1  # event index where ensure_closed() last proved CLOSED
         self.verdicts = []  # (case, PASS|FAIL|INVALID) in order
+        self.since = []  # for each verdict, the event that its checks start at
         # events index of a80_with_retry's latest try
         self.last_try = 0
 
@@ -1039,7 +1068,7 @@ class Run:
         if not path.exists():
             return
         try:
-            d = json.loads(path.read_text())
+            d = json.loads(path.read_text(encoding="utf-8"))
             closed_end, closed_dir = d["closed_end"], d["closed_dir"]
             cal = d.get("cal")
             self.partial_cal = bool(d.get("partial_cal"))
@@ -1101,7 +1130,8 @@ class Run:
                     "cal": self.cal,
                     "partial_cal": self.partial_cal,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     def mark(self, text: str) -> int:
@@ -1155,7 +1185,7 @@ class Run:
         except (TypeError, ValueError):
             return None
 
-    async def wait_settled(self, timeout: float = 120) -> None:
+    async def wait_settled(self, timeout: float = 180) -> None:
         """Wait until the DUT's uptime is past safe_mode's boot-success save: bursts during it lose steps."""
         end = time.time() + timeout
         while not ((up := self.uptime()) or 0) >= SETTLED_UPTIME:
@@ -1278,10 +1308,43 @@ class Run:
         note += why
         word = "INVALID" if ok is None else "PASS" if ok else "FAIL"
         self.verdicts.append((name, word))
+        self.since.append(since)
         self.mark(
             f"VERDICT {name}: {word} presses={self.presses(m)} states={door_states(self.events, m)} "
             f"enc={self.enc()} cover={self.cover()} {note}"
         )
+
+    async def end_case(self, since: int, before: int) -> str | None:
+        """End the fake's case: only now does it say that a press to miss never came. Whatever it logged as VOID:
+        since event `since` spoils the verdicts from number `before` on. Returns what was wrong, or None."""
+        at = len(self.events)
+        why = None
+        try:
+            await self.b.action("cancel_plan")
+            if not await self.wait_for("B", r"\bCASE OVER\b", CASE_END_WAIT, since=at):
+                why = (
+                    "the fake never logged CASE OVER; is it built from these templates?"
+                )
+        except (SetupError, APIConnectionError) as err:
+            why = f"the fake never ended the case: {err}"
+        for _, tag, _, text in self.events[since:]:
+            if tag == "B" and "VOID: " in text:
+                why = why or f"after its verdict: {text}"
+        # What came in since then counts too, for each verdict up to where the next one's checks start
+        ends = [*self.since[before + 1 :], len(self.events)]
+        for i, end in zip(range(before, len(self.verdicts)), ends, strict=False):
+            name, word = self.verdicts[i]
+            if word == "INVALID":
+                continue
+            ok, note = checked_verdict(
+                word == "PASS", self.events[:end], self.since[i], self.a.log_ok
+            )
+            now = "INVALID" if why or ok is None else "PASS" if ok else "FAIL"
+            if now != word:
+                self.verdicts[i] = (name, now)
+                note = f"({why})" if why else f"after its verdict{note}"
+                self.mark(f"VERDICT {name}: {now} {note}")
+        return why
 
     async def a80_with_retry(self, name: str, label: str, reset) -> int | None:
         """Mark the case `name label` and run the A80, up to 4 tries; the event index of the valid try,
@@ -1776,7 +1839,13 @@ class Run:
                 proc.kill()
                 proc.wait()
             ingest(final=True)
-        lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
+            if proc.returncode == 0:
+                self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
+        lines = (
+            cap.read_text(encoding="utf-8", errors="replace").splitlines()
+            if cap.exists()
+            else []
+        )
         return proc.returncode, lines
 
     async def boot_case(
@@ -1863,7 +1932,7 @@ class Run:
                 name,
                 m,
                 None,
-                f"serial capture failed / no boot lines (exit={returncode}, lines={len(lines)})",
+                f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})",
             )
             return
         own = None if saved else self.closed_end
@@ -1982,8 +2051,16 @@ class Run:
             await self.a.button("Query status")
             await asyncio.sleep(3)
         elif case == "restart":
-            await self.a.restart()
-            await asyncio.sleep(40)
+            if self.args.serial_port:
+                # lost_replies.py needs every boot over serial
+                returncode, lines = await self.capture_boot(case)
+                if not boot_capture_ok(returncode, lines):
+                    raise SetupError(
+                        f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})"
+                    )
+            else:
+                await self.a.restart()
+                await asyncio.sleep(40)
         elif case == "closed":
             m = self.mark("CASE closed")
             learned = self.closed_end is not None
@@ -2024,7 +2101,11 @@ async def run_cases(r: Run, args: argparse.Namespace) -> int:
     ]
     if "sensor:Uptime" not in r.a.ent:
         missing.append("sensor:Uptime")
-    missing += [name for name in ("report", "set_door", "play") if name not in r.b.svc]
+    missing += [
+        name
+        for name in ("report", "set_door", "play", "ratgdo_reset")
+        if name not in r.b.svc
+    ]
     if missing:
         raise SystemExit(
             f"missing actions or entities {missing}: the DUT needs templates/fake_encoder_esp32.yaml, "
@@ -2047,14 +2128,20 @@ async def run_cases(r: Run, args: argparse.Namespace) -> int:
 
 async def run_list(r: Run, cases: list[str]) -> int:
     """The cases in order: how many verdicts, all PASS, or RunFailed; names the cases a cut-off run never finished."""
+    since, before = len(r.events), len(r.verdicts)
     for i, case in enumerate(cases):
         try:
             await r.run_case(case)
+            if len(r.verdicts) > before:
+                await r.end_case(since, before)
+                since, before = len(r.events), len(r.verdicts)
         except BaseException:
             r.mark(f"never finished: {' '.join(cases[i:])}")
             raise
     bad = [f"{name}={word}" for name, word in r.verdicts if word != "PASS"]
-    await asyncio.sleep(1)
+    # A helper after the last verdict has none that could carry what went wrong
+    if HELPER.fullmatch(cases[-1]) and (why := await r.end_case(since, before)):
+        bad.append(f"{cases[-1]}=INVALID ({why})")
     if bad:
         # INVALID proves nothing either way, so a run with no FAIL among its verdicts is incomplete
         failed = any(word == "FAIL" for _, word in r.verdicts)
@@ -2083,10 +2170,12 @@ def main() -> None:
         action="store_true",
         help="the DUT is a pre-#802 control: calib accepts its save without direction bits",
     )
-    p.add_argument("--serial-port", help="the DUT's serial port, for boot cases")
+    p.add_argument(
+        "--serial-port", help="the DUT's serial port, for boot cases and restart"
+    )
     p.add_argument(
         "--capture",
-        help="the ESPHome hardware test skill's scripts/serial_capture.py, for boot cases",
+        help="the ESPHome hardware test skill's scripts/serial_capture.py, for boot cases and restart",
     )
     v = sub.add_parser("view", help="print one case's timeline from OUT")
     v.add_argument("out")
@@ -2094,11 +2183,15 @@ def main() -> None:
     v.add_argument("--last", action="store_true", help="the case's last run in OUT")
     args = parser.parse_args()
     if args.command == "view":
-        lines = Path(args.out).read_text(errors="replace").splitlines()
-        print(f"#### {os.path.basename(args.out)} {args.case}")
+        lines = (
+            Path(args.out).read_text(encoding="utf-8", errors="replace").splitlines()
+        )
+        print(f"#### {Path(args.out).name} {args.case}")
         print("\n".join(case_timeline(lines, args.case, args.last)))
         return
-    check_cases(args.cases, bool(args.serial_port and args.capture))
+    if bool(args.serial_port) != bool(args.capture):
+        p.error("--serial-port and --capture go together")
+    check_cases(args.cases, bool(args.serial_port))
     asyncio.run(run(args))
 
 

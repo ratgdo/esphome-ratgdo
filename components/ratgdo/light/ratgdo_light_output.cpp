@@ -20,11 +20,7 @@ void RATGDOLightOutput::write_state(light::LightState *state) {
     return;
   bool binary;
   state->current_values_as_binary(&binary);
-  if (binary) {
-    this->parent_->light_on();
-  } else {
-    this->parent_->light_off();
-  }
+  this->parent_->set_light(binary);
 }
 
 }  // namespace esphome::ratgdo
