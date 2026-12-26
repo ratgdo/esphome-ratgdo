@@ -559,9 +559,12 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, where the opener's report would have answered it
-  const bool again =
-      protocol_t<Host>::STOP_WAIT_FROM_SEND && !there && state != *host.door_state && state == way_for(delta > 0);
-  if ((this->moving_(state) && !again) || this->door_command_pending()) {
+  bool stop_first = this->moving_(state);
+  if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+    const bool again = !there && state != *host.door_state && state == way_for(delta > 0);
+    stop_first = stop_first && !again;
+  }
+  if (stop_first || this->door_command_pending()) {
     host.door_pending_position_ = position;
     this->stop_then_(DoorPending::POSITION);
     return;
@@ -651,7 +654,12 @@ template<typename Host> void DoorControl<Host>::set_door_position(float position
 
 template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float duration) {
   ESP_LOGD(TAG, "Set %s duration: %.1fs", LOG_STR_ARG(DoorState_to_string(way_for(opens))), duration);
-  this->duration_value_(opens) = duration;
+  // Two types when only one of them has a number entity
+  if (opens) {
+    this->host_()->opening_duration = duration;
+  } else {
+    this->host_()->closing_duration = duration;
+  }
 }
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
