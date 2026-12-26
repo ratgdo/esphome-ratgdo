@@ -809,17 +809,17 @@ def test_a_short_beam_loss_while_closing_is_no_reversal(
     beam_reads(dry, [RATE] * 20)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert dry.states(m) == ["CLOSING"], dry.trace(m)
-    assert not dry.logs("Door reversal inferred", m), dry.trace(m)
+    assert not dry.logs("Beam reversal inferred", m), dry.trace(m)
     beam_reads(dry, [0] * 2)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
 
 
 @pytest.mark.parametrize(
-    ("rate", "loss", "lost_ms"),
+    ("rate", "loss", "estimated_ms"),
     [(10, [6], 20), (16, [9], 22), (16, [8], 25), (16, [12, 12], 26)],
 )
 def test_a_brief_beam_loss_while_closing_can_be_the_reversal(
-    dry: Door, rate: int, loss: list[int], lost_ms: int
+    dry: Door, rate: int, loss: list[int], estimated_ms: int
 ) -> None:
     """A loss of REVERSAL_BREAK_MS or more is the reversal, in one check or added up over two."""
     dry.durations(10, 10).open_limit(True)
@@ -829,10 +829,10 @@ def test_a_brief_beam_loss_while_closing_can_be_the_reversal(
     beam_reads(dry, [rate] * 5)
     assert dry.states(m) == ["CLOSING", "OPENING"], dry.trace(m)
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
-    assert len(dry.logs("Door reversal inferred", m)) == 1, dry.trace(m)
-    assert dry.logs(f"Door reversal inferred, beam interrupted ~{lost_ms} ms", m), (
-        dry.trace(m)
-    )
+    assert len(dry.logs("Beam reversal inferred", m)) == 1, dry.trace(m)
+    assert dry.logs(
+        f"Beam reversal inferred (estimated beam interruption: {estimated_ms} ms)", m
+    ), dry.trace(m)
 
 
 @pytest.mark.parametrize("loss", BREAKS)
@@ -966,7 +966,7 @@ def test_a_few_pulses_before_the_rate_is_learned_are_no_reversal(dry: Door) -> N
     m = dry.mark()
     beam_reads(dry, [2] * 5)
     assert dry.state == "CLOSING", dry.trace(m)
-    assert not dry.logs("Door reversal inferred", m), dry.trace(m)
+    assert not dry.logs("Beam reversal inferred", m), dry.trace(m)
     beam_reads(dry, [0])
     assert dry.obstructions(m) == ["OBSTRUCTED"], dry.trace(m)
     assert dry.state == "OPENING", dry.trace(m)
