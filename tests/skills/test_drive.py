@@ -744,6 +744,36 @@ def test_a_passing_run_ends_with_the_door(monkeypatch, capsys):
     assert end.startswith("END door=(0.3, 'IDLE')")
 
 
+class LateReport(FakeClient):
+    """On a slow link the last steps show up after the time the batch takes."""
+
+    late = 5  # of drive.py's waits
+
+    async def execute_service(self, svc, values):
+        self.encoder -= values["dir"] * values["n"]
+        self.sent.append(f"steps {values}")
+
+        async def report():
+            for _ in range(self.late):
+                await REAL_SLEEP(0)
+            self.on_state(SimpleNamespace(key=1, state=self.encoder))
+
+        self.report = asyncio.create_task(report())
+
+
+def test_steps_that_are_reported_late_are_waited_for(monkeypatch, capsys):
+    asyncio.run(run_plan(monkeypatch, LateReport(), "up*20"))
+    assert "END door=" in capsys.readouterr().out
+
+
+def test_steps_that_never_arrive_end_the_wait(monkeypatch, capsys):
+    client = LateReport()
+    client.late = 1000
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "up*20"))
+    assert "counted 0 of 20 steps" in capsys.readouterr().out
+
+
 class SwappedEncoder(FakeClient):
     """Counts the wrong way during the move; the end report puts the position right."""
 

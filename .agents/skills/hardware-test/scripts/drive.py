@@ -364,6 +364,11 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         await execute(client, svc["steps"], values)
         # The action queues the steps and returns at once; wait out the sequence, then the last report
         await asyncio.sleep(n * (period + 2) / 1000 + 0.3)
+        # On a slow link the steps start late, and so does the last report
+        for _ in range(30):
+            if before is None or abs(state["encoder"] - before) >= n:
+                break
+            await asyncio.sleep(0.1)
         sign = step_sign(direction)
         if sign is None:
             net["known"] = False
