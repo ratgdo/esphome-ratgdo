@@ -155,10 +155,10 @@ template<typename Door>
 DoorState Secplus2Door<Host>::door_state_received(Door &door, DoorState door_state, bool from_opener) {
   if (from_opener) {
     door.protocol_.press_out_.reported(door_state);  // a state from the encoder count is not the opener's answer
-    const DoorState asked = door.protocol_.press_out_.direction();
-    if (state_moving(asked) && state_moving(door_state) && door_state != asked) {
-      // Someone else's move, after a press the opener ignored: a move to a position does not stop it
-      door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    if (state_moving(door_state) &&
+        door.protocol_.press_out_.direction() == way_for(door_state == DoorState::CLOSING)) {
+      // The door moves against the last press: the STOP of a move to a position is not for this move
+      door.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
     }
     door_state = closed_mark_shown(door, door_state);
     encoder_direction_reported(door, door_state);
