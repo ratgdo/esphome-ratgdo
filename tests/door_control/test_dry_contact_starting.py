@@ -176,8 +176,7 @@ def test_wall_button_ends_the_wait_for_the_first_step(dc: Door) -> None:
     """It stopped the door before it moved: the next Open is no repeat."""
     dc.calibrated(at=0).wall_button(False).wait(60).wall_button(False)
     m = dc.mark()
-    dc.open().wait(700).wall_button(True).wait(60).wall_button(True)
-    dc.wait(200).wall_button(False).wait(60).wall_button(False).wait(200).open().wait(
-        1000
-    )
+    dc.open().wait(700).wall_button(False)  # ratgdo's own press is off the line
+    dc.wall_button(True).wait(60).wall_button(True).wait(200)
+    dc.wall_button(False).wait(60).wall_button(False).wait(200).open().wait(1000)
     assert dc.actions(m) == ["OPEN", "OPEN"], dc.trace(m)

@@ -77,9 +77,11 @@ class DryContactEncoder {
     if (!state_moving(state) && (door.moving_(state) || door.encoder_.started_by_press())) {
       return way_for(door.encoder_.opening());
     }
+    if (!door.encoder_.starting()) {
+      return state;
+    }
     const DoorState ahead = door_state_ahead(door);
-    // After a Toggle from mid-travel: the one button reverses the last move. One not known may have been up
-    return ahead == DoorState::UNKNOWN && door.encoder_.starting() ? way_for(came_down(door)) : ahead;
+    return ahead == DoorState::UNKNOWN ? DoorState::CLOSING : ahead;  // after a Toggle from mid-travel it may close
   }
   // Also once the encoder has counted the opener's reversal as a wrong-way start and the correction of the
   // close waits
