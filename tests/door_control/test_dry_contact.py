@@ -1196,7 +1196,7 @@ def test_a_stop_waiting_for_the_close_press_still_stops_calibration(dc: Door) ->
     assert dc.states(m)[-1] == "STOPPED", dc.trace(m)
 
 
-def test_obstruction_calls_off_a_waiting_position_stop_so_the_open_end_reads_open(
+def test_obstruction_calls_off_the_stop_before_a_position_move_so_the_open_end_reads_open(
     dc: Door,
 ) -> None:
     """A move to 80 % asked while the door closes needs a STOP first, which waits for the Close press
@@ -1494,7 +1494,7 @@ def test_a_position_move_behind_a_stop_dropped_at_the_open_limit_still_runs(
     assert dry.actions(m) == ["OPEN", "CLOSE", "STOP"], dry.trace(m)
 
 
-def test_obstruction_after_a_toggle_replaces_a_waiting_position_stop_reads_open(
+def test_obstruction_after_a_toggle_replaces_the_stop_before_a_position_move_reads_open(
     dc: Door,
 ) -> None:
     """A Toggle replaces a waiting position STOP before the beam breaks (the last press wins), and the reversal calls the Toggle off: neither went out, so the reversal that
