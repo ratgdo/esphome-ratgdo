@@ -220,7 +220,7 @@ def test_held_back_close_goes_out_after_a_missed_press_and_a_wobble(
 ) -> None:
     """The opener missed the first Close, so the step that follows it is no closing door either."""
     m = close_held_back(dc_delay)
-    dc_delay.wait(5000).close().wait(4900).steps(1, -1).wait(200)
+    dc_delay.wait(8000).close().wait(4900).steps(1, -1).wait(200)
     assert dc_delay.actions(m) == ["TOGGLE", "TOGGLE"], dc_delay.trace(m)
 
 
