@@ -831,7 +831,7 @@ def test_a_brief_beam_loss_while_closing_can_be_the_reversal(
     assert dry.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], dry.trace(m)
     assert len(dry.logs("Beam reversal inferred", m)) == 1, dry.trace(m)
     assert dry.logs(
-        f"Beam reversal inferred (beam missing for at least ~{lost_ms} ms)", m
+        f"Beam reversal inferred (beam interrupted for at least ~{lost_ms} ms)", m
     ), dry.trace(m)
 
 

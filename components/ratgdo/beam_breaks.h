@@ -47,7 +47,7 @@ class BeamBreaks {
 
   // The pin read clear. Not part of check(): it also ends the time counted while the sensor slept
   void break_over() { this->blocked_ms_ = 0; }
-  // How long the beam has been missing so far. Read before count_reversal(), which replaces it with COUNTED
+  // How long the beam has been interrupted so far. Read before count_reversal(), which replaces it with COUNTED
   uint8_t estimated_loss_ms() const { return this->blocked_ms_; }
   // Blocked, but not yet for REVERSAL_MS
   bool undecided() const { return this->blocked_ms_ != 0 && this->blocked_ms_ < REVERSAL_MS; }
