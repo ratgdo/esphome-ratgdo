@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, set_up
+from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
