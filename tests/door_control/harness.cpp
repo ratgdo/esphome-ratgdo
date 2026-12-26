@@ -298,7 +298,6 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   FakePin close_pin{"close"};
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
-  bool discrete_controls_{false};
   using dry_contact::DryContactSource::sync_door;
   binary_sensor::BinarySensor open_switch;
   binary_sensor::BinarySensor close_switch;
@@ -1308,7 +1307,7 @@ void dc_dry_wall_button(FakeHost *h, int state) {
 void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
   h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
   h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
-  h->protocol_.discrete_controls_ = controls != 0;  // wired to the opener's Open and Close terminals
+  h->protocol_.set_discrete_controls(controls != 0);
 }
 // Stop reverses while closing: a press while closing reverses the door
 void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {

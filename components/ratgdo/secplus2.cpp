@@ -75,7 +75,6 @@ void Secplus2::sync_helper_() {
 
 void Secplus2::sync() {
   this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_retries_ = 0;
   this->sync_started();
   this->sync_helper_();
   this->sync_ttc();

@@ -69,7 +69,7 @@ class BeamBreaks {
     this->checks_ = 0;
   }
 
-  // The small members last: DryContactDoor's follow them without padding
+  // Largest first, so there is no padding
   uint32_t rate_{0};     // learned, 0 until then
   uint32_t sum_{0};      // of the average
   uint16_t loss_ms_{0};  // estimated_loss_ms(), since the last clear check
