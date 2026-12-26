@@ -353,7 +353,7 @@ def test_a_timed_out_command_leaves_no_worker(tmp_path):
 
 def test_a_command_that_ended_unnoticed_is_no_error(tmp_path):
     """Nothing has waited for it yet, so its group is still there, with no process left to stop."""
-    with open(tmp_path / "log", "wb") as out, chain.started(["true"], out) as process:
+    with (tmp_path / "log").open("wb") as out, chain.started(["true"], out) as process:
         time.sleep(0.5)
     assert process.returncode == 0
 
@@ -397,7 +397,7 @@ def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
         " print('ready', flush=True); time.sleep(60)"
     )
     log = tmp_path / "log"
-    with open(log, "wb") as out, chain.started([sys.executable, "-c", code], out) as p:
+    with log.open("wb") as out, chain.started([sys.executable, "-c", code], out) as p:
         while "ready" not in log.read_text():
             time.sleep(0.01)
     assert p.returncode == -signal.SIGKILL

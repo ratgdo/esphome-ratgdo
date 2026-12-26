@@ -17,8 +17,8 @@ def get_pr_info() -> tuple[str, str | None]:
     if "/pull/" in github_ref:
         # It's a PR, get info from event file
         github_event_path = os.environ.get("GITHUB_EVENT_PATH")
-        if github_event_path and os.path.exists(github_event_path):
-            with open(github_event_path) as f:
+        if github_event_path and Path(github_event_path).exists():
+            with Path(github_event_path).open(encoding="utf-8") as f:
                 event_data = json.load(f)
                 pr_data = event_data.get("pull_request", {})
                 head = pr_data.get("head", {})
@@ -55,8 +55,7 @@ def main():
 
     # Process all YAML files in the project root
     for yaml_file in project_root.glob("*.yaml"):
-        with open(yaml_file) as f:
-            content = f.read()
+        content = yaml_file.read_text(encoding="utf-8")
 
         original = content
 
@@ -99,8 +98,7 @@ def main():
             )
 
         if content != original:
-            with open(yaml_file, "w") as f:
-                f.write(content)
+            yaml_file.write_text(content, encoding="utf-8")
             print(f"Updated {yaml_file}")
 
     print("Done!")

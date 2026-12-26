@@ -515,8 +515,8 @@ catch it, but you will have wasted a build cycle.
 The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
-  in `pyproject.toml` targets py311 and has an opinionated
-  rule set; do not relax it.
+  in `pyproject.toml` targets py312 and has ESPHome's rules, without
+  the docstring ones; do not relax it.
 - **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
   unchanged copy of ESPHome's). Do not hand-format C++; let
   clang-format do it.

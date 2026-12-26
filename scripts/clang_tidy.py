@@ -140,7 +140,7 @@ def main() -> int:
     failed = 0
     seen: set[str] = set()
     with ThreadPoolExecutor(options.jobs) as pool:
-        for source, result in zip(sources, pool.map(check, sources)):
+        for source, result in zip(sources, pool.map(check, sources), strict=True):
             name = COMPONENT / source.relative_to(component_dir)
             if not result.returncode:
                 print(f"ok {name}")

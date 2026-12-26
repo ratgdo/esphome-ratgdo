@@ -51,7 +51,7 @@ def say(text: str) -> None:
 @contextlib.contextmanager
 def locked(path: Path, wait: bool):
     """Hold an flock on path; the system drops it when the script dies, however it dies."""
-    with open(path, "a") as lock:
+    with path.open("a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
@@ -91,10 +91,12 @@ def started(command: list[str], out):
 
 def compile_one(command: list[str], log: Path, allow_downloads: bool) -> None:
     """Run a compile into log; RuntimeError when it fails, or starts a download and is stopped."""
-    with open(log, "wb") as out, started(command, out) as process:
+    with log.open("wb") as out, started(command, out) as process:
         while True:
             code = process.poll()
-            if not allow_downloads and DOWNLOAD.search(log.read_text(errors="replace")):
+            if not allow_downloads and DOWNLOAD.search(
+                log.read_text(encoding="utf-8", errors="replace")
+            ):
                 raise RuntimeError("it started a download")
             if code:
                 raise RuntimeError(f"rc={code}")
@@ -181,7 +183,7 @@ def check_image(result: dict) -> None:
 
 
 def call(command: list[str], log: Path, timeout: float, what: str) -> None:
-    with open(log, "ab") as out:
+    with log.open("ab") as out:
         out.write(f"== {what}\n".encode())
         out.flush()
         with started(command, out) as process:
@@ -216,7 +218,9 @@ def check_board(args: argparse.Namespace, log: Path) -> None:
     log.unlink(missing_ok=True)
     args.in_bootloader = True  # also when the read fails or is stopped half way
     call(esptool(port, "--after", "no-reset", "read-mac"), log, 60, "MAC")
-    found = re.findall(r"mac:\s+(\S+)", log.read_text(errors="replace").lower())
+    found = re.findall(
+        r"mac:\s+(\S+)", log.read_text(encoding="utf-8", errors="replace").lower()
+    )
     if args.mac.lower() not in found:
         restart_board(port, log)
         args.in_bootloader = False
