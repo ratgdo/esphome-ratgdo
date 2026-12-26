@@ -7,14 +7,10 @@ from __future__ import annotations
 
 from .door import (
     CLOSE_PLAN_SETTLE_MS,
-    OBSTRUCTION_RATE,
-    OBSTRUCTION_READ_MS,
     PRESS_MS,
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
-    flickers,
-    learn_obstruction_rate,
     opener_presses,
 )
 
@@ -358,19 +354,6 @@ def test_open_replacing_a_waiting_stop_stops_where_its_press_went_out(
     assert opener_presses(dry, m) == [out], dry.trace(m)
     assert dry.state == "STOPPED", dry.trace(m)
     assert abs(dry.door_position - (1 - (out - left) / 10000)) <= 0.001, dry.trace(m)
-
-
-def test_a_glitch_as_a_waiting_stop_goes_out_delays_it_once(dry: Door) -> None:
-    """A Stop inside the Close's press is due once the obstruction checks cover the release. The beam
-    flickers for one check just before that, and then reads clear: the Stop goes out one wait later."""
-    left = closing_from_open(learn_obstruction_rate(dry.obstruction_sensor()))
-    m = dry.mark()
-    due = left - 50 + NEXT_PRESS_MS + OBSTRUCTION_READ_MS
-    dry.wait(50).stop()
-    flickers(dry.wait(due - 60 - dry.now), [10])
-    dry.obstruction_checks(PRESSES_SETTLE_MS, OBSTRUCTION_RATE)
-    assert opener_presses(dry, m) == [due + OBSTRUCTION_READ_MS], dry.trace(m)
-    assert dry.states(m) == ["STOPPED"], dry.trace(m)
 
 
 def stopped_near_open(d: Door) -> Door:

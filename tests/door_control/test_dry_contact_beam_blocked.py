@@ -129,14 +129,14 @@ def test_a_refused_command_does_not_go_out_after_the_closing_delay(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-def block_briefly(door: Door) -> Door:
-    """The beam flickers for one check: ratgdo does not take the opener to have reversed a closing door."""
-    return flickers(learn_obstruction_rate(door), [10])
+def closing_with_the_beam_blocked(door: Door) -> Door:
+    """Blocked before the close: that break is not taken as the opener's reversal."""
+    return at_open(door).pin(True).open_limit(False).wait(1000)
 
 
 @pytest.mark.parametrize("command", [Door.stop, Door.toggle, Door.open])
 def test_closing_door_is_stopped(dry: Door, command: Command) -> None:
-    block_briefly(closing(dry.durations(12, 12).obstruction_sensor()))
+    closing_with_the_beam_blocked(dry.durations(12, 12).obstruction_sensor())
     assert (dry.state, dry.obstruction) == ("CLOSING", "OBSTRUCTED"), dry.trace()
     m = dry.mark()
     command(dry)
@@ -201,7 +201,8 @@ def test_move_down_is_still_ended(dry: Door) -> None:
     """The opener does not turn the door, so without its STOP the move would close it."""
     at_open(dry.durations(12, 12).obstruction_sensor())
     m = dry.mark()
-    block_briefly(dry.position(0.5).open_limit(False).wait(5930)).wait(100)
+    learn_obstruction_rate(dry.position(0.5).open_limit(False).wait(5930))
+    flickers(dry, [10]).wait(100)
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
 
 

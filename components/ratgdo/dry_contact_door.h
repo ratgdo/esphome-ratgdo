@@ -22,8 +22,7 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
 // beam break just before it is read by obstruction_loop() up to two checks later (a check comes
 // once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
-// at the break can still read clear). One read but not (yet) counted as the reversal makes the
-// press wait this long once more: the opener's reversal is usually counted by then and calls it off
+// at the break can still read clear)
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 // How long the wall button must read the same before it is reported: its contacts bounce
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;
@@ -138,22 +137,10 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   template<uint32_t TIMER, typename Door, typename Run>
   static void after_obstruction_read(Door &door, DoorAction command, Run run) {
     if (door.flags_.obstruction_sensor_detected && is_closing(door)) {
-      wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ true);
+      door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command] { Run{}(door, command); });
     } else {
       run(door, command);
     }
-  }
-  // With again, waits once more if the beam is blocked but not long enough to count: the next checks
-  // usually read it clear or count it. Only once, so a flickering beam cannot hold a Stop back
-  template<uint32_t TIMER, typename Run, typename Door>
-  static void wait_for_obstruction_read(Door &door, DoorAction command, bool again) {
-    door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command, again] {
-      if (again && door.protocol_.beam_.undecided()) {
-        wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ false);
-      } else {
-        Run{}(door, command);
-      }
-    });
   }
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);

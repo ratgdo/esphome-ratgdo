@@ -845,7 +845,6 @@ int dc_const(const char *name) {
       {"PRESS_MS", static_cast<int>(dry_contact::PRESS_MS)},
       {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
       {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
-      {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
       {"LOST_PULSES", dry_contact::BeamBreaks::LOST_PULSES},
       {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
 #endif
@@ -1330,8 +1329,8 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 #endif
 }
 // An obstruction check, as obstruction_loop() passes it on
-int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
-  return h->protocol_.beam_break(pulses, elapsed_ms, /* gap_us= */ 0, awake);
+int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake) {
+  return h->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake);
 }
 #endif
 

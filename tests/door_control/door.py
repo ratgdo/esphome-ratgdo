@@ -370,7 +370,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_beam_break": (
-            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
+            [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int],
             ctypes.c_int,
         ),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
@@ -743,16 +743,14 @@ class Door:
             )
         return self
 
-    def _gap(self, pulses: int) -> int:
+    def _gap(self, pulses: int, elapsed_ms: int = 50) -> int:
         """The longest gap of a check in us, one that began in the checks before it included."""
-        self.most_pulses = max(self.most_pulses, pulses)
+        self.most_pulses = max(self.most_pulses, pulses * 50 // elapsed_ms, 1)
         if pulses == 0:
-            self.open_gap_us += 50000
+            self.open_gap_us += elapsed_ms * 1000
             return self.open_gap_us
-        gap = (
-            self.open_gap_us
-            + (self.most_pulses - pulses + 1) * 50000 // self.most_pulses
-        )
+        due = self.most_pulses * elapsed_ms // 50
+        gap = self.open_gap_us + max(due - pulses + 1, 1) * 50000 // self.most_pulses
         self.open_gap_us = 0
         return gap
 
@@ -979,8 +977,10 @@ class Door:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
-        self.most_pulses = max(self.most_pulses, pulses * 50 // elapsed_ms)
-        return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
+        gap = self._gap(pulses, elapsed_ms)
+        return bool(
+            self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, gap, int(awake))
+        )
 
     def discrete_pins(self, controls: bool = True, open_fitted: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
@@ -1287,8 +1287,6 @@ PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
 # obstruction_loop() to read a beam break from just before it
 OBSTRUCTION_READ_MS = 150
-# The longest a reported beam break holds (BeamBreaks::HOLD_MS)
-HOLD_MS = 30000
 # The fewest pulses lost in a row that count as the opener's reversal (BeamBreaks::LOST_PULSES)
 LOST_PULSES = 3
 # How long the wall button must read the same before it is reported
@@ -1300,7 +1298,6 @@ DRY_CONSTANTS = {
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
-    "HOLD_MS": HOLD_MS,
     "LOST_PULSES": LOST_PULSES,
     "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
@@ -1336,6 +1333,7 @@ def learn_obstruction_rate(
     elapsed_ms: int = 50,
 ) -> Door:
     """Teach the beam its clear pulse rate without advancing the simulated clock."""
+    d.most_pulses = rate * 50 // elapsed_ms
     for _ in range(checks):
         assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
     return d
