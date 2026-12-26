@@ -8,17 +8,6 @@
 // The packet readers (secplus1_receive*.h, secplus2_receive*.h) read a fake UART the test feeds bytes.
 // Time only moves when the test calls dc_advance().
 
-// Codegen sets these from the entities a board has; the harness shows both unless a variant says
-#ifndef RATGDO_TTC_LIMIT_OBSERVED
-#define RATGDO_TTC_LIMIT_OBSERVED 1
-#endif
-#ifndef RATGDO_BATTERY_STATE_OBSERVED
-#define RATGDO_BATTERY_STATE_OBSERVED 1
-#endif
-#ifndef RATGDO_TTC_COUNTDOWN_OBSERVED
-#define RATGDO_TTC_COUNTDOWN_OBSERVED 1
-#endif
-
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -41,10 +30,11 @@
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
 
+#include "common.h"
 #include "door_control.h"
 #include "door_protocol.h"
-#define RATGDO_MANUALLY_OPERATED_OBSERVED 0  // no binary sensor: read with dc_manually_operated()
 #include "hub_encoder.h"
+#include "hub_secplus2.h"
 #include "observable.h"
 #include "obstruction_input.h"
 #include "ratgdo_state.h"
@@ -111,8 +101,11 @@ void log_multiple_subscribers() { event("log E multiple subscribers"); }
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
-// Stands in for common.h's
-#define LOG_STATE(what, state) ESP_LOGD(TAG, "%s state=%s", what, LOG_STR_ARG(state))
+// common.h's, as ratgdo.cpp defines them
+LogLevel log_level{LOG_LEVEL_VERBOSE};
+void log_state(const LogString *what, const LogString *state) {
+  ESP_LOGD(TAG, "%s state=%s", LOG_STR_ARG(what), LOG_STR_ARG(state));
+}
 
 // What the protocol passed on to received()
 static void received_event(const char *what, const LogString *state) {
@@ -409,7 +402,7 @@ struct Timer {
   std::function<void()> fn;
 };
 
-class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED> {
+class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_FITTED>, public HubSecplus2 {
   friend class DoorControl<FakeHost>;
   friend class DoorEncoder<FakeHost>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -458,22 +451,25 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     this->obstruction_state.subscribe(
         [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
+    host_shown = this;
     // Seconds as published: -1 for unknown
-    auto seconds_or_minus_one = [](uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); };
+    static constexpr auto seconds_or_minus_one = [](uint16_t s) {
+      return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
+    };
     // The state text sensor, the limit sensor and the select
-    this->ttc_state.subscribe([this](TtcState s) {
+    this->ttc_state.subscribe([](TtcState s) {
       event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-      this->select_event_(false);
+      host_shown->select_event_(false);
     });
-    this->ttc_limit.subscribe([this, seconds_or_minus_one](uint16_t s) {
+    this->ttc_limit.subscribe([](uint16_t s) {
       event("publish limit %d", seconds_or_minus_one(s));
-      this->select_event_(true);
+      host_shown->select_event_(true);
     });
     // The hub's countdown, and "Auto close at" from the test's clock
-    this->ttc_countdown.subscribe([this, seconds_or_minus_one](uint16_t s) {
+    this->ttc_countdown.subscribe([](uint16_t s) {
       event("publish countdown %d", seconds_or_minus_one(s));
       char text[TTC_CLOSE_AT_TEXT_SIZE];
-      if (ttc_close_at_update(this->close_at_epoch_, s, this->clock_now_(), text)) {
+      if (ttc_close_at_update(host_shown->close_at_epoch_, s, host_shown->clock_now_(), text)) {
         event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
       }
     });
@@ -497,7 +493,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
       event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
     }
   }
-  optional<size_t> select_shown_{};  // none until the first publish
+  static inline RATGDOComponent *host_shown{nullptr};  // for the TTC publishers, which are plain functions
+  optional<size_t> select_shown_{};                    // none until the first publish
   uint32_t close_at_epoch_{0};
   // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
   uint32_t clock_epoch_{0};
@@ -519,21 +516,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // What the obstruction sensor shows; each change is an "obstruction" event
   EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
-  // What a Security+ 2.0 sync asks for
-  SingleObservable<BatteryState> battery_state{BatteryState::UNKNOWN};
-  SingleObservable<CloseRefusedState, false> close_refused{CloseRefusedState::NO};
-  SingleObservable<LearnState> learn_state{LearnState::UNKNOWN};
-  SingleObservable<uint16_t> openings{0};
-  SingleObservable<uint8_t> paired_total{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_remotes{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_keypads{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_wall_controls{PAIRED_DEVICES_UNKNOWN};
-  SingleObservable<uint8_t> paired_accessories{PAIRED_DEVICES_UNKNOWN};
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
-  EventValue<TtcState> ttc_state{TtcState::TTC_UNKNOWN};
-  EventValue<uint16_t> ttc_limit{TTC_SECONDS_UNKNOWN};
-  EventValue<uint16_t> ttc_countdown{TTC_SECONDS_UNKNOWN};
 #endif
   DoorState last_state_event{DoorState::UNKNOWN};
   int door_state_calls{0};
@@ -703,32 +687,22 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
   bool received(LearnState s) {
     received_event("learn", LearnState_to_string(s));
-    const bool changed = *this->learn_state != s;
-    this->learn_state = s;
-    return changed;
+    return HubSecplus2::received(s);
   }
   void received(LightAction a) { event("received light action %s", LOG_STR_ARG(LightAction_to_string(a))); }
   void received(MotorState s) {
     received_event("motor", MotorState_to_string(s));
     this->motor_state = s;
   }
-  // As RATGDOComponent stores them
-  void received(Openings o) {
-    if (o.flag == 0 || *this->openings != 0) {
-      this->openings = o.count;
-    }
-  }
+  using HubSecplus2::received;
   void received(TtcState s) {
     received_event("ttc", TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN));
-    this->ttc_state = s;
+    HubSecplus2::received(s);
   }
   void received(BatteryState s) {
     received_event("battery", BatteryStateLabels::get_log_str(s));
-    this->battery_state = s;
+    HubSecplus2::received(s);
   }
-  void received(TtcLimit l) { this->ttc_limit = l.seconds; }
-  void received(TtcCountdown c) { this->ttc_countdown = c.seconds; }
-  void received(PairedDeviceCount pdc) { store_paired_count(*this, pdc); }
 #endif
 
   // RATGDOComponent helpers DoorControl calls
@@ -848,6 +822,86 @@ using esphome::ratgdo::DoorState;
 using esphome::ratgdo::FakeHost;
 
 extern "C" {
+// The value of a constant the tests use, from the build (door.py's *_CONSTANTS); -1 if unknown
+int dc_const(const char *name) {
+  using namespace esphome::ratgdo;
+#ifdef PROTOCOL_SECPLUSV2
+  using namespace esphome::ratgdo::secplus2;
+#endif
+  static const struct {
+    const char *name;
+    int value;
+  } NAMED[] = {
+      {"STOPPED_WAIT_MIN_MS", static_cast<int>(EncoderTracker::STOPPED_WAIT_MIN_MS)},
+      {"STOPPED_WAIT_MAX_MS", static_cast<int>(EncoderTracker::STOPPED_WAIT_MAX_MS)},
+      {"ARRIVED_MS", static_cast<int>(EncoderTracker::ARRIVED_MS)},
+#ifdef PROTOCOL_DRYCONTACT
+      {"PULSE_AVERAGE_CHECKS", dry_contact::BeamBreaks::AVERAGE_CHECKS},
+      {"OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT)},
+      {"ASLEEP_SETTLE_MS", static_cast<int>(ASLEEP_SETTLE_MS)},
+      {"PRESS_MS", static_cast<int>(dry_contact::PRESS_MS)},
+      {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
+      {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
+      {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
+      {"REVERSAL_BREAK_MS", dry_contact::BeamBreaks::REVERSAL_MS},
+      {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+      {"GET_STATUS", static_cast<int>(CommandType::GET_STATUS)},
+      {"LEARN", static_cast<int>(CommandType::LEARN)},
+      {"LOCK", static_cast<int>(CommandType::LOCK)},
+      {"DOOR_ACTION", static_cast<int>(CommandType::DOOR_ACTION)},
+      {"LIGHT", static_cast<int>(CommandType::LIGHT)},
+      {"GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES)},
+      {"CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES)},
+      {"TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT)},
+      {"GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY)},
+      {"BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS)},
+      {"OBST_1", static_cast<int>(CommandType::OBST_1)},
+      {"MOTOR_ON", static_cast<int>(CommandType::MOTOR_ON)},
+      {"MOTION", static_cast<int>(CommandType::MOTION)},
+      {"GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS)},
+      {"TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE)},
+      {"TTC_GET_LIMIT", static_cast<int>(CommandType::TTC_GET_LIMIT)},
+      {"TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION)},
+      {"TTC_STATE", static_cast<int>(CommandType::TTC_STATE)},
+      {"TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK)},
+      {"TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS)},
+      {"BATTERY_REPORT_LAG_MS", static_cast<int>(FakeProtocol::BATTERY_REPORT_LAG_MS)},
+      {"BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS)},
+      {"BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS)},
+      {"TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS)},
+      {"TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS)},
+      {"TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS)},
+      {"TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS)},
+      {"TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TTC_CLOSE_AT_RESYNC_S)},
+      {"TTC_COUNT_S_NUM", static_cast<int>(TTC_COUNT_S_NUM)},
+      {"TTC_COUNT_S_DEN", static_cast<int>(TTC_COUNT_S_DEN)},
+      {"TX_MIN_GAP_MS", static_cast<int>(FakeProtocol::TX_MIN_GAP_MS)},
+      {"TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT)},
+      {"TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN)},
+      {"TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING)},
+      {"TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED)},
+      {"TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING)},
+      {"TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY)},
+      {"TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED)},
+      {"TTC_INITIALIZING_DISABLED", static_cast<int>(TtcState::TTC_INITIALIZING_DISABLED)},
+      {"TTC_CLOSING_ALERT", static_cast<int>(TtcState::TTC_CLOSING_ALERT)},
+      {"CLOSE", static_cast<int>(DoorAction::CLOSE)},
+      {"OPEN", static_cast<int>(DoorAction::OPEN)},
+      {"TOGGLE", static_cast<int>(DoorAction::TOGGLE)},
+      {"STOP", static_cast<int>(DoorAction::STOP)},
+      {"OFF", static_cast<int>(LightAction::OFF)},
+      {"ON", static_cast<int>(LightAction::ON)},
+#endif
+  };
+  for (const auto &named : NAMED) {
+    if (std::strcmp(named.name, name) == 0) {
+      return named.value;
+    }
+  }
+  return -1;
+}
 
 FakeHost *dc_new() {
   esphome::g_now = 1000;
@@ -1145,69 +1199,6 @@ int dc_sp2_to_command_type(int value, int def) {
   return static_cast<int>(
       esphome::ratgdo::secplus2::to_CommandType(static_cast<uint16_t>(value), static_cast<CommandType>(def)));
 }
-// The value of a constant the tests use, from the real enums (door.py SP2_CONSTANTS); -1 if unknown
-int dc_const(const char *name) {
-  using namespace esphome::ratgdo;
-  using namespace esphome::ratgdo::secplus2;
-  struct Named {
-    const char *name;
-    int value;
-  };
-  static const Named NAMED[] = {
-      {"GET_STATUS", static_cast<int>(CommandType::GET_STATUS)},
-      {"LEARN", static_cast<int>(CommandType::LEARN)},
-      {"LOCK", static_cast<int>(CommandType::LOCK)},
-      {"DOOR_ACTION", static_cast<int>(CommandType::DOOR_ACTION)},
-      {"LIGHT", static_cast<int>(CommandType::LIGHT)},
-      {"GET_PAIRED_DEVICES", static_cast<int>(CommandType::GET_PAIRED_DEVICES)},
-      {"CLEAR_PAIRED_DEVICES", static_cast<int>(CommandType::CLEAR_PAIRED_DEVICES)},
-      {"TTC_SET_LIMIT", static_cast<int>(CommandType::TTC_SET_LIMIT)},
-      {"GET_BATTERY", static_cast<int>(CommandType::GET_BATTERY)},
-      {"BATTERY_STATUS", static_cast<int>(CommandType::BATTERY_STATUS)},
-      {"OBST_1", static_cast<int>(CommandType::OBST_1)},
-      {"MOTOR_ON", static_cast<int>(CommandType::MOTOR_ON)},
-      {"MOTION", static_cast<int>(CommandType::MOTION)},
-      {"GET_OPENINGS", static_cast<int>(CommandType::GET_OPENINGS)},
-      {"TTC_GET_STATE", static_cast<int>(CommandType::TTC_GET_STATE)},
-      {"TTC_GET_LIMIT", static_cast<int>(CommandType::TTC_GET_LIMIT)},
-      {"TTC_ACTION", static_cast<int>(CommandType::TTC_ACTION)},
-      {"TTC_STATE", static_cast<int>(CommandType::TTC_STATE)},
-      {"TTC_WALL_CONTROL_ACK", static_cast<int>(TTC_WALL_CONTROL_ACK)},
-      {"TTC_RELAYED_QUERY_MS", static_cast<int>(TTC_RELAYED_QUERY_MS)},
-      {"BATTERY_REPORT_LAG_MS", static_cast<int>(FakeProtocol::BATTERY_REPORT_LAG_MS)},
-      {"BATTERY_SETTLED_MS", static_cast<int>(FakeProtocol::BATTERY_SETTLED_MS)},
-      {"BEAM_STATUS_LAG_MS", static_cast<int>(FakeProtocol::BEAM_STATUS_LAG_MS)},
-      {"TTC_ANSWER_DELAY_MS", static_cast<int>(TTC_ANSWER_DELAY_MS)},
-      {"TTC_COUNTING_CHECK_MS", static_cast<int>(TTC_COUNTING_CHECK_MS)},
-      {"TTC_COUNTDOWN_RECENT_MS", static_cast<int>(TTC_COUNTDOWN_RECENT_MS)},
-      {"TTC_READ_BACK_MS", static_cast<int>(TTC_READ_BACK_MS)},
-      {"TTC_CLOSE_AT_RESYNC_S", static_cast<int>(TTC_CLOSE_AT_RESYNC_S)},
-      {"TTC_COUNT_S_NUM", static_cast<int>(TTC_COUNT_S_NUM)},
-      {"TTC_COUNT_S_DEN", static_cast<int>(TTC_COUNT_S_DEN)},
-      {"TX_MIN_GAP_MS", static_cast<int>(FakeProtocol::TX_MIN_GAP_MS)},
-      {"TTC_LIMIT", static_cast<int>(CommandType::TTC_LIMIT)},
-      {"TTC_COUNTDOWN", static_cast<int>(CommandType::TTC_COUNTDOWN)},
-      {"TTC_ENABLED_COUNTING", static_cast<int>(TtcState::TTC_ENABLED_COUNTING)},
-      {"TTC_DISABLED", static_cast<int>(TtcState::TTC_DISABLED)},
-      {"TTC_ENABLED_HOLDING", static_cast<int>(TtcState::TTC_ENABLED_HOLDING)},
-      {"TTC_ENABLED_READY", static_cast<int>(TtcState::TTC_ENABLED_READY)},
-      {"TTC_INITIALIZING_ENABLED", static_cast<int>(TtcState::TTC_INITIALIZING_ENABLED)},
-      {"TTC_INITIALIZING_DISABLED", static_cast<int>(TtcState::TTC_INITIALIZING_DISABLED)},
-      {"TTC_CLOSING_ALERT", static_cast<int>(TtcState::TTC_CLOSING_ALERT)},
-      {"CLOSE", static_cast<int>(DoorAction::CLOSE)},
-      {"OPEN", static_cast<int>(DoorAction::OPEN)},
-      {"TOGGLE", static_cast<int>(DoorAction::TOGGLE)},
-      {"STOP", static_cast<int>(DoorAction::STOP)},
-      {"OFF", static_cast<int>(LightAction::OFF)},
-      {"ON", static_cast<int>(LightAction::ON)},
-  };
-  for (const auto &n : NAMED) {
-    if (std::strcmp(n.name, name) == 0) {
-      return n.value;
-    }
-  }
-  return -1;
-}
 // ttc_countdown_shown(): 1 when the hub shows this countdown in this TtcState
 int dc_ttc_countdown_shown(int state, int seconds) {
   return esphome::ratgdo::ttc_countdown_shown(static_cast<esphome::ratgdo::TtcState>(state),
@@ -1335,32 +1326,6 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
 // An obstruction check, as obstruction_loop() passes it on
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, int awake) {
   return h->protocol_.beam_break(pulses, elapsed_ms, awake);
-}
-// The value of a constant the dry contact tests use, from the build (door.py DRY_CONSTANTS); -1 if
-// unknown
-int dc_dry_const(const char *name) {
-  using namespace esphome::ratgdo;
-  struct Named {
-    const char *name;
-    int value;
-  };
-  static const Named NAMED[] = {
-      {"PULSE_AVERAGE_CHECKS", dry_contact::BeamBreaks::AVERAGE_CHECKS},
-      {"OBSTRUCTION_PULSES_LOWER_LIMIT", static_cast<int>(OBSTRUCTION_PULSES_LOWER_LIMIT)},
-      {"ASLEEP_SETTLE_MS", static_cast<int>(ASLEEP_SETTLE_MS)},
-      {"PRESS_MS", static_cast<int>(dry_contact::PRESS_MS)},
-      {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
-      {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
-      {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
-      {"REVERSAL_BREAK_MS", dry_contact::BeamBreaks::REVERSAL_MS},
-      {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
-  };
-  for (const auto &n : NAMED) {
-    if (std::strcmp(n.name, name) == 0) {
-      return n.value;
-    }
-  }
-  return -1;
 }
 #endif
 

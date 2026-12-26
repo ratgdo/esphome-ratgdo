@@ -6,6 +6,7 @@ from collections.abc import Callable
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import shutil
 import threading
 from typing import NamedTuple, Self
@@ -107,7 +108,6 @@ SECPLUS2_ONLY = {
     "dc_set_clock",
     "dc_ttc_countdown_shown",
     "dc_sp2_rx_flood",
-    "dc_const",
     "dc_sp2_transmit",
     "dc_sp2_query_status",
     "dc_sp2_command",
@@ -145,7 +145,6 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
-    "dc_dry_const",
 }
 ENCODER_ONLY = {
     "de_sync",
@@ -255,6 +254,11 @@ def build(variant: str, out_dir: Path) -> Path:
             str(HERE / "contract_checks.cpp"),
             str(COMPONENT / "encoder_input.cpp"),
             str(COMPONENT / "obstruction_input.cpp"),
+            *(
+                [str(COMPONENT / "hub_secplus2.cpp")]
+                if "-DPROTOCOL_SECPLUSV2" in VARIANTS[variant]
+                else []
+            ),
             str(COMPONENT / "ttc_limit_options.cpp"),
             str(COMPONENT / "text_sensor" / "ttc_close_at.cpp"),
             str(real / "esphome" / "core" / "time.cpp"),
@@ -365,7 +369,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
-        "dc_dry_const": ([ctypes.c_char_p], ctypes.c_int),
         "dc_dry_beam_break": (
             [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
             ctypes.c_int,
@@ -633,8 +636,11 @@ class Door:
 
     def soft_stop_steps(self, n: int, direction: int) -> Door:
         """n steps at a real door's pace: 150 ms apart, then the soft-stop slowdown into the end
-        (SOFT_STOP_GAPS), starting now."""
-        self.steps(n - len(SOFT_STOP_GAPS), direction, 150)
+        (soft_stop()), starting now."""
+        return self.steps(n - len(SOFT_STOP_GAPS), direction, 150).soft_stop(direction)
+
+    def soft_stop(self, direction: int) -> Door:
+        """The last steps of a full move, SOFT_STOP_GAPS apart."""
         for gap in SOFT_STOP_GAPS:
             self.wait(gap).steps(1, direction)
         return self
@@ -1117,6 +1123,11 @@ class Door:
         """The text of each log line with needle in it, level letter first."""
         return [e.text for e in self.logs(needle, mark)]
 
+    def ttc_log_texts(self, what: str = "", mark: int = 0) -> list[str]:
+        """log_texts() of auto close, without the hub's line for each report ("TTC limit=300s")."""
+        report = re.compile(r"D TTC \w+=")
+        return [t for t in self.log_texts(f" TTC {what}", mark) if not report.match(t)]
+
     def trace(self, mark: int = 0) -> str:
         """The events as text, for assertion messages."""
         return "\n".join(str(e) for e in self.since(mark))
@@ -1231,7 +1242,7 @@ SP2_CONSTANTS = {
     "ON": ON,
 }
 
-# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_dry_const())
+# Dry contact obstruction checks (BeamBreaks), checked against the build (dc_const())
 PULSE_AVERAGE_CHECKS = (
     40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
 )
@@ -1261,6 +1272,16 @@ DRY_CONSTANTS = {
     "HOLD_MS": HOLD_MS,
     "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
     "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
+}
+# EncoderTracker's waits: the shortest and the longest for the next step before the door has stopped, and
+# how long a door at an end has not moved once it has arrived
+STOPPED_WAIT_MIN_MS = 2000
+STOPPED_WAIT_MAX_MS = 10000
+ARRIVED_MS = 500
+ENCODER_CONSTANTS = {
+    "STOPPED_WAIT_MIN_MS": STOPPED_WAIT_MIN_MS,
+    "STOPPED_WAIT_MAX_MS": STOPPED_WAIT_MAX_MS,
+    "ARRIVED_MS": ARRIVED_MS,
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16

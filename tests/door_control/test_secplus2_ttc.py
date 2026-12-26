@@ -117,7 +117,7 @@ def test_hold_refused_until_ttc_is_enabled(sp2: Door, state: int, label: str) ->
     sp2.ttc_hold(True).wait(60000)
     assert sp2.transmits(m) == []
     assert sp2.published(m, "ttc ") == [f"ttc {label}"]
-    assert sp2.log_texts(" TTC ", m) == [f"W TTC hold not sent: TTC state is {label}"]
+    assert sp2.ttc_log_texts(mark=m) == [f"W TTC hold not sent: TTC state is {label}"]
 
 
 def test_hold_refused_when_the_reply_shows_ttc_turned_off(sp2: Door) -> None:
@@ -167,7 +167,7 @@ def test_sync_ttc_query_retried_while_unanswered(sp2: Door) -> None:
         f"5000 {QUERY}",
         f"10000 {QUERY}",
     ]
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "D TTC state queries at sync went unanswered; the opener may not have TTC"
     ]
 
@@ -356,7 +356,7 @@ def test_hold_confirm_survives_an_unchanged_report(sp2: Door) -> None:
     assert ttc_packets(sp2, m, t0) == expected
     sp2.ttc_state(READY).wait(60000)
     assert ttc_packets(sp2, m, t0) == expected
-    assert sp2.log_texts(" TTC ", m) == []
+    assert sp2.ttc_log_texts(mark=m) == []
 
 
 def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
@@ -372,7 +372,7 @@ def test_hold_not_confirmed_is_logged(sp2: Door) -> None:
         f"6650 {QUERY}",
         f"11650 {QUERY}",
     ]
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "W TTC hold ON not confirmed: the opener reports Counting"
     ]
     assert sp2.published(m, "ttc ") == ["ttc Counting"]
@@ -382,7 +382,7 @@ def test_unanswered_queries_after_a_toggle_are_logged_once(sp2: Door) -> None:
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     hold(sp2, True, COUNTING).wait(60000)
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "W TTC state queries after a hold toggle went unanswered"
     ]
 
@@ -401,7 +401,7 @@ def test_one_hold_request_at_a_time(sp2: Door, second: bool) -> None:
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     hold(sp2, True, COUNTING).wait(200).ttc_hold(second)
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "W TTC hold not sent: the last TTC request is not finished"
     ]
     sp2.wait(1500).ttc_state(HOLDING).wait(60000)
@@ -418,7 +418,7 @@ def test_queued_toggle_keeps_the_request_until_confirmed(sp2: Door) -> None:
     ttc_report(sp2, COUNTING)
     m = sp2.mark()
     hold(sp2, True, COUNTING).line_busy().wait(5000).ttc_hold(False)
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "W TTC hold not sent: the last TTC request is not finished"
     ]
     sp2.line_busy(False).wait(1600).ttc_state(HOLDING)
@@ -434,7 +434,7 @@ def test_toggle_dropped_by_a_stuck_line_ends_the_request(sp2: Door) -> None:
     ttc_report(sp2, COUNTING).ttc_limit(600)
     m = sp2.mark()
     hold(sp2, True, COUNTING).line_busy().wait(11000)
-    assert sp2.log_texts(" TTC ", m) == ["W TTC hold toggle dropped"]
+    assert sp2.ttc_log_texts(mark=m) == ["W TTC hold toggle dropped"]
     assert sp2.published(m, "ttc ") == ["ttc Counting"]
     sp2.line_busy(False)
     m = sp2.mark()
@@ -488,7 +488,7 @@ def test_undecoded_reply_ends_the_hold_request(
     sp2.ttc_hold(True).wait(REPLY_MS)
     m = sp2.mark()
     sp2.ttc_state(lead).wait(lead_ms).ttc_state(UNDECODED).wait(60000)
-    assert sp2.log_texts(" TTC ", m) == [
+    assert sp2.ttc_log_texts(mark=m) == [
         "W TTC hold request ended: unknown TTC state 0x05"
     ]
     assert sp2.published(m, "ttc ") == ["ttc Counting"]
@@ -515,7 +515,7 @@ def test_undecoded_byte_while_a_packet_waits_keeps_the_request(
     sp2.ttc_state(UNDECODED).line_busy(False).wait(REPLY_MS).ttc_state(COUNTING)
     sp2.wait(1600)
     assert names(sp2, m) == sent
-    assert sp2.log_texts(" TTC ", m) == ["D Unknown TTC state 0x05"]
+    assert sp2.ttc_log_texts(mark=m) == ["D Unknown TTC state 0x05"]
 
 
 def test_report_waits_unread_while_a_release_waits_for_the_line(sp2: Door) -> None:
