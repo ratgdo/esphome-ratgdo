@@ -46,7 +46,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void received(ObstructionState obstruction_state);
   // A beam pin reading; a clear one (pulses) shows the sensor is wired
   void pin_obstruction(bool obstructed);
-  // One obstruction check from obstruction_loop() at now: pulses counted over elapsed_ms, awake when
+  // One obstruction check from ObstructionInput::loop() at now: pulses counted over elapsed_ms, awake when
   // the sensor has not read asleep for the last ASLEEP_SETTLE_MS, and line_high reads the line when
   // no pulse came. gap_us as in ObstructionInput. Returns whether the sensor read asleep
   template<typename ReadLine>
@@ -141,10 +141,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
 #endif
   bool moving_(DoorState state);
   // How long a full move that way takes, in seconds; 0 for unknown
-  float duration_(bool opens) { return *this->duration_value_(opens); }
-  auto &duration_value_(bool opens) {
-    return opens ? this->host_()->opening_duration : this->host_()->closing_duration;
-  }
+  float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
   float move_ms_(float delta);
   DoorState effective_state_();

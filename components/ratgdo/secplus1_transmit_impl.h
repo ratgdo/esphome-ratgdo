@@ -1,13 +1,11 @@
 #pragma once
 
-// Definitions for Secplus1Transmit (secplus1_transmit.h). secplus1.cpp defines
-// RATGDO_SECPLUS1_TRANSMIT_IMPL and includes this once; the guard keeps it out of the main.cpp
-// ESPHome generates, which includes every header in the component. The including file supplies
-// millis() and TAG.
-// Host supplies last_rx_, flags_.is_0x37_panel, emulating(), enqueue_transmit_() (this one, or one that
-// calls it), door_press_ruled_out(), on_send() and send_byte().
+// Definitions for Secplus1Transmit (secplus1_transmit.h). Compiled once, by secplus1.cpp, which supplies millis() and
+// TAG.
+// Host supplies last_rx_, flags_.is_0x37_panel, emulating(), enqueue_transmit_() (this one, or one that calls it),
+// door_press_ruled_out(), on_send() and send_byte().
 
-#ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus1_transmit.h"
 
@@ -127,4 +125,4 @@ template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
 
 }  // namespace esphome::ratgdo::secplus1
 
-#endif  // RATGDO_SECPLUS1_TRANSMIT_IMPL
+#endif  // RATGDO_IMPL

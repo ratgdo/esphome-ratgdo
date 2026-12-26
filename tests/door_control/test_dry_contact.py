@@ -13,7 +13,6 @@ from .door import (
     CLOSE_PLAN_SETTLE_MS,
     OBSTRUCTION_RATE,
     OBSTRUCTION_READ_MS,
-    PERIOD_US,
     PRESS_MS,
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
@@ -1242,7 +1241,7 @@ def test_obstruction_read_after_the_release_still_calls_off_the_open_run_again(
     dry: Door, read_ms: int
 ) -> None:
     """The beam breaks just before the Open would run again (600 ms after its first press), and
-    obstruction_loop() counts it as the reversal up to 145 ms later, after that moment: with a sensor
+    ObstructionInput::loop() counts it as the reversal up to 145 ms later, after that moment: with a sensor
     fitted the second press waits for that read, so the reversal calls it off."""
     opening(dry.obstruction_sensor())
     m = dry.mark()
@@ -1282,12 +1281,9 @@ def test_an_open_run_again_waits_for_the_obstruction_read_while_the_beam_is_clea
     ], dry.trace(m)
 
 
-def test_a_beam_break_not_yet_counted_when_the_open_is_due_still_calls_it_off(
-    dry: Door,
-) -> None:
-    """The beam breaks 100 ms after the Open's second press was due, so that press comes out of its
-    wait with the beam blocked for one check only: it waits once more, and the reversal, counted at
-    the next check, calls it off. Sent then, it would stop the reversing door."""
+def test_a_beam_break_read_just_before_the_open_is_due_calls_it_off(dry: Door) -> None:
+    """The check that reads the break comes 10 ms before the Open's second press would go out: the
+    reversal calls it off. Sent then, it would stop the reversing door."""
     opening(dry.obstruction_sensor())
     m = dry.mark()
     open_at_rest(dry).wait(RERUN_MS + 90).obstruction_checks(100, 0, line_high=True)
@@ -1296,29 +1292,14 @@ def test_a_beam_break_not_yet_counted_when_the_open_is_due_still_calls_it_off(
     assert dry.states(m) == ["STOPPED", "CLOSING", "OPENING"], dry.trace(m)
 
 
-@pytest.mark.parametrize("beam", [OBSTRUCTION_RATE, 13])
-def test_a_glitch_when_the_open_is_due_delays_it_once(dry: Door, beam: int) -> None:
-    """The beam flickers for one check as the Open's second press is due, and then reads clear, or
-    sits on the threshold: the press goes out after one more wait, not held any longer."""
-    opening(learn_obstruction_rate(dry.obstruction_sensor()))
-    m = dry.mark()
-    flickers(open_at_rest(dry).wait(RERUN_MS + 90), [10])
-    dry.obstruction_checks(300, beam, gap_us=2 * PERIOD_US).wait(6000)
-    assert pulses(dry, m) == [
-        *press(4000),
-        *press(7000),
-        *press(7000 + RERUN_MS + 2 * OBSTRUCTION_READ_MS),
-    ], dry.trace(m)
-
-
 def test_a_flickering_beam_does_not_hold_a_waiting_press_back(dry: Door) -> None:
-    """The beam reads blocked each time the wait ends: the press still goes out after the second wait."""
+    """No gap is long enough for a beam break: the press goes out after its one wait."""
     opening(learn_obstruction_rate(dry.obstruction_sensor()))
     m = dry.mark()
     open_at_rest(dry).wait(RERUN_MS + 90)
     for _ in range(20):
         flickers(dry, [10]).obstruction_checks(100, OBSTRUCTION_RATE)
-    assert pulses(dry, m)[4:] == press(7000 + RERUN_MS + 2 * OBSTRUCTION_READ_MS), (
+    assert pulses(dry, m)[4:] == press(7000 + RERUN_MS + OBSTRUCTION_READ_MS), (
         dry.trace(m)
     )
 
@@ -1335,20 +1316,16 @@ def test_a_stop_during_the_obstruction_read_wait_goes_out_and_the_open_does_not(
     assert pulses(dry, m) == [*press(4000), *press(7000), *press(7650)], dry.trace(m)
 
 
-@pytest.mark.parametrize("break_ms", [-50, 20, 500])
+@pytest.mark.parametrize("break_ms", [20, 500])
 def test_a_beam_break_counted_after_the_stop_went_out_leaves_the_door_stopped(
     dry: Door, break_ms: int
 ) -> None:
-    """The beam breaks around a Stop that goes out at once, and counts only after it: the press has
-    stopped the door, reversing or not, so it settles to STOPPED where it is."""
+    """The beam breaks soon after a Stop went out: the press has stopped the door, reversing or not, so it
+    settles to STOPPED where it is."""
     dry.durations(10, 10).obstruction_sensor().open_limit(True)
     learn_obstruction_rate(dry)
     m = dry.mark()
-    dry.close().wait(100).open_limit(False).wait(2000 + min(break_ms, 0))
-    if break_ms < 0:
-        flickers(dry, [10]).stop()
-    else:
-        dry.stop().wait(break_ms)
+    dry.close().wait(100).open_limit(False).wait(2000).stop().wait(break_ms)
     dry.obstruction_checks(300, 0, line_high=True)
     stopped_at = dry.position
     dry.wait(3000)

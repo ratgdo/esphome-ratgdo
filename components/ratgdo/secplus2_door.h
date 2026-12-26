@@ -131,7 +131,10 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
   // Secplus2::sync() calls this before its first sync_pass_()
-  void sync_started() { this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false; }
+  void sync_started() {
+    this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false;
+    this->sync_retries_ = 0;
+  }
   // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
   void sync_reply_received() {
     this->door_flags_.sync_settled |= this->door_flags_.sync_probe_unanswered;
@@ -291,11 +294,12 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
   // Largest first, so no padding is left between them
-  uint32_t last_tx_ms_{0};
   CommandQueue queue_;
   DoorFlags door_flags_{};
+  ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
   ShortTime sync_probe_ms_;
   ShortTime line_busy_since_ms_;
+  uint8_t sync_retries_{0};  // how often this sync has asked again
 };
 
 }  // namespace esphome::ratgdo::secplus2

@@ -1,16 +1,14 @@
 #pragma once
 
-// Definitions for Secplus1Door (secplus1_door.h). secplus1.cpp defines RATGDO_SECPLUS1_DOOR_IMPL and
-// includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
-// header in the component. The including file supplies what door_control_impl.h lists for
-// DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
-// Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(),
-// transmit_byte_(), emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received()
-// for each state, obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
+// Definitions for Secplus1Door (secplus1_door.h). Compiled once, by secplus1.cpp, which supplies what
+// door_control_impl.h lists for DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
+// Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(), transmit_byte_(),
+// emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received() for each state,
+// obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
 // DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
 // door_command_removed().
 
-#ifdef RATGDO_SECPLUS1_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "beam_rule.h"
 #include "secplus1_door.h"
@@ -482,4 +480,4 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
 
 }  // namespace esphome::ratgdo::secplus1
 
-#endif  // RATGDO_SECPLUS1_DOOR_IMPL
+#endif  // RATGDO_IMPL

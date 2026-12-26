@@ -6,7 +6,7 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOLock : public lock::Lock, public RATGDOClient {
+class RATGDOLock final : public lock::Lock, public RATGDOClient {
  public:
   void control(const lock::LockCall &call) override {
     // LockCall::perform() clears a state the traits do not support and still calls control()

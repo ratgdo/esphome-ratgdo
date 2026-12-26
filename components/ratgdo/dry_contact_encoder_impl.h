@@ -1,10 +1,9 @@
 #pragma once
 
 // Definitions of DryContactEncoder (dry_contact_encoder.h). Compiled once, with DoorControl's definitions, by
-// door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard keeps them out
-// of ESPHome's main.cpp).
+// door_control.cpp, which supplies TAG.
 
-#ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
+#ifdef RATGDO_IMPL
 
 #include "dry_contact_door.h"
 
@@ -36,9 +35,8 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
       }
     } else {
       // The single button stops the opener (or reverses it, on some): what comes next waits for it to settle, and
-      // the encoder sees where it goes. An Open right after a Close or a Toggle stops the door, or starts one whose
-      // opener missed that press: it runs again once the door is at rest
-      door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
+      // the encoder sees where it goes. An Open runs again once the door is at rest, unless that is at OPEN
+      door.set_pending_(action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
       // The press stops the door rather than moving it the named way: its coast is not a wrong way
       door.encoder_.intend(0);
       way = 0;
@@ -101,6 +99,11 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
   if (opening == wants_open) {
     // The intent stays set, so a reversal mid-travel (confirmed after EncoderTracker::REVERSAL_STEPS
     // opposite steps) is corrected too. check_encoder_stopped() clears it when the move ends
+    if (door.encoder_.stop_missed()) {
+      // The press turned the door the way that waited: it does not go again once someone else stops the door,
+      // and a later turn is not corrected, as it is the opener's or someone else's
+      door.clear_pending_();
+    }
     return;
   }
   if (!wants_open && *door.obstruction_state == ObstructionState::OBSTRUCTED) {
@@ -117,8 +120,12 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
   // Toggle stopped. A Stop, Open or Close replaces the retry and counts on this STOP
   door.set_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION, CORRECTION_STOP_DELAY_MS,
                    [&door] { door.door_action(DoorAction::STOP); });
-  // Retry once the encoder reports the door stopped
-  door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
+  // Retry once the encoder reports the door stopped. The STOP of a move to a position is timed anew then
+  if (door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION)) {
+    door.set_pending_(DoorPending::RETRY_POSITION);
+  } else {
+    door.set_pending_(wants_open ? DoorPending::RETRY_OPEN : DoorPending::RETRY_CLOSE);
+  }
 }
 
 template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
@@ -134,4 +141,4 @@ template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_PRESSES_IMPL
+#endif  // RATGDO_IMPL

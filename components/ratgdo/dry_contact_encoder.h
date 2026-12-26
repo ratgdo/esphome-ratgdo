@@ -86,9 +86,10 @@ class DryContactEncoder {
     return state;
   }
   // Also once the encoder has counted the opener's reversal as a wrong-way start and the correction of the
-  // close waits
+  // close, or of a move down, waits
   template<typename Door> static bool is_closing(Door &door) {
-    return *door.door_state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE;
+    return *door.door_state == DoorState::CLOSING || door.door_pending_ == DoorPending::RETRY_CLOSE ||
+           (door.door_pending_ == DoorPending::RETRY_POSITION && door.door_pending_position_ < door.door_position);
   }
   template<typename Door> static bool came_down(Door &door) { return door.encoder_.came_down(); }
   // The count shows a reversal: an OPENING is never only assumed

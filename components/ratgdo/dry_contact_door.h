@@ -20,10 +20,9 @@ static constexpr uint32_t PRESS_MS = 500;
 // and counted it after 100 ms)
 static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
-// beam break just before it is read by obstruction_loop() up to two checks later (a check comes
+// beam break just before it is read by ObstructionInput::loop() up to two checks later (a check comes
 // once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
-// at the break can still read clear). One read but not (yet) counted as the reversal makes the
-// press wait this long once more: the opener's reversal is usually counted by then and calls it off
+// at the break can still read clear)
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 // How long a door counts as moving after a press that starts it: the limit switch or the encoder shows it later.
 // If the opener missed the press, no repeat of it is sent until then. Without an encoder also the wait before the
@@ -59,6 +58,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   friend DryContactSource;
 
  public:
+  // The opener has separate Open and Close terminals wired to the discrete outputs
+  void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
   // Presses the outputs for action; while a press is held or just released, the action waits
   // and goes out as a press of its own once the line has been low PRESS_RELEASE_MS. The last
   // action to wait is the one sent
@@ -74,9 +75,8 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With discrete_controls; a stopped opener answers the single button by reversing its last move.
   // The board's discrete outputs are configured either way, so a pin alone does not say
   bool has_output_for(DoorAction action) {
-    return this->host_()->discrete_controls_ &&
-           ((action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) ||
-            (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
+    return this->discrete_controls_ && ((action == DoorAction::OPEN && this->host_()->discrete_open_pin_ != nullptr) ||
+                                        (action == DoorAction::CLOSE && this->host_()->discrete_close_pin_ != nullptr));
   }
 
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
@@ -141,28 +141,16 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // door as a press of its single button
   template<typename Door> static void wall_button_pressed(Door &door);
   // Runs what is due now; while the door closes with an obstruction sensor fitted, on TIMER after
-  // OBSTRUCTION_READ_MS, once obstruction_loop() has read a beam break from just before now, so the
+  // OBSTRUCTION_READ_MS, once ObstructionInput::loop() has read a beam break from just before now, so the
   // opener's reversal can call it off (opener_reversed()). run captures nothing, so the callback
   // stays within the scheduler's inline storage
   template<uint32_t TIMER, typename Door, typename Run>
   static void after_obstruction_read(Door &door, DoorAction command, Run run) {
     if (door.flags_.obstruction_sensor_detected && is_closing(door)) {
-      wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ true);
+      door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command] { Run{}(door, command); });
     } else {
       run(door, command);
     }
-  }
-  // With again, waits once more if the beam is blocked but not long enough to count: the next checks
-  // usually read it clear or count it. Only once, so a flickering beam cannot hold a Stop back
-  template<uint32_t TIMER, typename Run, typename Door>
-  static void wait_for_obstruction_read(Door &door, DoorAction command, bool again) {
-    door.set_timeout(TIMER, OBSTRUCTION_READ_MS, [&door, command, again] {
-      if (again && door.protocol_.beam_.undecided()) {
-        wait_for_obstruction_read<TIMER, Run>(door, command, /* again= */ false);
-      } else {
-        Run{}(door, command);
-      }
-    });
   }
   // Drives action's outputs high, then releases them after PRESS_MS
   void press_(DoorAction action);
@@ -176,14 +164,15 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  // The small members after it fill its padding
-  [[no_unique_address]] BeamBreaks beam_{};
   // Bit fields: as two bytes they would cost 4 bytes of RAM
   // The action whose press holds the outputs or has just released them (TIMEOUT_DRY_CONTACT_PRESS
   // pending); UNKNOWN once the line is free
   DoorAction pressed_ : 4 {DoorAction::UNKNOWN};
   // The action waiting for that press to end, UNKNOWN for none
   DoorAction waiting_ : 4 {DoorAction::UNKNOWN};
+  bool discrete_controls_{false};
+  // Last: the small members above fill the word that DryContactSwitches' small members start
+  BeamBreaks beam_{};
 };
 
 }  // namespace esphome::ratgdo::dry_contact

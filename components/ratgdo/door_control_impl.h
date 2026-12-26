@@ -1,8 +1,8 @@
 #pragma once
-// Definitions of DoorControl (door_control.h). Compiled once, by door_control.cpp, which defines
-// RATGDO_DOOR_CONTROL_IMPL and has TAG, the scheduler IDs and the logging macros in scope.
-// ESPHome includes every component header in main.cpp, where none of these exist, so without the
-// define this file is empty.
+// Definitions of DoorControl (door_control.h). Compiled once, by door_control.cpp, which has TAG, the
+// scheduler IDs and the logging macros in scope.
+// ESPHome includes every component header in main.cpp, where none of these exist, so every _impl.h is
+// empty without RATGDO_IMPL. The .cpp that compiles it defines that ahead of its first _impl.h.
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STATE, LOG_STR_ARG, DoorState_to_string,
@@ -12,7 +12,7 @@
 // Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
 // door header (DoorProtocolContract), and what a door encoder adds is a call into the base,
 // DoorEncoder (door_encoder.h), which has an answer for a board without one.
-#ifdef RATGDO_DOOR_CONTROL_IMPL
+#ifdef RATGDO_IMPL
 
 #include "door_control.h"
 
@@ -282,8 +282,11 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   if (!command_waits(pending)) {
     return;
   }
-  if (pending == DoorPending::POSITION) {
+  if (pending == DoorPending::POSITION || pending == DoorPending::RETRY_POSITION) {
     this->door_move_to_position(host.door_pending_position_);
+    if (pending == DoorPending::RETRY_POSITION) {
+      protocol_t<Host>::direction_intended(host, 0);  // sent once, as the other retries
+    }
     return;
   }
   const bool open = pending == DoorPending::OPEN || pending == DoorPending::RETRY_OPEN;
@@ -556,9 +559,12 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, where the opener's report would have answered it
-  const bool again =
-      protocol_t<Host>::STOP_WAIT_FROM_SEND && !there && state != *host.door_state && state == way_for(delta > 0);
-  if ((this->moving_(state) && !again) || this->door_command_pending()) {
+  bool stop_first = this->moving_(state);
+  if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+    const bool again = !there && state != *host.door_state && state == way_for(delta > 0);
+    stop_first = stop_first && !again;
+  }
+  if (stop_first || this->door_command_pending()) {
     host.door_pending_position_ = position;
     this->stop_then_(DoorPending::POSITION);
     return;
@@ -648,7 +654,12 @@ template<typename Host> void DoorControl<Host>::set_door_position(float position
 
 template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float duration) {
   ESP_LOGD(TAG, "Set %s duration: %.1fs", LOG_STR_ARG(DoorState_to_string(way_for(opens))), duration);
-  this->duration_value_(opens) = duration;
+  // Two types when only one of them has a number entity
+  if (opens) {
+    this->host_()->opening_duration = duration;
+  } else {
+    this->host_()->closing_duration = duration;
+  }
 }
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
@@ -669,4 +680,4 @@ template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks()
 
 }  // namespace esphome::ratgdo
 
-#endif  // RATGDO_DOOR_CONTROL_IMPL
+#endif  // RATGDO_IMPL

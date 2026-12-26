@@ -171,8 +171,9 @@ position, all on the device's clock. Erase the flash before a run that judges le
 encoder range.
 
 The model: a press while moving stops the door, a press while stopped runs it the opposite way of the
-last move. ratgdo sends one press for an Open while closing, because it expects a single-button opener
-to reverse, so the model stops there and the door ends STOPPED. That is a model difference, not a
+last move. For an Open while closing, a build with an encoder presses again once the door is at rest,
+so the door ends OPEN. Without an encoder ratgdo sends one press, because it expects a single-button
+opener to reverse: the model stops there and the door ends STOPPED. That is a model difference, not a
 finding; `fk::g_close_reverses = true` models an opener that reverses.
 
 `fk::ignore_presses(1)` makes the opener miss the next press, `fk::g_refuse_blocked = true` makes it refuse to go down with
@@ -267,8 +268,7 @@ on a board whose code differs.
 - A PR that touches a saved struct: same size, field order and offsets, same preference key, same length
   in the load and the save. Then calibrations survive the update.
 - A PR that removes timers or subscribers: every timer id still unique, set and cancel use the same id, and
-  no "already has a subscriber" or "no room for a subscriber" error at boot with every optional entity in the
-  build.
+  no "no room for a subscriber" error at boot with every optional entity in the build.
 - When a parent's fix is merged forward, diff the functions the finished rows ran through. Only rows
   whose code changed need a rerun, and the report names the head each row ran on.
 

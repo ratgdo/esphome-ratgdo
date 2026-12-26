@@ -1,12 +1,10 @@
 #pragma once
 
-// Definitions for Secplus2Receive (secplus2_receive.h). secplus2.cpp defines
-// RATGDO_SECPLUS2_RECEIVE_IMPL and includes this once; the guard keeps it out of the main.cpp
-// ESPHome generates, which includes every header in the component. The including file supplies TAG
-// and millis().
+// Definitions for Secplus2Receive (secplus2_receive.h). Compiled once, by secplus2.cpp, which supplies TAG and
+// millis().
 // Host supplies uart_ (available() and read()), print_packet_() and decode_packet_().
 
-#ifdef RATGDO_SECPLUS2_RECEIVE_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus2_receive.h"
 
@@ -66,4 +64,4 @@ template<typename Host> optional<Command> Secplus2Receive<Host>::read_command_()
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_RECEIVE_IMPL
+#endif  // RATGDO_IMPL

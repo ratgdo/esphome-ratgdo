@@ -112,7 +112,9 @@ def main() -> int:
     component_dir = source_dir / "esphome" / COMPONENT
     entries = [
         entry
-        for entry in json.loads(find_compile_commands(options.build_dir).read_text())
+        for entry in json.loads(
+            find_compile_commands(options.build_dir).read_text(encoding="utf-8")
+        )
         if Path(entry["file"]).resolve().is_relative_to(component_dir)
     ]
     if not entries:
@@ -140,7 +142,7 @@ def main() -> int:
     failed = 0
     seen: set[str] = set()
     with ThreadPoolExecutor(options.jobs) as pool:
-        for source, result in zip(sources, pool.map(check, sources)):
+        for source, result in zip(sources, pool.map(check, sources), strict=True):
             name = COMPONENT / source.relative_to(component_dir)
             if not result.returncode:
                 print(f"ok {name}")

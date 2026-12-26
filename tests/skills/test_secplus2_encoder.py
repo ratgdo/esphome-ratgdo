@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from pathlib import Path
 import re
 
 import pytest
@@ -1263,8 +1264,10 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
         ("B", "[E][fake_secplus2:350]: model: OPEN plan dropped (event queue full)"),
         (
             "B",
-            "[E][fake_secplus2:496]: play: door nibble not 1-5 at offset 7 in "
-            "'1500:3,900:7'; spec rejected, nothing scheduled",
+            (
+                "[E][fake_secplus2:496]: play: door nibble not 1-5 at offset 7 in "
+                "'1500:3,900:7'; spec rejected, nothing scheduled"
+            ),
         ),
         ("B", "[E][fake_secplus2:359]: model: play plan dropped (event queue full)"),
         ("B", "[W][fake_secplus2:207]: event 1 (a=2) held back 512 ms by a busy line"),
@@ -1753,11 +1756,13 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         return procs[-1]
 
     async def restart():
-        with open(procs[0].cap, "w") as f:
-            f.write("[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part")
+        Path(procs[0].cap).write_text(
+            "[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part",
+            encoding="utf-8",
+        )
         await real_sleep(0.05)
         run.ev("A", "API", "reconnected")
-        with open(procs[0].cap, "a") as f:
+        with Path(procs[0].cap).open("a", encoding="utf-8") as f:
             f.write("ial Encoder line\n")
         procs[0].returncode = 0
 

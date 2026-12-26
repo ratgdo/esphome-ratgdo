@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
+from .door import SOFT_STOP_GAPS, Door, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -620,7 +620,6 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     assert opener.position == end, dc.trace(opener.mark)
 
 
-@known_bug("the Open only stops the door")
 @pytest.mark.parametrize("open_after_ms", [1500, 6000])
 @pytest.mark.parametrize("first", ["toggle", "close"])
 def test_open_stops_a_closing_door_and_then_opens_it(
@@ -642,14 +641,7 @@ def test_open_stops_a_closing_door_and_then_opens_it(
     ("first", "way", "then", "presses"),
     [
         pytest.param("close", -1, "open", ["CLOSE", "OPEN"], id="open"),
-        pytest.param(
-            "open",
-            +1,
-            "close",
-            ["OPEN", "STOP"],
-            id="close",
-            marks=known_bug("the Close waits on and starts the stopped door again"),
-        ),
+        pytest.param("open", +1, "close", ["OPEN", "STOP"], id="close"),
     ],
 )
 def test_a_door_the_press_turned_is_not_started_again_once_a_remote_stops_it(
@@ -680,7 +672,6 @@ def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
     assert dc.state == "STOPPED", dc.trace(opener.mark)
 
 
-@known_bug("the corrected move runs to the end")
 @pytest.mark.parametrize("start_ms", [70, 250, 400])
 @pytest.mark.parametrize(
     ("at", "last_direction", "target"), [(47, +1, 80), (60, -1, 30)], ids=["up", "down"]

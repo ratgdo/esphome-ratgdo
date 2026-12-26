@@ -1,9 +1,8 @@
 #pragma once
 
-// Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG and the Host
+// Secplus2Door's definitions, compiled once, by secplus2.cpp, which supplies TAG and the Host
 
-#ifdef RATGDO_SECPLUS2_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "esphome/core/helpers.h"
 #include "secplus2_door.h"
@@ -168,7 +167,7 @@ template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
 }
 
 template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) {
-  if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
+  if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
     return true;
   }
   Command cmd;
@@ -192,7 +191,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
     }
     return false;
   }
-  this->last_tx_ms_ = now;
+  this->last_tx_ms_.set(now);
   this->door_flags_.line_busy = false;
   if (probe && !this->door_flags_.sync_probe_unanswered) {
     // A sync counts as unanswered only once a sync query went out and its answer is overdue
@@ -363,4 +362,4 @@ template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAct
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_DOOR_IMPL
+#endif  // RATGDO_IMPL

@@ -94,8 +94,6 @@ class RATGDOComponent : public Component,
   void dump_config() override;
   void on_shutdown() override;
 
-  void obstruction_loop();
-
   // The observables first: DoorControl uses them most, and those near the start of the component take less flash
 
   // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
@@ -112,8 +110,8 @@ class RATGDOComponent : public Component,
 
   // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
   float full_move_start{-1};
-  SingleObservable<float> opening_duration{0};
-  SingleObservable<float> closing_duration{0};
+  SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED> opening_duration{0};
+  SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED> closing_duration{0};
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
@@ -195,7 +193,6 @@ class RATGDOComponent : public Component,
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void set_light(bool on);
-  LightState get_light_state() const;
 
   // lock
   void set_lock(bool locked);

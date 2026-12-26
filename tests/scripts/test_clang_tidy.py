@@ -15,7 +15,7 @@ COVER = "src/esphome/components/ratgdo/cover/ratgdo_cover.cpp"
 
 
 def fake_tool(path: Path, body: str) -> None:
-    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
+    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n", encoding="utf-8")
     path.chmod(0o755)
 
 

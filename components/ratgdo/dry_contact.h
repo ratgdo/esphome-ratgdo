@@ -48,18 +48,12 @@ class DryContact final : public DryContactDoor<DryContact> {
     setup_released(pin);
   }
 
-  // The opener has separate Open and Close terminals wired to the discrete outputs
-  void set_discrete_controls(bool discrete) { this->discrete_controls_ = discrete; }
-
  protected:
   static void setup_released(InternalGPIOPin *pin) {
     // Level first: ESP32 drives the pin as soon as it is an output, and an inverted one would press briefly
     pin->digital_write(false);
     setup_output_pin(pin, false);
   }
-
-  // First: it fills the padding after DryContactDoor's small members
-  bool discrete_controls_{false};
 
   // Pointers (4-byte aligned)
   InternalGPIOPin *discrete_open_pin_{nullptr};

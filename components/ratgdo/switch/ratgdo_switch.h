@@ -26,7 +26,9 @@ class RATGDOSwitch : public switch_::Switch, public RATGDOClient, public Compone
  protected:
   SwitchType switch_type_;
   GPIOPin *pin_;
-  ESPPreferenceObject pref_;
+#ifdef RATGDO_USE_ENCODER
+  ESPPreferenceObject pref_;  // of the Encoder Reverse switch
+#endif
 };
 
 }  // namespace esphome::ratgdo

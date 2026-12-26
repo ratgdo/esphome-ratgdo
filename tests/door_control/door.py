@@ -287,7 +287,6 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_position": ([h], ctypes.c_float),
         "dc_door_state_calls": ([h], ctypes.c_int),
         "dc_set_position": ([h, ctypes.c_float], None),
-        "dc_subscribe_twice": ([ctypes.c_int], None),
         "dc_motor_on": ([h], ctypes.c_int),
         "dc_set_durations": ([h, ctypes.c_float, ctypes.c_float], None),
         "dc_set_closing_delay": ([h, ctypes.c_uint8], None),
@@ -370,7 +369,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_beam_break": (
-            [h, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int],
+            [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int],
             ctypes.c_int,
         ),
         "dc_load_calibration": ([h] + [ctypes.c_int] * 5, None),
@@ -716,7 +715,7 @@ class Door:
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
     def pin(self, obstructed: bool) -> Door:
-        """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
+        """A beam pin reading, as ObstructionInput::loop() passes it on: a clear one detects the sensor."""
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
 
     def obstruction_checks(
@@ -727,7 +726,7 @@ class Door:
         awake: bool = True,
         gap_us: int | None = None,
     ) -> Door:
-        """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
+        """ObstructionInput::loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
         pulses the line reads `line_high` (low: the sensor is asleep). gap_us: the longest gap;
         without it, the pulses a check lacks were lost in a row (_gap())."""
         for _ in range(ms // 50):
@@ -749,10 +748,8 @@ class Door:
         if pulses == 0:
             self.open_gap_us += 50000
             return self.open_gap_us
-        gap = (
-            self.open_gap_us
-            + (self.most_pulses - pulses + 1) * 50000 // self.most_pulses
-        )
+        lost = self.most_pulses - pulses
+        gap = self.open_gap_us + (lost + 1) * 50000 // self.most_pulses
         self.open_gap_us = 0
         return gap
 
@@ -976,11 +973,13 @@ class Door:
         return self._call(self.lib.dc_dry_wall_button, int(pressed))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
-        """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
+        """Dry contact: an obstruction check, as ObstructionInput::loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
-        self.most_pulses = max(self.most_pulses, pulses * 50 // elapsed_ms)
-        return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
+        gap = self._gap(pulses)
+        return bool(
+            self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, gap, int(awake))
+        )
 
     def discrete_pins(self, controls: bool = True, open_fitted: bool = True) -> Door:
         """Fit the optional discrete open and close outputs; with ``controls`` (discrete_controls)
@@ -1043,12 +1042,6 @@ class Door:
     def door_state_calls(self) -> int:
         """How often the subscriber of the door state has run; it hears of a new position too."""
         return self.lib.dc_door_state_calls(self.h)
-
-    def subscribe_twice(self, value: int) -> Door:
-        """Two functions subscribe to a value with room for one, then it changes to value."""
-        self.lib.dc_subscribe_twice(value)
-        self._collect()
-        return self
 
     def duration(self, closing: bool = False) -> float:
         return self.lib.dc_duration(self.h, int(closing))
@@ -1275,9 +1268,7 @@ SP2_CONSTANTS = {
 }
 
 # Dry contact obstruction checks (BeamBreaks), checked against the build (dc_const())
-PULSE_AVERAGE_CHECKS = (
-    40  # BeamBreaks::AVERAGE_CHECKS, per learned block average of the pulse rate
-)
+PULSE_AVERAGE_CHECKS = 40  # BeamBreaks::AVERAGE_CHECKS
 OBSTRUCTION_PULSES_LOWER_LIMIT = 3  # a check with no more pulses does not read clear
 ASLEEP_SETTLE_MS = 700  # a sensor awake for longer than this has settled
 # Dry contact presses (dry_contact_door.h): how long one holds the button output, and how long the
@@ -1285,12 +1276,8 @@ ASLEEP_SETTLE_MS = 700  # a sensor awake for longer than this has settled
 PRESS_MS = 500
 PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
-# obstruction_loop() to read a beam break from just before it
+# ObstructionInput::loop() to read a beam break from just before it
 OBSTRUCTION_READ_MS = 150
-# The longest a reported beam break holds (BeamBreaks::HOLD_MS)
-HOLD_MS = 30000
-# BeamBreaks::REVERSAL_MULTIPLIER_X10
-REVERSAL_MULTIPLIER_X10 = 35
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
@@ -1300,8 +1287,6 @@ DRY_CONSTANTS = {
     "PRESS_MS": PRESS_MS,
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
-    "HOLD_MS": HOLD_MS,
-    "REVERSAL_MULTIPLIER_X10": REVERSAL_MULTIPLIER_X10,
     "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # EncoderTracker's waits: the shortest and the longest for the next step before the door has stopped, and
@@ -1336,13 +1321,14 @@ def learn_obstruction_rate(
     elapsed_ms: int = 50,
 ) -> Door:
     """Teach the beam its clear pulse rate without advancing the simulated clock."""
+    d.most_pulses = rate
     for _ in range(checks):
         assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
     return d
 
 
 def flickers(d: Door, pulses: Iterable[int]) -> Door:
-    """One check for each pulse count, never two lost in a row: a beam break, but no reversal."""
+    """One check for each pulse count, never two lost in a row: no gap long enough for a beam break."""
     for count in pulses:
         d.obstruction_checks(50, count, gap_us=2 * PERIOD_US)
     return d

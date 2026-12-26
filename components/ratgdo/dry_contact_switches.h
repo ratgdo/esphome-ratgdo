@@ -71,6 +71,9 @@ class DryContactSwitches {
     if (state == DoorState::STOPPED && state_moving(from)) {
       door.protocol_.stopped_from_ = from;
     }
+    if (state_at_end(state)) {
+      door.protocol_.beam_.end_reached();
+    }
   }
   // The limit switch at END, set before setup() runs
   template<DoorState END, typename Door> static void limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
@@ -90,9 +93,9 @@ class DryContactSwitches {
   template<typename Door> static bool came_down(Door &door) {
     return door.protocol_.stopped_from_ == DoorState::CLOSING;
   }
-  // While the beam break that reported the reversal holds (reversal_begins())
+  // While the beam break taken as the opener's reversal lasts (reversal_begins()), until the door is at an end
   template<typename Door> static bool may_still_close(Door &door, DoorState motion) {
-    return motion == DoorState::OPENING && door.protocol_.beam_.held();
+    return motion == DoorState::OPENING && door.protocol_.beam_.reversal_inferred();
   }
   // By the limit switches: the state can be STOPPED while a switch is still on. Not while a press has just
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
@@ -135,9 +138,10 @@ class DryContactSwitches {
   // The limit switches; the config requires both
   binary_sensor::BinarySensor *open_sensor_{nullptr};
   binary_sensor::BinarySensor *close_sensor_{nullptr};
-  // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
-  // The direction a STOP ended: the next press reverses it
-  DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
+  // Keep these to 2 bytes: DryContactDoor's two fill the word, and BeamBreaks after them is aligned to 4
+  // The direction a STOP ended: the next press reverses it. 6 bits: with the two flags they fill the byte,
+  // so the constructor stores it without reading it first
+  DoorState stopped_from_ : 6 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
   // planned configuration switch makes it settable
   bool stop_reverses_while_closing_ : 1 {false};
