@@ -17,11 +17,7 @@
 
 namespace esphome::ratgdo {
 
-// Grace period for the opener to broadcast a state change after the encoder detects movement.
-// If movement continues without an opener update beyond this threshold, it is attributed to manual operation.
-static constexpr uint32_t PROTOCOL_STALE_MS = 500;
-
-// Motion from rest is shown once it lasted PROTOCOL_STALE_MS and the count is this many steps from
+// Motion from rest is shown once it lasted REPORT_WAIT_MS and the count is this many steps from
 // where the door sat: a door settling a step at an end, and back, has not moved
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
 
@@ -163,7 +159,7 @@ template<typename Host> void DoorEncoder<Host>::encoder_received(const DoorState
   if (proto_state == DoorState::UNKNOWN) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       // An end just learned, the first one too, is where the door rests, so a step from it
-      // waits PROTOCOL_STALE_MS for more motion, as after sync() at a calibrated boot
+      // waits REPORT_WAIT_MS for more motion, as after sync() at a calibrated boot
       if (state_at_end(door_state)) {
         host.protocol_door_state_ = door_state;
       }
@@ -175,7 +171,7 @@ template<typename Host> void DoorEncoder<Host>::encoder_received(const DoorState
   if (state_moving(door_state) && state_at_rest(proto_state)) {
     if (host.encoder_motion_onset_ms_ == 0) {
       host.encoder_motion_onset_ms_ = millis();
-    } else if (millis() - host.encoder_motion_onset_ms_ > PROTOCOL_STALE_MS &&
+    } else if (millis() - host.encoder_motion_onset_ms_ > protocol_t<Host>::REPORT_WAIT_MS &&
                (!state_at_rest(*host.door_state) || host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS)) {
       host.manually_operated_state = ManuallyOperatedState::YES;
       host.set_resolved_door_state(door_state);
@@ -291,6 +287,14 @@ inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool de
     ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
              LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), host.encoder_.count(),
              host.encoder_.min_count(), host.encoder_.max_count());
+  }
+  if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
+    // Moved by hand for less than REPORT_WAIT_MS: the opener still has the door at the end it left
+    const DoorState proto_state = host.protocol_door_state_;
+    if (at_end == DoorState::STOPPED && host.encoder_motion_onset_ms_ != 0 && state_at_end(proto_state) &&
+        proto_state != boundary_state && host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS) {
+      host.manually_operated_state = ManuallyOperatedState::YES;
+    }
   }
   this->encoder_received(at_end);
 }

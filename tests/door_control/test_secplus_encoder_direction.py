@@ -199,9 +199,9 @@ def test_door_opened_with_the_direction_wrong_stays_open(
     """The door settles into the end after OPEN. Those steps show it opening, as with the direction
     right, and not closing and CLOSED."""
     _at(door, wiring, 0, wrong=True)
-    door.received("OPENING").wait(5).steps(98, wiring.up, 150).received("OPEN")
+    door.received("OPENING").wait(5).steps(95, wiring.up, 150).received("OPEN")
     m = door.mark()
-    door.wait(300).steps(2, wiring.up, 600).wait(12000)
+    door.wait(300).steps(5, wiring.up, 600).wait(12000)
     assert door.states(m) == ["OPENING", "OPEN"], door.trace(m)
     assert door.door_position == 1.0, door.trace(m)
 
@@ -323,7 +323,7 @@ def test_wrong_direction_is_learned_when_the_encoder_shows_the_move_first(
     report still puts the direction right."""
     _at(door, wiring, 50, wrong=True)
     m = door.mark()
-    door.steps(8, wiring.up, 150)
+    door.steps(16, wiring.up, 150)
     assert door.states(m) == ["CLOSING"], door.trace(m)
     door.received("OPENING")
     assert door.logs(LEARNED, m), door.trace(m)
@@ -351,7 +351,7 @@ def test_reversal_of_a_move_the_encoder_showed_first_keeps_the_direction(
     It still counts: CLOSING before the first closing step is a reversal, and teaches nothing."""
     _at(door, wiring, 20)
     m = door.mark()
-    door.steps(8, wiring.up, 150)
+    door.steps(16, wiring.up, 150)
     assert door.states(m) == ["OPENING"], door.trace(m)
     door.received("OPENING").steps(8, wiring.up, 150).wait(500)
     door.received("CLOSING").wait(300).steps(5, -wiring.up, 150)

@@ -48,7 +48,7 @@ def stop_wait(d: Door, pending: int) -> int:
 
 def by_hand(d: Door) -> Door:
     """A move the opener does not report, which latches the manual operation."""
-    d.calibrated(at=0).received("CLOSED").steps(4, +1, 300)
+    d.calibrated(at=0).received("CLOSED").steps(9, +1, 300)
     assert d.manually_operated
     return d
 
@@ -276,7 +276,7 @@ def test_the_end_reported_again_keeps_a_dropped_report_dropped(
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
     door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
     m = door.mark()
-    for _ in range(4):
+    for _ in range(9):
         door.steps(1, case.away).wait(300)
     door.received(case.end).received(case.returning)
     assert door.states(m) == [case.leaving], door.trace(m)
@@ -304,22 +304,18 @@ def test_the_encoder_shows_a_move_the_opener_hides_behind_a_dropped_report(
 ) -> None:
     door.calibrated(at=case.at).reverse(case.reverse).received(case.end)
     door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
-    for _ in range(5):
+    for _ in range(9):
         door.steps(1, case.away).wait(300).received(case.returning)
     assert door.state == case.leaving
-    for _ in range(5):
+    for _ in range(9):
         door.steps(1, -case.away).wait(300).received(case.returning)
     assert door.state == case.returning
     door.received(case.end).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == case.end
 
 
-@boards(OPENER_REPORTS)
-@pytest.mark.parametrize("case", END_STEPS)
-def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
-    door: Door, case: EndStep
-) -> None:
-    """The last steps show the move again; the false reports among them do not hold it there."""
+def _ends_two_steps_after_the_report(door: Door, case: EndStep) -> int:
+    """The mark from just after the report of the end."""
     door.calibrated(at=case.at + 10 * case.away).reverse(case.reverse)
     door.received(case.returning).steps(8, -case.away, 600).wait(600)
     door.received(case.end)
@@ -327,13 +323,34 @@ def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
     for _ in range(2):
         door.steps(1, -case.away).wait(700).received(case.returning)
     door.wait(STOPPED_WAIT_MAX_MS).received(case.returning)
+    return m
+
+
+@boards(("sp2_enc",))
+@pytest.mark.parametrize("case", END_STEPS)
+def test_an_end_reported_two_steps_early_is_shown_once_the_encoder_stops(
+    door: Door, case: EndStep
+) -> None:
+    """The last steps show the move again; the false reports among them do not hold it there."""
+    m = _ends_two_steps_after_the_report(door, case)
     assert door.states(m) == [case.returning, case.end], door.trace(m)
+
+
+@boards(("sp1_enc",))
+@pytest.mark.parametrize("case", END_STEPS)
+def test_an_end_reported_two_steps_early_stays_shown_with_slow_polls(
+    door: Door, case: EndStep
+) -> None:
+    """The steps are over before they count as a move the opener does not know of."""
+    m = _ends_two_steps_after_the_report(door, case)
+    assert door.states(m) == [], door.trace(m)
+    assert door.state == case.end
 
 
 @boards(OPENER_REPORTS)
 def test_a_dropped_report_keeps_the_manual_operation(door: Door) -> None:
     """The door closed by hand rests at the end: a false CLOSING does not end the mark."""
-    by_hand(door).steps(4, -1, 300).wait(STOPPED_WAIT_MAX_MS)
+    by_hand(door).steps(9, -1, 300).wait(STOPPED_WAIT_MAX_MS)
     assert door.state == "CLOSED"
     door.received("CLOSING")
     assert door.state == "CLOSED"
@@ -586,3 +603,17 @@ def test_only_the_first_sync_looks_for_a_move_with_the_power_off(dc: Door) -> No
     m = dc.mark()
     sync(dc)
     assert not dc.logs("Encoder moved while powered off", m)
+
+
+@pytest.mark.parametrize("build", OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_short_push_by_hand_is_shown_once_the_door_stops(
+    request: pytest.FixtureRequest, build: str, case: EndStep
+) -> None:
+    """The door left its end for less time than the opener has to report it."""
+    door = request.getfixturevalue(build).calibrated(at=case.at).reverse(case.reverse)
+    door.received(case.end)
+    m = door.mark()
+    door.steps(4, case.away, 150).wait(12_000)
+    assert door.states(m) == ["STOPPED"], door.trace(m)
+    assert door.manually_operated, door.trace(m)

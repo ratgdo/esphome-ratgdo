@@ -52,6 +52,7 @@ struct Probe {
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   static constexpr bool REPORTS_STOPS = true;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
+  static constexpr uint32_t REPORT_WAIT_MS = 500;
 };
 
 // A protocol valid but for the members given, which must fail the contract; why is the rule it breaks
@@ -362,5 +363,10 @@ REJECTS(StopAnswerWaitNotUint32, "STOP_ANSWER_WAIT_MS must be a uint32_t",
         static constexpr float STOP_ANSWER_WAIT_MS = 3000;);
 REJECTS(StopAnswerWaitNotConstant, "STOP_ANSWER_WAIT_MS must be a constant expression",
         static const uint32_t STOP_ANSWER_WAIT_MS;);
+
+// How long the encoder may see motion before the opener reports it
+REJECTS_MISSING(REPORT_WAIT_MS);
+REJECTS(ReportWaitNotUint32, "REPORT_WAIT_MS must be a uint32_t", static constexpr float REPORT_WAIT_MS = 500;);
+REJECTS(ReportWaitNotConstant, "REPORT_WAIT_MS must be a constant expression", static const uint32_t REPORT_WAIT_MS;);
 
 }  // namespace esphome::ratgdo::contract_checks

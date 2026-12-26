@@ -128,6 +128,10 @@ concept DoorProtocolContract =
       // state, and the count only adds to it
       requires std::same_as<decltype(T::ENCODER_IS_ONLY_DOOR_SOURCE), const bool>;
       typename std::bool_constant<T::ENCODER_IS_ONLY_DOOR_SOURCE>;
+      // On encoder boards, how long the count may move while the last report still has the door at rest: past
+      // that the opener does not know of the move, and it counts as manual operation
+      requires std::same_as<decltype(T::REPORT_WAIT_MS), const uint32_t>;
+      typename std::integral_constant<uint32_t, T::REPORT_WAIT_MS>;
       // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;

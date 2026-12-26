@@ -670,7 +670,7 @@ def test_close_after_a_wobble_and_a_calibration_reset(dc: Door) -> None:
 
 
 def test_calibration_reset_between_the_steps_of_a_wobble(dc: Door) -> None:
-    """Off the end and back again after the reset, slower than PROTOCOL_STALE_MS: no motion shown."""
+    """Off the end and back again after the reset, slower than REPORT_WAIT_MS: no motion shown."""
     dc.calibrated(at=100)
     m = dc.mark()
     dc.steps(1, -1).wait(400).reset_calibration().wait(400).steps(1, +1).wait(12000)
