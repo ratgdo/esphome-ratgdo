@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
+from .door import SOFT_STOP_GAPS, Door, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -641,14 +641,7 @@ def test_open_stops_a_closing_door_and_then_opens_it(
     ("first", "way", "then", "presses"),
     [
         pytest.param("close", -1, "open", ["CLOSE", "OPEN"], id="open"),
-        pytest.param(
-            "open",
-            +1,
-            "close",
-            ["OPEN", "STOP"],
-            id="close",
-            marks=known_bug("the Close waits on and starts the stopped door again"),
-        ),
+        pytest.param("open", +1, "close", ["OPEN", "STOP"], id="close"),
     ],
 )
 def test_a_door_the_press_turned_is_not_started_again_once_a_remote_stops_it(
