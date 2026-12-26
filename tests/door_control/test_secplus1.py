@@ -22,6 +22,7 @@ from .door import (
     SECPLUS1_STATUS,
     SOFT_STOP_GAPS,
     Door,
+    known_bug,
 )
 
 if TYPE_CHECKING:
@@ -1558,3 +1559,25 @@ def test_0x37_panel_keeps_the_fallback_before_the_pin_is_detected(sp1: Door) -> 
     sp1.rx(0x37)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"
+
+
+# The time from one poll of the door to the next with a wall panel that also asks for light and beam
+PANEL_POLL_MS = 750
+
+
+@known_bug(
+    "A move shows as manual operation until a slow wall panel polled the door twice"
+)
+@pytest.mark.parametrize("first_poll", [1, 3, 5])
+def test_a_move_from_the_wall_the_opener_reports_late_is_not_manual(
+    sp1_enc: Door, first_poll: int
+) -> None:
+    """It takes two polls that agree: the second comes up to 1.5 s after the first step."""
+    d = sp1_enc.calibrated(at=0).opener("CLOSED")
+    m = d.mark()
+    d.steps(first_poll, +1, 150).wait(150)
+    d.status(SECPLUS1_STATUS["OPENING"]).steps(PANEL_POLL_MS // 150, +1, 150).wait(140)
+    assert not d.manually_operated, d.trace(m)
+    d.status(SECPLUS1_STATUS["OPENING"])
+    assert not d.manually_operated, d.trace(m)
+    assert d.states(m) == ["OPENING"], d.trace(m)

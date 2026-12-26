@@ -1293,3 +1293,50 @@ def test_position_move_to_where_a_slow_door_still_is_stops_partway(sp1: Door) ->
     sp1.position(0.5)
     opener.ends("STOPPED")
     assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+class PanelAndEncoder(SlowPanel):
+    """The door also has an encoder on its shaft, FULL steps from end to end."""
+
+    def _move_to(self, now: int) -> None:
+        before = self.position
+        super()._move_to(now)
+        turned = self.position - before
+        self.sp1.steps(abs(turned), max(-1, min(turned, 1)), gap=0)
+
+
+@known_bug(
+    "With an encoder, the steps of a door ratgdo turned count as someone moving it by hand"
+)
+@pytest.mark.parametrize("phase", range(200, 750, 50))
+def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
+    sp1_enc: Door, phase: int
+) -> None:
+    """The steps of the turned door are its own, however late the panel's polls report them."""
+    d = sp1_enc.calibrated(opened=FULL, at=HALF)
+    _position_move_stops_partway(d, PanelAndEncoder, 1, 0.75, phase)
+
+
+@pytest.mark.parametrize(
+    "phase",
+    [
+        pytest.param(
+            0,
+            marks=known_bug("A door ratgdo opens can count as moved by hand"),
+        ),
+        *range(150, 750, 150),
+    ],
+)
+def test_a_door_ratgdo_opens_is_not_manual_with_an_encoder(
+    sp1_enc: Door, phase: int
+) -> None:
+    """ratgdo also asks for the state itself after its press, between the panel's slow polls."""
+    d = sp1_enc.calibrated(opened=FULL, at=0)
+    opener = PanelAndEncoder(d, last_direction=-1, position=0)
+    opener.run(phase + 3000)
+    d.open()
+    for _ in range(3500 // BUS_STEP):
+        opener.run(BUS_STEP)
+        # At every step: a report takes it back
+        assert not d.manually_operated, d.trace()
+    assert d.state == "OPENING", d.trace()
