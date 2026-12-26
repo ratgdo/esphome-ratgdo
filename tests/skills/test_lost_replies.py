@@ -42,11 +42,15 @@ def reset(t=153600):
     return f"B LOG {FAKE}RATGDO RESET t={t}, 0 pending replies dropped"
 
 
+# A main build that answered every query
+GOOD_BOOT = (reset(), *SYNC)
+
+
 @pytest.fixture
 def score(monkeypatch, tmp_path, capsys):
     """Runs main() on a PR timeline and a main one: its exit code and output."""
 
-    def _score(pr, main=(reset(), *SYNC)):
+    def _score(pr, main=GOOD_BOOT):
         for name, lines in (("pr", pr), ("main", main)):
             text = "".join(f"{100 + i}.000 {x}\n" for i, x in enumerate(lines))
             (tmp_path / name).write_text(text)

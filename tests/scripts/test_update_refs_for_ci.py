@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Tests for update_refs_for_ci.py script."""
 
 import json
