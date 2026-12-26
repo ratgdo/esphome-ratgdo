@@ -18,8 +18,10 @@ from .door import (
     WRONG_WAY_MAX_MS,
     Door,
     flickers,
+    known_bug,
     learn_obstruction_rate,
     opener_presses,
+    set_up,
 )
 
 
@@ -620,12 +622,6 @@ def test_held_back_close_is_dropped_on_a_close_output_once_the_door_closed(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-def test_held_back_close_goes_out_to_a_door_opened_again(dry_delay: Door) -> None:
-    m = held_back(dry_delay)
-    dry_delay.wait(1000).open_limit(True).wait(5000)
-    assert dry_delay.actions(m) == ["TOGGLE"], dry_delay.trace(m)
-
-
 def test_close_goes_out_at_open_after_the_closing_delay(dry_delay: Door) -> None:
     dry_delay.closing_delay(5).open_limit(True)
     m = dry_delay.mark()
@@ -642,6 +638,58 @@ def test_close_goes_out_at_open_after_the_closing_delay_with_a_beam_sensor(
     m = dry_delay.mark()
     dry_delay.close().wait(5000)
     assert dry_delay.actions(m) == ["CLOSE"], dry_delay.trace(m)
+
+
+HELD_CLOSE_TO_AN_OPENED_DOOR = known_bug(
+    "a Close held by the closing delay goes out although the door was opened meanwhile"
+)
+
+
+@HELD_CLOSE_TO_AN_OPENED_DOOR
+def test_held_back_close_is_dropped_for_a_door_closed_and_opened_again(
+    dry_delay: Door,
+) -> None:
+    """From a remote, within the delay: the one button would stop the door partway."""
+    dry_delay.closing_delay(20).open_limit(True)
+    m = dry_delay.mark()
+    dry_delay.close().wait(500).open_limit(False).wait(6000).close_limit(True)
+    dry_delay.wait(3000).close_limit(False).wait(15000)
+    set_up(dry_delay, dry_delay.states(m)[:3] == ["CLOSING", "CLOSED", "OPENING"])
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@HELD_CLOSE_TO_AN_OPENED_DOOR
+def test_held_back_close_is_dropped_for_a_door_turned_back_open(
+    dry_delay: Door,
+) -> None:
+    """It went down and up again without reaching CLOSED, so it never reads OPENING."""
+    m = held_back(dry_delay)
+    dry_delay.wait(1000).open_limit(True).wait(5000)
+    set_up(dry_delay, dry_delay.states(m) == ["CLOSING", "OPEN"])
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@HELD_CLOSE_TO_AN_OPENED_DOOR
+def test_held_back_close_is_dropped_for_a_door_opened_from_partway(
+    dry_delay: Door,
+) -> None:
+    """The open limit is the first sign of the move."""
+    dry_delay.closing_delay(20).durations(12, 12).close_limit(True)
+    dry_delay.close_limit(False).wait(3000).stop().wait(4000)
+    set_up(dry_delay, dry_delay.state == "STOPPED")
+    m = dry_delay.mark()
+    dry_delay.close().wait(3000).open_limit(True).wait(20000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+@HELD_CLOSE_TO_AN_OPENED_DOOR
+def test_held_back_close_at_closed_is_dropped_once_the_door_opens(
+    dry_delay: Door,
+) -> None:
+    dry_delay.closing_delay(5).obstruction_sensor().close_limit(True).wait(5000)
+    m = dry_delay.mark()
+    dry_delay.close().wait(3500).close_limit(False).wait(4000)
+    assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
 def test_held_back_move_down_runs_its_time_from_the_close(dry_delay: Door) -> None:
@@ -1800,13 +1848,14 @@ def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
 
 
-def test_a_held_back_close_goes_out_while_a_moves_stop_is_waiting(
+@HELD_CLOSE_TO_AN_OPENED_DOOR
+def test_a_held_back_close_dropped_as_the_door_opens_leaves_a_moves_stop(
     dry_delay: Door,
 ) -> None:
-    """The door leaves CLOSED late for a move to 10 %, during the closing delay of a Close: the move's
-    STOP goes out, and the Close while that STOP still waits for the door to rest."""
+    """The door leaves CLOSED late for a move to 10 %, during the closing delay of a Close. That cannot
+    be told from a remote's Open: the Close is dropped, and the move's STOP still goes out."""
     dry_delay.obstruction_sensor().closing_delay(2).durations(12, 12)
     dry_delay.close_limit(True).position(0.1).wait(2000).close()
     m = dry_delay.mark()
     dry_delay.close_limit(False).wait(8000)
-    assert dry_delay.actions(m) == ["STOP", "CLOSE"], dry_delay.trace(m)
+    assert dry_delay.actions(m) == ["STOP"], dry_delay.trace(m)
