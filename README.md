@@ -33,7 +33,11 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
    |:---:|:---:|:---:|
    | **Security+ 2.0**<br>round yellow button | **Security+ 1.0**<br>purple, brown, orange or red button | **Dry contact**<br>other brands |
 
-   The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
+   A white button means Security+ 3.0, which [isn't supported](docs/security-plus-3.md). Go by the button color on openers that the same company made for others too, such as many from Craftsman. Other brands usually use dry contact, whatever the color of their button.
+
+   Some openers have a yellow button but don't use Security+ 2.0 on the wires. The jackshaft (wall mounted) models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0; the 8500W does use 2.0. Most gate openers, such as the LiftMaster HDSW24UL and [LA400](https://ratcloud.llc/pages/wiring), are wired as dry contact.
+
+   Dry contact needs open and close limit switches, or a ratgdo encoder. How the protocols work is described in [docs](docs/README.md).
 2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
 3. **Mount it right next to the opener** and connect it with short wires, ideally under 3 feet (1 m), without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
 4. **Add it to Home Assistant**, which discovers it as an ESPHome device.
