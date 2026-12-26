@@ -23,6 +23,7 @@ ratgdo:
     + ENCODER_YAML
     + """switch:
   - {platform: ratgdo, type: reverse_encoder, id: reverse, name: Reverse}
+  - {platform: ratgdo, type: led, name: LED, pin: 4}
 button:
   - {platform: ratgdo, type: reset_encoder_calibration, name: Reset}
 number:
@@ -34,7 +35,7 @@ binary_sensor:
   - {platform: ratgdo, type: obstruction, name: Obstruction}
 """
 )
-BUTTON_PIN, BEAM_PIN = 1, 3
+BUTTON_PIN, BEAM_PIN, LED_PIN = 1, 3, 4
 
 
 STEPS = 50  # from end to end
@@ -164,6 +165,15 @@ def test_the_reverse_switch_survives_a_restart(library: Path, tmp_path: Path) ->
         assert door.shown("Reverse") == 1
         door.command("Door", 1).steps([STEP_MS] * 5, up=False).wait(100)
         assert door.cover[1] == COVER_OPENING
+
+
+def test_the_led_switch_sets_its_pin(new_door: EncoderDoor) -> None:
+    """Beside the reverse switch, which is the same class."""
+    assert not new_door.pin(LED_PIN)
+    new_door.command("LED", 1).wait(100)
+    assert (new_door.pin(LED_PIN), new_door.shown("LED")) == (True, 1)
+    new_door.command("LED", 0).wait(100)
+    assert (new_door.pin(LED_PIN), new_door.shown("LED")) == (False, 0)
 
 
 def test_the_reset_button_forgets_the_ends(door: EncoderDoor) -> None:
