@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door
+from .door import BEAM_SENSOR_OR_NONE, Door, set_up
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -681,8 +681,7 @@ def test_open_during_a_position_close_cancels_its_timer(dc: Door) -> None:
     # steps 1.5 s apart from 1 s to 8.5 s; the Open goes out at 8.5 s, before the move's timer
     # at 9 s and before the door's stop is seen
     dc.position(0.2).steps(6, -1, 1500)
-    assert dc.state == "CLOSING", dc.trace(m)
-    assert dc.timer_pending("move_to_position"), dc.trace(m)
+    set_up(dc, dc.state == "CLOSING" and dc.timer_pending("move_to_position"))
     dc.open().wait(12000)  # the press stops the door: no more steps
     assert dc.actions(m) == ["CLOSE", "OPEN", "OPEN"], dc.trace(m)
 

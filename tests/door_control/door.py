@@ -1539,6 +1539,12 @@ def known_bug(reason: str) -> pytest.MarkDecorator:
     return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
+def set_up(d: Door, reached: bool) -> None:
+    """What a test starts from. Not an assert: a known_bug test must not pass for a failed setup."""
+    if not reached:
+        raise RuntimeError(f"the setup failed, door {d.state}\n{d.trace()}")
+
+
 # Without a beam sensor a Close goes out as a TOGGLE
 BEAM_SENSOR_OR_NONE = pytest.mark.parametrize(
     "fit", [lambda d: d, Door.obstruction_sensor], ids=["no beam sensor", "beam sensor"]
