@@ -310,6 +310,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
   ShortTime last_status_query_;                // after a silent 0x37 panel, the wrap makes one query up to 10 s late
+  ShortTime obstruction_opener_ms_;            // when the opener's last 0x39 answer came
   bool door_press_queued_{false};              // a door press is in the transmit queue, one at most
   bool replaces_open_{false};                  // the last command called off an Open before its press went out
   DoorAction press_for_{DoorAction::UNKNOWN};  // the command of the last press, queued or sent
@@ -335,7 +336,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     bool obstruction_pin : 1;     // the beam pin's last reading was a break
     bool obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
   } flags_{};
-  ShortTime obstruction_opener_ms_;  // when the opener's last 0x39 answer came
 };
 
 }  // namespace esphome::ratgdo::secplus1

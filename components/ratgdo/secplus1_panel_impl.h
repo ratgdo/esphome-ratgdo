@@ -15,7 +15,7 @@
 
 namespace esphome::ratgdo::secplus1 {
 
-template<typename Host> void Secplus1Panel<Host>::start_panel_search_() {
+template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::start_panel_search_() {
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
     if (this->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
       this->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
@@ -65,7 +65,7 @@ template<typename Host> void Secplus1Panel<Host>::wall_panel_emulation_(size_t i
   }
 }
 
-template<typename Host> void Secplus1Panel<Host>::panel_poll_heard_(bool state_known) {
+template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::panel_poll_heard_(bool state_known) {
   if (this->emulating()) {
     if (++this->late_panel_.polls == LATE_PANEL_POLLS) {
       this->panel_seen_();
