@@ -5,8 +5,10 @@ from pathlib import Path
 from esphome import automation, git, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
+from esphome.components.const import CONF_ENABLE_OTA_DOWNGRADE_PROTECTION
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_ADVANCED,
     CONF_ALLOW_OTHER_USES,
     CONF_DISTANCE,
     CONF_ESPHOME,
@@ -26,6 +28,7 @@ from esphome.const import (
     CONF_TYPE,
     CONF_UART_ID,
     CONF_VERSION,
+    KEY_ESP32,
 )
 from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
@@ -158,7 +161,7 @@ def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]
 
 
 @coroutine_with_priority(CoroPriority.FINAL)
-async def _emit_subscriber_defines():
+async def _emit_subscriber_defines() -> None:
     """Emit which observables have a subscriber, once all children registered."""
     observed = _observed()
     for name in OPTIONAL_OBSERVABLES:
@@ -353,7 +356,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
     return config
 
 
-def validate_protocol(config):
+def validate_protocol(config: ConfigType) -> ConfigType:
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
     with_encoder = CONF_ENCODER_SENSOR in config
@@ -408,7 +411,7 @@ _UART_SETTINGS = {
 }
 
 
-def validate_uart(config):
+def validate_uart(config: ConfigType) -> ConfigType:
     """On ESP8266 the serial protocols run on ESPHome's software UART from a uart: block."""
     if not CORE.is_esp8266 or config[CONF_PROTOCOL] not in _UART_SETTINGS:
         if CONF_UART_ID in config:
@@ -454,20 +457,20 @@ def set_project_version(repo: Path) -> None:
     """
     full_config = fv.full_config.get()
     project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)
-    framework = full_config.get("esp32", {}).get(CONF_FRAMEWORK, {})
+    framework = full_config.get(KEY_ESP32, {}).get(CONF_FRAMEWORK, {})
     if (
         not project
         or not project[CONF_NAME].startswith("ratgdo.")
         or project[CONF_VERSION] not in BOARD_VERSIONS
         or CONF_ON_UPDATE in project
-        or framework.get("advanced", {}).get("enable_ota_downgrade_protection")
+        or framework.get(CONF_ADVANCED, {}).get(CONF_ENABLE_OTA_DOWNGRADE_PROTECTION)
     ):
         return
     if commit := source_commit(repo):
         project[CONF_VERSION] = commit
 
 
-def _final_validate(config):
+def _final_validate(config: ConfigType) -> None:
     set_project_version(Path(__file__).resolve().parents[2])
     if CONF_UART_ID not in config:
         return
@@ -609,7 +612,9 @@ ENTITY_DUMP = cg.HubFunction(
 DUMP_TAG = ENTITY_DUMP.param("log_tag")
 
 
-def add_entity_dump(hub, log_fn, label: str, var) -> None:
+def add_entity_dump(
+    hub: cg.MockObj, log_fn: cg.MockObj, label: str, var: cg.MockObj
+) -> None:
     """Print an entity's config from the hub's dump_config() with ESPHome's log_<platform>() helper."""
     ENTITY_DUMP.add(
         hub,
@@ -634,12 +639,12 @@ RATGDO_CLIENT_SCHEMA = cv.Schema(
 )
 
 
-async def register_ratgdo_child(var, config):
+async def register_ratgdo_child(var: cg.MockObj, config: ConfigType) -> cg.MockObj:
     """Point a child at its hub and return the hub."""
     return await cg.add_variable(var.set_parent, config[CONF_RATGDO_ID])
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO])

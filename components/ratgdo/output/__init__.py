@@ -1,8 +1,10 @@
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import rtttl
+from esphome.components.rtttl import CONF_RTTTL
 import esphome.config_validation as cv
 from esphome.const import CONF_ID, CONF_TYPE
+from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHEMA,
@@ -13,13 +15,12 @@ from .. import (
     register_ratgdo_child,
 )
 
-CONF_RTTTL = "rtttl"
 CONF_SONG = "song"
 
 DEPENDENCIES = ["esp32", "ratgdo", "rtttl"]
 
 RATGDOOutput = ratgdo_ns.class_("RATGDOOutput", cg.Component)
-StaticSong = cg.esphome_ns.namespace("rtttl").struct("StaticSong")
+StaticSong = rtttl.rtttl_ns.struct("StaticSong")
 
 TYPE_BEEPER = "beeper"  # the only type
 
@@ -40,7 +41,7 @@ CONFIG_SCHEMA = cv.Schema(
 ).extend(RATGDO_CLIENT_SCHEMA)
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await cg.add_variable(var.set_rtttl, config[CONF_RTTTL])

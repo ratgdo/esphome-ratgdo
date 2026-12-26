@@ -1,6 +1,7 @@
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import sensor
+from esphome.components.vl53l4cx.sensor import VL53L4CXSensor
 import esphome.config_validation as cv
 from esphome.const import (
     CONF_DISTANCE,
@@ -9,6 +10,7 @@ from esphome.const import (
     ENTITY_CATEGORY_DIAGNOSTIC,
     UNIT_SECOND,
 )
+from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
@@ -59,8 +61,6 @@ TYPES = {
 DISTANCE_PUBLISHER = _count(CONF_DISTANCE, cg.int16)
 
 
-VL53L4CXSensor = cg.esphome_ns.namespace("vl53l4cx").class_("VL53L4CXSensor")
-
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHEMA)
 _SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
 _SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
@@ -101,7 +101,7 @@ FINAL_VALIDATE_SCHEMA = cv.All(
 )
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     sensor_type = config[CONF_TYPE]
     if sensor_type == CONF_ENCODER:
         # Stays a component for its place in the setup order, see ratgdo_encoder_sensor.h
