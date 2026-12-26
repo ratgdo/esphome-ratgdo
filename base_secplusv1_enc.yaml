@@ -111,9 +111,6 @@ binary_sensor:
     name: "Button"
     entity_category: diagnostic
 
-
-
-
 sensor:
   - platform: ratgdo
     id: ${id_prefix}_encoder

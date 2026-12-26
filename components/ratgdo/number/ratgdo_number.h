@@ -26,7 +26,7 @@ enum NumberType {
 
 // Stays a component until ESPHome 2027.1.0 (#739): setup() makes the preference, and on ESP8266 a saved value's slot
 // follows the order preferences are made in.
-class RATGDONumber : public number::Number, public RATGDOClient, public Component {
+class RATGDONumber final : public number::Number, public RATGDOClient, public Component {
  public:
   void setup() override;
   void set_number_type(NumberType number_type) { this->number_type_ = number_type; }

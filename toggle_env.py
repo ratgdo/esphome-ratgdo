@@ -1,4 +1,4 @@
-import glob
+from pathlib import Path
 import re
 import sys
 
@@ -8,14 +8,13 @@ def toggle_env(mode, ref="softserial-killer"):
         print("Usage: python toggle_env.py [local|remote] [branch_name]")
         sys.exit(1)
 
-    yaml_files = glob.glob("*.yaml") + glob.glob("static/*.yaml")
+    yaml_files = [*Path().glob("*.yaml"), *Path("static").glob("*.yaml")]
 
     for filepath in yaml_files:
-        if filepath in {"secrets.yaml", "ratgdo.yaml"}:
+        if str(filepath) in {"secrets.yaml", "ratgdo.yaml"}:
             continue
 
-        with open(filepath) as f:
-            content = f.read()
+        content = filepath.read_text(encoding="utf-8")
 
         new_content = content
         # 1. Handle board files with `packages:` block
@@ -92,8 +91,7 @@ def toggle_env(mode, ref="softserial-killer"):
         )
 
         if content != new_content:
-            with open(filepath, "w") as f:
-                f.write(new_content)
+            filepath.write_text(new_content, encoding="utf-8")
             print(f"Updated {filepath} to {mode} mode (ref: {ref})")
 
 

@@ -7,7 +7,7 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOLightOutput : public light::LightOutput, public RATGDOClient {
+class RATGDOLightOutput final : public light::LightOutput, public RATGDOClient {
  public:
   light::LightTraits get_traits() override;
   void write_state(light::LightState *state) override;

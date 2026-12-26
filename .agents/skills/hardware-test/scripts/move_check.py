@@ -248,7 +248,9 @@ def main() -> None:
     bad = incomplete = False
     for path in args.logs:
         try:
-            found = read(path.read_text(errors="replace").splitlines())
+            found = read(
+                path.read_text(encoding="utf-8", errors="replace").splitlines()
+            )
         except OSError as err:
             fail(f"{path}: {err.strerror}")
         for v in found:

@@ -390,7 +390,9 @@ async def run(args: argparse.Namespace, ev) -> None:
         reports = [door["last_dir"], start] if start == "STOPPED" else [start]
         for state in reports:
             await report(state)
-            if not await wait_until(lambda: CODES[state] in answered, START_WAIT):
+            if not await wait_until(
+                lambda state=state: CODES[state] in answered, START_WAIT
+            ):
                 problems.append(
                     f"no status query was answered with {state} before the run"
                 )
@@ -410,11 +412,11 @@ async def run(args: argparse.Namespace, ev) -> None:
                 await asyncio.sleep(max(0.0, began + what - loop.time()))
             else:
                 done = (
-                    (lambda: toggles[0] >= what)
+                    (lambda what=what: toggles[0] >= what)
                     if kind == "toggle"
                     # Latched, so a state that a burst of late log lines carried in and out is
                     # reported as a missed window below instead of a 30 s timeout
-                    else (lambda: what in seen[since:])
+                    else (lambda what=what, since=since: what in seen[since:])
                 )
                 if not await wait_until(done, 30):
                     problems.append(

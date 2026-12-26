@@ -102,16 +102,20 @@ inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::
 //   POSITION  move to door_pending_position_ once the door is at rest
 //   RETRY_OPEN, RETRY_CLOSE  a wrong-direction correction: the plain action, sent once, with no
 //             intent so a second wrong-way start is not corrected again
+//   RETRY_POSITION  the correction of a move to a position: the move again, sent once, so that it ends
+//             at its target
 // Any other command replaces it. A STOP that the door never answers expires; on dry contact
 // encoder builds the others wait for the stopped watchdog, which always ends a move.
+// Each command is next to its retry: door_at_rest_() is smaller for it
 enum class DoorPending : uint8_t {
   NONE,
   STOP,
   OPEN,
-  CLOSE,
-  POSITION,
   RETRY_OPEN,
+  CLOSE,
   RETRY_CLOSE,
+  POSITION,
+  RETRY_POSITION,
 };
 
 // Whether a command waits behind the STOP
