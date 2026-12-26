@@ -1754,8 +1754,10 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         return procs[-1]
 
     async def restart():
-        with Path(procs[0].cap).open("w", encoding="utf-8") as f:
-            f.write("[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part")
+        Path(procs[0].cap).write_text(
+            "[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part",
+            encoding="utf-8",
+        )
         await real_sleep(0.05)
         run.ev("A", "API", "reconnected")
         with Path(procs[0].cap).open("a", encoding="utf-8") as f:

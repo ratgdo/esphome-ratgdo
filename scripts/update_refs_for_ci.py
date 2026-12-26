@@ -17,15 +17,14 @@ def get_pr_info() -> tuple[str, str | None]:
     if "/pull/" in github_ref:
         # It's a PR, get info from event file
         github_event_path = os.environ.get("GITHUB_EVENT_PATH")
-        if github_event_path and Path(github_event_path).exists():
-            with Path(github_event_path).open(encoding="utf-8") as f:
-                event_data = json.load(f)
-                pr_data = event_data.get("pull_request", {})
-                head = pr_data.get("head", {})
-                branch = head.get("ref", "main")
-                repo = head.get("repo", {})
-                fork_repo = repo.get("full_name")  # e.g., "someuser/esphome-ratgdo"
-                return branch, fork_repo
+        if github_event_path and (event := Path(github_event_path)).exists():
+            event_data = json.loads(event.read_text(encoding="utf-8"))
+            pr_data = event_data.get("pull_request", {})
+            head = pr_data.get("head", {})
+            branch = head.get("ref", "main")
+            repo = head.get("repo", {})
+            fork_repo = repo.get("full_name")  # e.g., "someuser/esphome-ratgdo"
+            return branch, fork_repo
 
     # For pushes, extract branch from GITHUB_REF
     if github_ref.startswith("refs/heads/"):
