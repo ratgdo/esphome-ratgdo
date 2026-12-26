@@ -381,7 +381,7 @@ template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
     if (this->wall_panel_emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
       this->wall_panel_emulation_state_ = WallPanelEmulationState::WAITING;
     }
-    this->wall_panel_emulation_start_ = millis();
+    this->wall_panel_emulation_start_.set(millis());
     this->late_panel_ = {};
     this->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     this->wall_panel_emulation_();
@@ -397,7 +397,7 @@ template<typename Host> void Secplus1Door<Host>::wall_panel_emulation_(size_t in
 #else
     ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
 
-    if (millis() - this->wall_panel_emulation_start_ > PANEL_SEARCH_MS) {
+    if (this->wall_panel_emulation_start_.age(millis()) > PANEL_SEARCH_MS) {
       ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
       this->wall_panel_emulation_state_ = WallPanelEmulationState::RUNNING;
     }
@@ -501,10 +501,10 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::po
   }
   if (this->host_()->settle_front_() == CommandType::TOGGLE_LOCK_PRESS) {
     this->host_()->do_transmit_if_pending_();
-  } else if (this->flags_.door_moving || (millis() - this->last_status_query_ > STATUS_QUERY_INTERVAL_MS)) {
+  } else if (this->flags_.door_moving || this->last_status_query_.age(millis()) > STATUS_QUERY_INTERVAL_MS) {
     // inject door status request
     this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
-    this->last_status_query_ = millis();
+    this->last_status_query_.set(millis());
   }
 }
 

@@ -237,6 +237,18 @@ def _panel_polls(sp1: Door, ms: int) -> Door:
     return sp1
 
 
+def test_0x37_panel_back_after_a_minute_gets_the_status_within_10_s(sp1: Door) -> None:
+    """The time of the last status query is kept in 16 bits. After a silence of just over 65 s it
+    looks new, and the next query still goes out 10 s later at the latest."""
+    sp1.panel_0x37().status(0x05)
+    _panel_polls(sp1, 11000)
+    m = sp1.mark()
+    sp1.run(2**16)
+    assert sp1.sent(m) == [], sp1.trace(m)
+    _panel_polls(sp1, 10500)
+    assert sp1.sent(m) == [QUERY_DOOR_STATUS], sp1.trace(m)
+
+
 @pytest.mark.parametrize("second_after", [100, 300])
 def test_0x37_panel_second_lock_toggle_waits_for_the_first_release(
     sp1: Door, second_after: int

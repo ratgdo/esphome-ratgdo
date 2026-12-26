@@ -20,7 +20,7 @@ ObstructionState Secplus1Door<Host>::pin_obstruction_state(Door &door, bool obst
 
 template<typename Host> void Secplus1Door<Host>::opener_obstruction(ObstructionState obstruction_state) {
   this->flags_.obstruction_opener = obstruction_state == ObstructionState::OBSTRUCTED;
-  this->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+  this->obstruction_opener_ms_.set(millis());
   this->parent_()->received(obstruction_state);  // shown only until the pin is detected
   this->publish_obstruction_sources_();
 }
@@ -43,7 +43,7 @@ template<typename Host> void Secplus1Door<Host>::poll_slot_taken() {
     this->parent_()->arm_pending_expiry_();
   }
   if (this->flags_.obstruction_opener) {
-    this->obstruction_opener_ms_ = static_cast<uint16_t>(millis());
+    this->obstruction_opener_ms_.set(millis());
   }
 }
 

@@ -7,6 +7,7 @@
 #include "ratgdo_state.h"
 #include "secplus1_button.h"
 #include "secplus_door.h"
+#include "short_time.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -89,6 +90,7 @@ static constexpr uint32_t EMULATION_SLOT_MS = 250;  // between two of them
 // How long ratgdo looks for a wall panel before it emulates one, checking every PANEL_CHECK_MS
 static constexpr uint32_t PANEL_SEARCH_MS = 35000;
 static constexpr uint32_t PANEL_CHECK_MS = 2000;
+static_assert(PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS < UINT16_MAX, "its start is kept in 16 bits");
 
 // A wall panel can start polling after emulation began. This many polls that ratgdo did not send, within
 // LATE_PANEL_WINDOW slots of EMULATION_SLOT_MS, end the emulation; a panel sends about 12 in that time
@@ -182,8 +184,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
     // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
     auto &protocol = door.protocol_;
-    if (protocol.flags_.obstruction_opener &&
-        static_cast<uint16_t>(now - protocol.obstruction_opener_ms_) >= OPENER_FRESH_MS) {
+    if (protocol.flags_.obstruction_opener && protocol.obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
       protocol.drop_opener_obstruction();
     }
   }
@@ -340,8 +341,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   RATGDOComponent *ratgdo_;  // first: the closer to the start, the shorter the code that reads it
   ButtonPresses light_presses_{};
   ButtonPresses lock_presses_{};
-  uint32_t wall_panel_emulation_start_{0};
-  uint32_t last_status_query_{0};
+  ShortTime wall_panel_emulation_start_;
+  ShortTime last_status_query_;  // after a silent 0x37 panel, the wrap makes one query up to 10 s late
   QueuedPress door_press_{QueuedPress::NONE};
   DoorAction press_for_{DoorAction::UNKNOWN};         // the command of the last press, queued or sent
   DoorAction waiting_{DoorAction::UNKNOWN};           // the command wait_for_answer_() holds back
@@ -371,7 +372,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     uint8_t obstruction_pin : 1;     // the beam pin's last reading was a break
     uint8_t obstruction_opener : 1;  // the opener's last fresh 0x39 answer was OBSTRUCTED
   } flags_{};
-  uint16_t obstruction_opener_ms_{0};  // when the opener's last 0x39 answer came
+  ShortTime obstruction_opener_ms_;  // when the opener's last 0x39 answer came
 };
 
 }  // namespace esphome::ratgdo::secplus1

@@ -631,11 +631,12 @@ def test_light_command_before_the_state_is_known_sends_nothing(
     assert not sp1.sent()
 
 
-def test_light_status_settles_before_it_is_published(sp1: Door) -> None:
+@pytest.mark.parametrize("uptime", [100_000, 2**16 - 1000], ids=["", "16_bits_wrap"])
+def test_light_status_settles_before_it_is_published(sp1: Door, uptime: int) -> None:
     """The opener's light status bounces while the light toggles. Polls within 2 s of the last
     light byte (the second release, 500 ms after the press) are not published; the first one
-    after it is, without waiting for a second."""
-    sp1.other_status(LIGHT_OFF)
+    after it is, without waiting for a second. The byte's time is kept in 16 bits."""
+    sp1.set_now(uptime).other_status(LIGHT_OFF)
     m = sp1.mark()
     sp1.light(True).run(501)
     for answer in (LIGHT_ON, LIGHT_ON, LIGHT_OFF, LIGHT_OFF, LIGHT_ON, LIGHT_ON):

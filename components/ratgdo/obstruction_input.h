@@ -3,6 +3,7 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
 #include "ratgdo_state.h"
+#include "short_time.h"
 
 #include <cstdint>
 
@@ -32,7 +33,7 @@ class ObstructionInput {
   // Once more than OBSTRUCTION_CHECK_PERIOD has passed since the last check, calls
   // the door's obstruction_check() (door_control.h), which returns whether the sensor read asleep
   template<typename Door> void loop(uint32_t now, Door &door) {
-    const uint32_t elapsed_ms = now - this->last_check_ms_;
+    const uint16_t elapsed_ms = this->last_check_ms_.age(now);
     if (elapsed_ms <= OBSTRUCTION_CHECK_PERIOD) {
       return;
     }
@@ -41,7 +42,7 @@ class ObstructionInput {
     if (door.obstruction_check(pulses, elapsed_ms, awake, now, [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
-    this->last_check_ms_ = now;
+    this->last_check_ms_.set(now);
     this->low_pulses_ = 0;
   }
 
@@ -51,8 +52,8 @@ class ObstructionInput {
   // No pin reads low, as asleep
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
-  volatile uint32_t low_pulses_{0};  // since the last check
-  uint32_t last_check_ms_{0};
+  volatile uint16_t low_pulses_{0};  // since the last check
+  ShortTime last_check_ms_;
   uint32_t last_asleep_ms_{0};
   InternalGPIOPin *pin_{nullptr};  // null with input_obst_pin: none
 };
