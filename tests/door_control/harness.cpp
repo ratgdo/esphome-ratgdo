@@ -846,7 +846,7 @@ int dc_const(const char *name) {
       {"PRESS_RELEASE_MS", static_cast<int>(dry_contact::PRESS_RELEASE_MS)},
       {"OBSTRUCTION_READ_MS", static_cast<int>(dry_contact::OBSTRUCTION_READ_MS)},
       {"HOLD_MS", dry_contact::BeamBreaks::HOLD_MS},
-      {"REVERSAL_BREAK_MS", dry_contact::BeamBreaks::REVERSAL_MS},
+      {"LOST_PULSES", dry_contact::BeamBreaks::LOST_PULSES},
       {"WALL_BUTTON_DEBOUNCE_MS", static_cast<int>(dry_contact::WALL_BUTTON_DEBOUNCE_MS)},
 #endif
 #ifdef PROTOCOL_SECPLUSV2
@@ -973,6 +973,8 @@ void oi_line_at(BeamPin *p, int high, uint32_t us) {
   esphome::g_now_us = us;
   p->pin.change(high);
 }
+// The time in us, for a check that comes after the last change
+void oi_time_us(BeamPin *, uint32_t us) { esphome::g_now_us = us; }
 // loop() at now, the check answering asleep: whether it made one, with what it passed in out
 int oi_loop(BeamPin *p, uint32_t now, int asleep, uint32_t *out) {
   BeamCheck check{.asleep = asleep != 0, .out = out};
@@ -1111,8 +1113,7 @@ void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(st
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
   if (obstructed) {
-    h->protocol_.beam_break(0, esphome::ratgdo::dry_contact::BeamBreaks::REVERSAL_MS, /* gap_us= */ 0,
-                            /* awake= */ true);
+    h->protocol_.beam_break(0, esphome::ratgdo::OBSTRUCTION_CHECK_PERIOD, /* gap_us= */ 1000000, /* awake= */ true);
   }
 #endif
   h->pin_obstruction(obstructed);

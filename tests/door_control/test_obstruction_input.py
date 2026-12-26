@@ -47,8 +47,13 @@ class Input(PinInput):
             self.lib.oi_line_at(self.p, 0, at)
         return self
 
-    def loop(self, after: int = DUE_MS, *, asleep: bool = False) -> Check | None:
-        """The check made after ms, which answers asleep; None when none was due."""
+    def loop(
+        self, after: int = DUE_MS, *, asleep: bool = False, at_us: int | None = None
+    ) -> Check | None:
+        """The check made after ms, which answers asleep; None when none was due. at_us: the time in us
+        then, that of the last pulse without it."""
+        if at_us is not None:
+            self.lib.oi_time_us(self.p, at_us)
         self.now = (self.now + after) % 2**32
         out = (ctypes.c_uint32 * 6)()
         if not self.lib.oi_loop(self.p, self.now, int(asleep), out):
@@ -157,11 +162,13 @@ def test_a_check_tells_the_longest_gap_between_two_pulses(beam: Input) -> None:
     assert beam.gap_us == 3000
 
 
+def test_a_gap_still_open_is_told_up_to_the_check(beam: Input) -> None:
+    beam.pulses_at(1000, 4000).loop(at_us=50000)
+    assert beam.gap_us == 46000
+
+
 def test_a_gap_over_two_checks_is_told_whole(beam: Input) -> None:
-    """Told by the check that counts the pulse at its end."""
-    beam.pulses_at(1000, 4000).loop()
-    beam.loop()
-    assert beam.gap_us == 0
+    beam.pulses_at(1000, 4000).loop(at_us=4000)
     beam.pulses_at(100000, 103000).loop()
     assert beam.gap_us == 96000
 

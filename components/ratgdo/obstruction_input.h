@@ -5,6 +5,7 @@
 #include "ratgdo_state.h"
 #include "short_time.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace esphome::ratgdo {
@@ -54,12 +55,13 @@ class ObstructionInput {
   bool line_high_() const { return this->pin_ != nullptr && this->pin_->digital_read(); }
 
 #ifdef PROTOCOL_DRYCONTACT
-  // The longest gap between two pulses, the second since the last check. Timed for dry contact only, the
-  // one protocol whose beam_break() uses it
+  // The longest gap between two pulses, the second since the last check, or since the last pulse. Timed
+  // for dry contact only, the one protocol whose beam_break() uses it
   uint32_t take_gap_us_() {
-    const uint32_t gap_us = this->longest_gap_us_;
+    const uint32_t longest_us = this->longest_gap_us_;
     this->longest_gap_us_ = 0;
-    return gap_us;
+    const uint32_t last_us = this->last_pulse_us_;  // read before the time: a pulse may come between
+    return std::max(longest_us, micros() - last_us);
   }
   volatile uint32_t last_pulse_us_{0};
   volatile uint32_t longest_gap_us_{0};

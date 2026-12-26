@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 import ctypes
 from dataclasses import dataclass
 from pathlib import Path
@@ -418,6 +418,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "oi_setup": ([h], None),
         "oi_line": ([h, ctypes.c_int], None),
         "oi_line_at": ([h, ctypes.c_int, ctypes.c_uint32], None),
+        "oi_time_us": ([h, ctypes.c_uint32], None),
         "oi_loop": (
             [h, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(ctypes.c_uint32)],
             ctypes.c_int,
@@ -540,6 +541,9 @@ class Door:
         self.state_names = state_names(lib)
         # +1 when a step toward open counts up, -1 with Encoder Reverse on (reverse_counting())
         self.open_sign = 1
+        # The beam's pulses (_gap()): the most a check counted, and the gap since the last one
+        self.most_pulses = 1
+        self.open_gap_us = 0
 
     def close_handle(self) -> None:
         self.lib.dc_free(self.h)
@@ -720,22 +724,37 @@ class Door:
         pulses: int,
         line_high: bool = False,
         awake: bool = True,
-        gap_us: int = 0,
+        gap_us: int | None = None,
     ) -> Door:
         """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
         pulses the line reads `line_high` (low: the sensor is asleep). gap_us: the longest gap
-        between two pulses."""
+        between two pulses, or since the last one; without it the pulses a check lacks against the
+        most it counted before were lost in a row."""
         for _ in range(ms // 50):
+            gap = self._gap(pulses) if gap_us is None else gap_us
             self.wait(50)
             self._call(
                 self.lib.dc_obstruction_check,
                 pulses,
                 50,
-                gap_us,
+                gap,
                 int(awake),
                 int(line_high),
             )
         return self
+
+    def _gap(self, pulses: int) -> int:
+        """The longest gap of a check in us, one that began in the checks before it included."""
+        self.most_pulses = max(self.most_pulses, pulses)
+        if pulses == 0:
+            self.open_gap_us += 50000
+            return self.open_gap_us
+        gap = (
+            self.open_gap_us
+            + (self.most_pulses - pulses + 1) * 50000 // self.most_pulses
+        )
+        self.open_gap_us = 0
+        return gap
 
     def start_wall_panel_search(self) -> Door:
         """What Secplus1::sync() does after boot: look for a wall panel, else emulate one."""
@@ -960,6 +979,7 @@ class Door:
         """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
+        self.most_pulses = max(self.most_pulses, pulses * 50 // elapsed_ms)
         return bool(self.lib.dc_dry_beam_break(self.h, pulses, elapsed_ms, int(awake)))
 
     def discrete_pins(self, controls: bool = True, open_fitted: bool = True) -> Door:
@@ -1269,9 +1289,8 @@ PRESS_RELEASE_MS = 100
 OBSTRUCTION_READ_MS = 150
 # The longest a reported beam break holds (BeamBreaks::HOLD_MS)
 HOLD_MS = 30000
-# How long the beam must be missing while closing to count as the opener's reversal
-# (BeamBreaks::REVERSAL_MS)
-REVERSAL_BREAK_MS = 12
+# The fewest pulses lost in a row that count as the opener's reversal (BeamBreaks::LOST_PULSES)
+LOST_PULSES = 3
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
@@ -1282,7 +1301,7 @@ DRY_CONSTANTS = {
     "PRESS_RELEASE_MS": PRESS_RELEASE_MS,
     "OBSTRUCTION_READ_MS": OBSTRUCTION_READ_MS,
     "HOLD_MS": HOLD_MS,
-    "REVERSAL_BREAK_MS": REVERSAL_BREAK_MS,
+    "LOST_PULSES": LOST_PULSES,
     "WALL_BUTTON_DEBOUNCE_MS": WALL_BUTTON_DEBOUNCE_MS,
 }
 # EncoderTracker's waits: the shortest and the longest for the next step before the door has stopped, and
@@ -1297,9 +1316,8 @@ ENCODER_CONSTANTS = {
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
-# A faster sensor, and a check of it that reads as a beam break of 10 ms, too short for the reversal
-FAST_RATE = 20
-FAST_GLITCH = 16
+# How long those pulses are apart
+PERIOD_US = 50000 // OBSTRUCTION_RATE
 
 # How long the line must be low before the opener counts the next rise as a new press: a Genie
 # CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms
@@ -1320,6 +1338,14 @@ def learn_obstruction_rate(
     """Teach the beam its clear pulse rate without advancing the simulated clock."""
     for _ in range(checks):
         assert not d.beam_break(rate, elapsed_ms=elapsed_ms)
+    return d
+
+
+def flickers(d: Door, pulses: Iterable[int]) -> Door:
+    """obstruction_loop()'s checks, one for each pulse count, each with no two of the pulses it lacks
+    in a row: a beam break, but no gap long enough for the opener's reversal."""
+    for count in pulses:
+        d.obstruction_checks(50, count, gap_us=2 * PERIOD_US)
     return d
 
 

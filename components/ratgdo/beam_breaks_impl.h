@@ -20,7 +20,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap
   }
   const bool held = this->held();
   this->hold_left_ms_ -= std::min<uint32_t>(this->hold_left_ms_, elapsed_ms);
-  this->blocked_for_(this->blocked_ms_in_(pulses, elapsed_ms));
+  const bool interrupted = this->check_gap_(gap_us);
   if (!awake || pulses == 0) {
     // A sleeping or fully blocked sensor is left to the zero-pulse check
     this->clear_low_run_();
@@ -33,7 +33,7 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap
     this->clear_low_run_();
   } else if (this->rate_ > 0) {
     const bool low = this->check_low_(rate, held);
-    if ((closing && this->check_gap_(gap_us)) || low) {
+    if (low || (closing && interrupted)) {
       return true;
     }
   }
@@ -47,23 +47,16 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap
   return false;
 }
 
-inline uint32_t BeamBreaks::blocked_ms_in_(uint32_t pulses, uint32_t elapsed_ms) const {
-  const uint32_t whole_pulses = this->rate_ / PULSE;  // rounded down: a few ms a check too short
-  // With no rate learned yet only a check without a pulse counts: the product is 0 or at least elapsed_ms
-  const uint32_t seen_ms = whole_pulses != 0 ? pulses * OBSTRUCTION_CHECK_PERIOD / whole_pulses : pulses * elapsed_ms;
-  return seen_ms < elapsed_ms ? elapsed_ms - seen_ms : 0;
-}
-
 inline bool BeamBreaks::check_gap_(uint32_t gap_us) {
-  const uint32_t period_us = OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_;
-  if (gap_us <= period_us * GAP_PERIODS_X2 / 2) {
+  // With no rate learned yet only a check without a pulse counts
+  const uint32_t period_us = this->rate_ != 0 ? OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_ : 0;
+  // LOST_PULSES in a row leave a gap of one period more: half a period less tells it from one pulse fewer
+  const uint32_t limit_us = period_us != 0 ? period_us * (2 * LOST_PULSES + 1) / 2 : OBSTRUCTION_CHECK_PERIOD * 1000;
+  if (gap_us < limit_us) {
     return false;
   }
-  this->gap_break_ = true;
-  if (this->blocked_ms_ != COUNTED) {
-    // Less the period that is there without a break
-    this->blocked_ms_ = std::min<uint32_t>((gap_us - period_us) / 1000, COUNTED - 1);
-  }
+  // Less the period that is there without a break
+  this->loss_ms_ = std::min<uint32_t>((gap_us - period_us) / 1000, UINT16_MAX);
   return true;
 }
 

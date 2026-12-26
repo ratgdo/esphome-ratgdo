@@ -22,7 +22,7 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // A press due while the door closes, with an obstruction sensor fitted, waits this much longer: a
 // beam break just before it is read by obstruction_loop() up to two checks later (a check comes
 // once more than OBSTRUCTION_CHECK_PERIOD has passed, up to a loop late, and the check under way
-// at the break can still read clear). One read but not yet as long as BeamBreaks::REVERSAL_MS makes the
+// at the break can still read clear). One read but not (yet) counted as the reversal makes the
 // press wait this long once more: the opener's reversal is usually counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
 // How long the wall button must read the same before it is reported: its contacts bounce
