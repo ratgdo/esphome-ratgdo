@@ -98,8 +98,6 @@ void RatgdoUART::start_(int rx_pin) {
   // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
   // can take as a press of the wall button
   this->connect_tx_();
-
-  ESP_LOGD(TAG, "Hardware UART initialized on TX=%d RX=%d", this->tx_pin_, rx_pin);
 }
 
 #ifdef PROTOCOL_SECPLUSV2

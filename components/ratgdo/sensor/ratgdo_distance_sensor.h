@@ -10,7 +10,7 @@
 
 namespace esphome::ratgdo {
 
-class RATGDODistanceSensor : public sensor::Sensor, public RATGDOClient, public Component {
+class RATGDODistanceSensor final : public sensor::Sensor, public RATGDOClient, public Component {
  public:
   explicit RATGDODistanceSensor(vl53l4cx::VL53L4CXSensor *source) : source_(source) {}
   void dump_config() override;

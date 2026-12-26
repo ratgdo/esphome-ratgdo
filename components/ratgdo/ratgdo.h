@@ -61,11 +61,11 @@ namespace esphome::ratgdo {
 class RATGDOComponent;
 using RATGDOClient = Parented<RATGDOComponent>;
 
-class RATGDOComponent : public Component,
-                        public DoorControl<RATGDOComponent>,
-                        public HubEncoder<ENCODER_FITTED>,
-                        public HubVehicle,
-                        public HubSecplus2 {
+class RATGDOComponent final : public Component,
+                              public DoorControl<RATGDOComponent>,
+                              public HubEncoder<ENCODER_FITTED>,
+                              public HubVehicle,
+                              public HubSecplus2 {
   friend class DoorControl<RATGDOComponent>;
   friend class DoorEncoder<RATGDOComponent>;
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
