@@ -13,7 +13,7 @@ class RATGDOCover : public cover::Cover, public RATGDOClient, public Component {
   void setup() override;
 
   cover::CoverTraits get_traits() override;
-  void on_door_state(DoorState state, float position);
+  void on_door_state(DoorState state);
 
  protected:
   void control(const cover::CoverCall &call) override;

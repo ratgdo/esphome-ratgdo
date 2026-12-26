@@ -22,7 +22,7 @@ esphome:
       then:
         - delay: 5s # past ratgdo's boot sync
         - script.execute: {id: boot_snap, tag: boot}
-        # past safe_mode's 60 s: its save loses encoder steps, and ten quicker restarts start safe mode
+        # past safe_mode's 60 s: ten quicker restarts start safe mode
         - delay: 65s
         - script.execute: boot_cases
 

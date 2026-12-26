@@ -4,6 +4,7 @@
 #include "common.h"
 #include "ratgdo.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
@@ -27,11 +28,11 @@ template class DoorEncoder<RATGDOComponent>;
 
 }  // namespace esphome::ratgdo
 
-// What both Security+ protocols share, compiled here with DoorControl, which calls it
-// (secplus_door_impl.h)
+// What an encoder adds for both Security+ protocols, compiled here with DoorControl, which calls it
+// (secplus_encoder_impl.h)
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_DOOR_IMPL
-#include "secplus_door_impl.h"
+#define RATGDO_SECPLUS_ENCODER_IMPL
+#include "secplus_encoder_impl.h"
 #endif
 
 // Secplus2Door's press tracking, compiled here with DoorControl, which it calls (secplus2_press_impl.h)
@@ -44,32 +45,29 @@ namespace esphome::ratgdo {
 // only here, so only these need an explicit instantiation
 template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent &, DoorAction);
 template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent &, DoorAction, uint32_t);
-#ifdef RATGDO_USE_ENCODER
-// Out of line: received() and on_encoder_update() both use it
-template bool secplus2::Secplus2Door<ProtocolImpl>::encoder_off_the_bottom(RATGDOComponent &);
-#endif
 }  // namespace esphome::ratgdo
 #endif
 
-// DryContactDoor's presses, compiled here with DoorControl, which they call (dry_contact_presses_impl.h)
+// DryContactDoor's presses and what they ask of the encoder or the limit switches, compiled here with
+// DoorControl, which they call
 #ifdef PROTOCOL_DRYCONTACT
 #define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
+#include "dry_contact_encoder_impl.h"
+#include "dry_contact_switches_impl.h"
 
 namespace esphome::ratgdo {
 // dry_contact.cpp calls door_press_out() and press_ruled_out() (door_action()) and
-// wall_button_pressed() (read_wall_button()), so they need an explicit instantiation.
-// warn_press_reverses_move() gets one too, so it stays out of line instead of inlined into each caller
+// wall_button_pressed() (read_wall_button()), so they need an explicit instantiation
 template void dry_contact::DryContactDoor<ProtocolImpl>::door_press_out(RATGDOComponent &, DoorAction);
 template bool dry_contact::DryContactDoor<ProtocolImpl>::press_ruled_out(RATGDOComponent &, DoorAction, bool);
 template void dry_contact::DryContactDoor<ProtocolImpl>::wall_button_pressed(RATGDOComponent &);
-#ifndef RATGDO_USE_ENCODER
-template void dry_contact::DryContactDoor<ProtocolImpl>::warn_press_reverses_move(RATGDOComponent &, float);
-#else
-// Out of line, as when it was DoorControl's correction_goes_way_()
-template bool dry_contact::DryContactDoor<ProtocolImpl>::correction_goes_way(RATGDOComponent &, DoorPending,
-                                                                             DoorAction);
-#endif
+// and its sync() calls sync_door(). The hub's setters call limit_sensor_set() from main.cpp
+template void dry_contact::DryContactSource::sync_door(RATGDOComponent &);
+template void dry_contact::DryContactSource::limit_sensor_set<DoorState::OPEN>(RATGDOComponent &,
+                                                                               binary_sensor::BinarySensor *);
+template void dry_contact::DryContactSource::limit_sensor_set<DoorState::CLOSED>(RATGDOComponent &,
+                                                                                 binary_sensor::BinarySensor *);
 }  // namespace esphome::ratgdo
 #endif
 
@@ -81,10 +79,10 @@ template bool dry_contact::DryContactDoor<ProtocolImpl>::correction_goes_way(RAT
 
 namespace esphome::ratgdo {
 // secplus1.cpp calls the first three; the others stay out of line, as when they were DoorControl's
-template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(RATGDOComponent &, ObstructionState);
-template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction(RATGDOComponent &);
-template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken(RATGDOComponent &);
-template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown(RATGDOComponent &);
-template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources(RATGDOComponent &);
+template void secplus1::Secplus1Door<ProtocolImpl>::opener_obstruction(ObstructionState);
+template void secplus1::Secplus1Door<ProtocolImpl>::drop_opener_obstruction();
+template void secplus1::Secplus1Door<ProtocolImpl>::poll_slot_taken();
+template ObstructionState secplus1::Secplus1Door<ProtocolImpl>::obstruction_shown_() const;
+template void secplus1::Secplus1Door<ProtocolImpl>::publish_obstruction_sources_();
 }  // namespace esphome::ratgdo
 #endif

@@ -7,10 +7,14 @@ from __future__ import annotations
 
 from .door import (
     CLOSE_PLAN_SETTLE_MS,
+    OBSTRUCTION_RATE,
+    OBSTRUCTION_READ_MS,
     PRESS_MS,
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
+    flickers,
+    learn_obstruction_rate,
     opener_presses,
 )
 
@@ -356,6 +360,19 @@ def test_open_replacing_a_waiting_stop_stops_where_its_press_went_out(
     assert abs(dry.door_position - (1 - (out - left) / 10000)) <= 0.001, dry.trace(m)
 
 
+def test_a_glitch_as_a_waiting_stop_goes_out_delays_it_once(dry: Door) -> None:
+    """A Stop inside the Close's press is due once the obstruction checks cover the release. The beam
+    flickers for one check just before that, and then reads clear: the Stop goes out one wait later."""
+    left = closing_from_open(learn_obstruction_rate(dry.obstruction_sensor()))
+    m = dry.mark()
+    due = left - 50 + NEXT_PRESS_MS + OBSTRUCTION_READ_MS
+    dry.wait(50).stop()
+    flickers(dry.wait(due - 60 - dry.now), [10])
+    dry.obstruction_checks(PRESSES_SETTLE_MS, OBSTRUCTION_RATE)
+    assert opener_presses(dry, m) == [due + OBSTRUCTION_READ_MS], dry.trace(m)
+    assert dry.states(m) == ["STOPPED"], dry.trace(m)
+
+
 def stopped_near_open(d: Door) -> Door:
     """A 10 s door closing from the open limit, stopped 200 ms later (98 % open) and settled."""
     d.durations(10, 10).open_limit(True).open_limit(False).wait(200)
@@ -465,23 +482,6 @@ def test_called_off_discrete_reversal_leaves_the_close_estimate_running(
     dry.close().wait(100).open().wait(390).close().wait(1010)
     assert [e.text for e in dry.since(m, "state")] == ["CLOSING"], dry.trace(m)
     assert abs(dry.door_position - 0.55) <= 0.001, dry.trace(m)
-
-
-def test_status_read_for_a_waiting_press_is_timed_from_when_it_goes_out(
-    dry: Door,
-) -> None:
-    """Discrete outputs, a 10 s door stopped at 70 %: Close, then Open 100 ms later inside the
-    Close's press. The Open waits for the Close's release, and the status read 2 s past its 10 s
-    opening runs from when it goes out, not from when it was asked for.
-    """
-    stopped_mid_close(dry.discrete_pins())
-    m = dry.mark()
-    dry.close().wait(100).open().wait(14000)
-    acts = dry.since(m, "action")
-    assert [e.text for e in acts] == ["CLOSE", "OPEN"], dry.trace(m)
-    reads = dry.since(m, "query_status")
-    assert len(reads) == 1, dry.trace(m)
-    assert reads[0].t - acts[1].t == 12000, dry.trace(m)
 
 
 def test_stop_sent_as_a_waited_press_goes_out_waits_behind_it(dry: Door) -> None:

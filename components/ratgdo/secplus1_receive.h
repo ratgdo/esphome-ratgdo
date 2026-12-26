@@ -17,28 +17,32 @@ static constexpr uint32_t PARTIAL_PACKET_TIMEOUT_MS = 100;
 
 // The packet reader of Secplus1: the bytes the UART has buffered, put together into packets.
 // Split out so unit tests can build it against a fake host, as Secplus1Door is. Host is the class
-// that derives from this one (CRTP): Secplus1 on the device. The state still lives in Host. The
-// definitions are in secplus1_receive_impl.h, compiled once in secplus1.cpp.
+// that derives from this one (CRTP): Secplus1 on the device. The definitions are in
+// secplus1_receive_impl.h, compiled once in secplus1.cpp.
 template<typename Host> class Secplus1Receive {
  protected:
   optional<RxCommand> read_command_();
-  void wait_for_packet_();  // no packet is being read: the next byte can start one
-  // rx_packet_ is complete: decodes it, ready for the next one. Inline: read_command_() ends one in
-  // three places, and the compiler shares their code
-  inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_rx_packet_();
-  // These bytes come with no second byte
-  static inline bool ESPHOME_ALWAYS_INLINE is_one_byte_packet(uint8_t byte) {
+  // second_byte completes the packet: decodes it, ready for the next one
+  RxCommand end_rx_packet_(uint8_t second_byte);
+  // For a command byte (FIRST_COMMAND_BYTE or above): these come with no second byte; it is stored as 0
+  static bool is_one_byte_packet(uint8_t byte) {
     return byte == static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS_0x37) ||
-           (byte >= static_cast<uint8_t>(CommandType::TOGGLE_DOOR_PRESS) &&
-            byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE));
+           byte <= static_cast<uint8_t>(CommandType::TOGGLE_LOCK_RELEASE);
   }
-  // Ends a packet that is_one_byte_packet(): its second byte is stored as 0
-  inline optional<RxCommand> ESPHOME_ALWAYS_INLINE end_one_byte_packet_();
 #ifdef USE_ESP8266
+  // byte is about to be sent, and the line echoes it
+  inline void ESPHOME_ALWAYS_INLINE expect_echo_(uint8_t byte);
   bool is_echo_(uint8_t ser_byte);
 #endif
 
   Host *host_() { return static_cast<Host *>(this); }
+
+  uint32_t last_rx_{0};
+  uint8_t rx_first_byte_{0};  // of the packet being read, 0 for none
+#ifdef USE_ESP8266
+  uint8_t echo_byte_{0};   // last sent byte whose echo is dropped, 0 for none
+  uint8_t echo_after_{0};  // unread bytes received before that send, read before the echo
+#endif
 };
 
 }  // namespace esphome::ratgdo::secplus1

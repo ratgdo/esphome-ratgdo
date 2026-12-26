@@ -3,6 +3,7 @@
 
 #include "secplus1.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "common.h"
 #include "esphome/core/gpio.h"
@@ -14,9 +15,6 @@ namespace esphome::ratgdo::secplus1 {
 
 using namespace scheduler_ids;
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus1");
-#ifndef USE_ESP8266
-static constexpr uint32_t BAUD_RATE = 1200;  // the ESP8266's is in the board YAML
-#endif
 // Without a door state this long after sync() started, the sync failed. An emulated wall panel has asked
 // for it by then: its first byte goes out up to two checks after the search, its first poll in the burst
 static constexpr uint32_t SYNC_TIMEOUT_MS = 45000;
@@ -25,11 +23,7 @@ static_assert(SYNC_TIMEOUT_MS > PANEL_SEARCH_MS + 2 * PANEL_CHECK_MS + SECPLUS1_
 void Secplus1::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
 
-#ifdef USE_ESP8266
-  this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
-#else
-  this->uart_.begin(BAUD_RATE, RATGDO_UART_8E1, rx_pin->get_pin(), tx_pin->get_pin(), true);
-#endif
+  this->uart_.begin(rx_pin, tx_pin);
 
   // The bus may be mid-message when ratgdo starts listening; count the start as a byte heard,
   // so the first transmit also waits for the bus to go quiet
@@ -54,15 +48,13 @@ void Secplus1::dump_config() {
 #endif
 }
 
-void Secplus1::on_shutdown() { this->uart_.on_shutdown(); }
-
 void Secplus1::sync() {
   this->start_wall_panel_search();
 
-  this->ratgdo_->set_timeout(SYNC_TIMEOUT_MS, [this] {
+  this->ratgdo_->set_timeout(TIMEOUT_SYNC, SYNC_TIMEOUT_MS, [this] {
     if (this->door_state_ == DoorState::UNKNOWN) {
       ESP_LOGW(TAG, "Triggering sync failed actions.");
-      this->ratgdo_->sync_failed = true;
+      this->ratgdo_->sync_failed();
     }
   });
 }
@@ -71,11 +63,6 @@ void Secplus1::print_rx_packet_(const RxPacket &packet) const {
   constexpr size_t hex_size = format_hex_pretty_size(RX_LENGTH);
   char hex[hex_size];
   ESP_LOG1(TAG, "Received packet: [%s]", format_hex_pretty_to(hex, packet, RX_LENGTH));
-}
-
-optional<RxCommand> Secplus1::decode_packet_(const RxPacket &packet) const {
-  CommandType cmd_type = to_CommandType(packet[0], CommandType::UNKNOWN);
-  return RxCommand{cmd_type, packet[1]};
 }
 
 // unknown meaning of observed command-responses:
@@ -87,27 +74,19 @@ optional<RxCommand> Secplus1::decode_packet_(const RxPacket &packet) const {
 
 void Secplus1::transmit_byte_(uint32_t value) {
 #ifdef USE_ESP8266
-  // Bytes already waiting are read before the echo
-  int waiting = this->uart_.available();
-  this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+  this->expect_echo_(static_cast<uint8_t>(value));
 #endif
   this->uart_.write(value);
   this->last_tx_ = millis();
-#ifdef USE_ESP8266
-  // The line echoes what we send. EspSoftwareSerial kept receive off while sending all but the query bytes, so
-  // their echo was never read; drop it here the same way.
-  bool query = value >= static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS) &&
-               value <= static_cast<uint8_t>(CommandType::QUERY_OTHER_STATUS);
-  this->echo_byte_ = query ? 0 : static_cast<uint8_t>(value);
-#endif
-  uint8_t byte_val = static_cast<uint8_t>(value);
-  char hex[format_hex_pretty_size(1)];
-  ESP_LOGD(TAG, "Sent byte: [%s]", format_hex_pretty_to(hex, &byte_val, 1));
+  ESP_LOGD(TAG, "Sent byte: [%02X]", static_cast<uint8_t>(value));
 }
 
 }  // namespace esphome::ratgdo::secplus1
 
-// Secplus1's door sequencing (secplus1_door.h); it uses TAG and the constants above
+// The wall panel search and emulation (secplus1_panel.h)
+#define RATGDO_SECPLUS1_PANEL_IMPL
+#include "secplus1_panel_impl.h"
+// Secplus1's door sequencing (secplus1_door.h)
 #define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
 // Secplus1's packet reader (secplus1_receive.h)
@@ -119,6 +98,7 @@ void Secplus1::transmit_byte_(uint32_t value) {
 
 namespace esphome::ratgdo::secplus1 {
 template class Secplus1Door<Secplus1>;
+template class Secplus1Panel<Secplus1>;
 template class Secplus1Receive<Secplus1>;
 template class Secplus1Transmit<Secplus1>;
 }  // namespace esphome::ratgdo::secplus1

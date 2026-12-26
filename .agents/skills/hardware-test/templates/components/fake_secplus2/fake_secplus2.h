@@ -27,6 +27,8 @@ enum class Sent : uint8_t {
   FAILED,  // encode or UART error, logged: the event is dropped
 };
 
+static constexpr uint32_t NO_QUERY = 0xffffffff;  // rolling codes have 28 bits
+
 struct Ev {
   uint32_t due;
   EvKind kind;
@@ -35,8 +37,9 @@ struct Ev {
   bool door;               // part of the door model's plan: cancelled by a new press, report() or play()
   uint32_t blocked_since;  // when a busy line first held this event back (0: not held)
   bool blocked_warned;
-  uint16_t cmd;  // EV_PACKET
-  uint8_t gen;   // the auto close count that sent it (0: not a count event); dropped once that count ends
+  uint16_t cmd;       // EV_PACKET
+  uint8_t gen;        // the auto close count that sent it (0: not a count event); dropped once that count ends
+  uint32_t reply_to;  // rolling code of the query this answers, or NO_QUERY
 };
 
 // Auto close (TTC) states the opener reports in TTC_STATE byte1
@@ -70,6 +73,11 @@ class FakeSecplus2 : public Component {
   void set_door(int door);  // set the door silently: the next GET_STATUS answer
   void motor_on();
   void set_auto(bool on);  // react to DOOR_ACTION releases like an opener (default on)
+  // Miss the next presses (0 to 100), each with its release: the opener acts on the release, so switching
+  // auto off for the press alone still moves the door
+  void ignore_presses(int presses);
+  // Keep the line busy with noise bytes, with no gap that ratgdo could send in (1 to 60000 ms, within the case)
+  void noise(int ms);
   // each setter logs an error and keeps the old value when the new one is out of range
   void set_early_stop_reply(int door);  // 2 CLOSED or 3 STOPPED
   void set_travel_ms(int ms);           // the three timing setters: 0 to 600000 ms
@@ -78,8 +86,10 @@ class FakeSecplus2 : public Component {
   // "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON). Cancels the plan first
   void play(const std::string &spec);
   void cancel_plan();
-  // the case boundary: a press still held is never released
+  // the case boundary: what was asked for and is not done by now never will be
   void end_case();
+  // ratgdo is about to be reset: drop the replies to its queries. The door and auto close go on
+  void ratgdo_reset();
 
   // Auto close (TTC), as a real opener runs it (recipes.md, "Auto close (TTC) and wall controls")
   void set_ttc_limit(int seconds);            // 0 turns auto close off, as TTC_SET_LIMIT does
@@ -97,6 +107,9 @@ class FakeSecplus2 : public Component {
   void read_();
   void handle_(uint32_t rolling, uint64_t fixed, uint32_t data);
   void door_action_(uint8_t action);
+  void end_ignore_();
+  void noise_fill_();
+  void noise_loop_();
   void start_move_(bool opening);
   Ev *schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);  // nullptr: queue full
   bool plan_ok_(bool queued, const char *what);
@@ -145,6 +158,7 @@ class FakeSecplus2 : public Component {
   uint8_t rx_buf_[19];
   int rx_n_{0};
   uint32_t rx_sync_{0};
+  uint32_t rx_pulse_us_{0};  // the preamble before the packet in rx_buf_ (0: not known)
   uint32_t rx_last_ms_{0};
   uint32_t rx_skip_{0};  // bytes read while hunting for a header
   QueueHandle_t rx_events_{nullptr};
@@ -155,7 +169,15 @@ class FakeSecplus2 : public Component {
   uint32_t held_rolling_{0};
   uint32_t held_id_{0};
   uint32_t held_ms_{0};
+  bool held_ignored_{false};  // that press is one to miss, its release too
+  int ignore_{0};
+  uint32_t noise_ms_{0};  // 0: no noise
+  uint32_t noise_start_{0};
+  size_t noise_at_{0};
+  uint32_t noise_gaps_{0};
   Ev evs_[32]{};
+  uint32_t answering_{NO_QUERY};    // the query handle_() is on: schedule_() tags its replies
+  uint32_t replying_to_{NO_QUERY};  // the query the event in fire_() answers, for the TX line
   // auto close (TTC)
   uint16_t ttc_limit_{0};
   bool ttc_disabled_{false};

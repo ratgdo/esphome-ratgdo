@@ -10,8 +10,10 @@
 namespace esphome::ratgdo {
 
 enum NumberType {
+#ifndef PROTOCOL_DRYCONTACT  // number/__init__.py refuses both there
   RATGDO_CLIENT_ID,
   RATGDO_ROLLING_CODE_COUNTER,
+#endif
   RATGDO_OPENING_DURATION,
   RATGDO_CLOSING_DURATION,
 #ifdef RATGDO_USE_CLOSING_DELAY
@@ -22,9 +24,10 @@ enum NumberType {
 #endif
 };
 
+// Stays a component until ESPHome 2027.1.0 (#739): setup() makes the preference, and on ESP8266 a saved value's slot
+// follows the order preferences are made in.
 class RATGDONumber : public number::Number, public RATGDOClient, public Component {
  public:
-  void dump_config() override;
   void setup() override;
   void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
   // other esphome components that persist state in the flash have HARDWARE priority

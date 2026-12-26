@@ -3,6 +3,7 @@
 
 #include "secplus2.h"
 #include "ratgdo.h"
+#include "scheduler_ids.h"
 
 #include "common.h"
 #include "esphome/core/application.h"
@@ -19,19 +20,11 @@ namespace esphome::ratgdo::secplus2 {
 using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
-#ifndef USE_ESP8266
-static constexpr uint32_t BAUD_RATE = 9600;  // the ESP8266's is in the board YAML
-#endif
 
 void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
-  this->rx_pin_ = rx_pin;
 
-#ifdef USE_ESP8266
-  this->uart_.begin(ratgdo->get_uart(), rx_pin, tx_pin);
-#else
-  this->uart_.begin(BAUD_RATE, RATGDO_UART_8N1, rx_pin->get_pin(), tx_pin->get_pin(), true);
-#endif
+  this->uart_.begin(rx_pin, tx_pin);
 
   this->last_status_ms_ = this->loop_time_();
   this->start_status_watchdog_();
@@ -41,9 +34,14 @@ void Secplus2::wake_loop_() { App.wake_loop_threadsafe(); }
 
 void Secplus2::receive_() {
   auto cmd = this->read_command_();
-  if (cmd) {
-    this->handle_command_(*cmd);
+  if (!cmd) {
+    return;
   }
+  ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd->type())));
+  if (cmd->type() == CommandType::STATUS) {
+    this->last_status_ms_ = this->loop_time_();
+  }
+  this->handle_command_(*cmd);
 }
 
 void Secplus2::dump_config() {
@@ -54,33 +52,30 @@ void Secplus2::dump_config() {
                 *this->rolling_code_counter_, this->client_id_);
 }
 
-void Secplus2::on_shutdown() { this->uart_.on_shutdown(); }
-
 void Secplus2::sync_helper_() {
   // Queues a query for every value still unknown
   if (!this->sync_pass_()) {
     return;
   }
 
-  // not synced in time, notify failure
-  if (millis() - this->sync_start_ > SYNC_TIMEOUT_MS) {
+  // Still not synced at the last retry: notify failure
+  if (this->sync_retries_ == SYNC_RETRIES) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
-    this->ratgdo_->sync_failed = true;
-  } else {
-    if (this->sync_tries_ % SYNC_TRIES_PER_DELAY == 0) {
-      this->sync_delay_ += this->sync_delay_ / 2;
-    }
-    this->sync_tries_++;
-    // Capture only this so the callback stays within the scheduler's inline storage
-    this->ratgdo_->set_timeout(TIMEOUT_SYNC, this->sync_delay_, [this]() { this->sync_helper_(); });
-  };
+    this->ratgdo_->sync_failed();
+    return;
+  }
+  uint32_t delay_ms = SYNC_DELAY_START_MS;
+  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= this->sync_retries_; i += SYNC_RETRIES_PER_DELAY) {
+    delay_ms += delay_ms / 2;
+  }
+  this->sync_retries_++;
+  // Capture only this so the callback stays within the scheduler's inline storage
+  this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
 }
 
 void Secplus2::sync() {
   this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_start_ = millis();
-  this->sync_delay_ = SYNC_DELAY_START_MS;
-  this->sync_tries_ = 0;
+  this->sync_retries_ = 0;
   this->sync_started();
   this->sync_helper_();
   this->sync_ttc();
@@ -118,7 +113,8 @@ optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {
   uint16_t cmd = ((fixed >> 24) & 0xf00) | (data & 0xff);
   data &= ~0xf000;  // clear parity nibble
 
-  bool mine = static_cast<uint32_t>(fixed) == this->client_id_;
+  const auto sender = static_cast<uint32_t>(fixed);
+  bool mine = sender == this->client_id_ || sender == this->light_client_id_();
   ESP_LOG1(TAG, "received%s rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32,
            mine ? LOG_STR_LITERAL(" mine") : LOG_STR_LITERAL(""), rolling, fixed, data);
   if (mine) {
@@ -136,38 +132,10 @@ optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {
   return Command{cmd_type, nibble, byte1, byte2};
 }
 
-void Secplus2::handle_command_(const Command &cmd) {
-  ESP_LOG1(TAG, "Handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
-
-  if (cmd.type() == CommandType::STATUS) {
-    this->last_status_ms_ = this->loop_time_();
-    this->status_received_(cmd);
-  } else if (cmd.type() == CommandType::LIGHT) {
-    this->ratgdo_->received(to_LightAction(cmd.nibble(), LightAction::UNKNOWN));
-  } else if (cmd.type() == CommandType::MOTOR_ON) {
-    this->ratgdo_->received(MotorState::ON);
-    this->motor_on_received_();
-  } else if (cmd.type() == CommandType::DOOR_ACTION) {
-    auto button_state = (cmd.byte1 & 1) == DOOR_BUTTON_PRESSED ? ButtonState::PRESSED : ButtonState::RELEASED;
-    this->ratgdo_->received(button_state);
-  } else if (cmd.type() == CommandType::MOTION) {
-    this->ratgdo_->received(MotionState::DETECTED);
-  } else if (cmd.type() == CommandType::OPENINGS || cmd.type() == CommandType::PAIRED_DEVICES) {
-    this->count_received_(cmd);
-  } else if (cmd.type() == CommandType::BATTERY_STATUS) {
-    this->battery_received_(cmd.byte1);
-  } else if (cmd.type() == CommandType::OBST_1) {
-    this->beam_received_(cmd.byte2);
-  } else {
-    this->ttc_received_(cmd);  // ignores anything not TTC
-  }
-
-  ESP_LOG1(TAG, "Done handle command: %s", LOG_STR_ARG(CommandType_to_string(cmd.type())));
-}
-
 void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet) {
   auto cmd = static_cast<uint64_t>(command.type());
-  uint64_t fixed = ((cmd & ~0xff) << 24) | this->client_id_;
+  const uint32_t sender = command.type() == CommandType::LIGHT ? this->light_client_id_() : this->client_id_;
+  uint64_t fixed = ((cmd & ~0xff) << 24) | sender;
   uint32_t data = encode_uint32(command.byte2, command.byte1, command.nibble(), static_cast<uint8_t>(cmd));
 
   ESP_LOG1(TAG, "Encode rolling=%07" PRIx32 " fixed=%010" PRIx64 " data=%08" PRIx32, rolling_code, fixed, data);
@@ -175,10 +143,11 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
 }
 
 bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
+  InternalGPIOPin *rx_pin = this->ratgdo_->input_gdo_pin();
   auto now = micros();
 
   while (micros() - now < LINE_QUIET_US) {
-    if (this->rx_pin_->digital_read()) {
+    if (rx_pin->digital_read()) {
       return false;  // a collision: Secplus2Door retries on a later loop()
     }
     delayMicroseconds(LINE_CHECK_US);
@@ -207,7 +176,7 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 
 }  // namespace esphome::ratgdo::secplus2
 
-// Secplus2's command queue, door commands and status decoding (secplus2_command_queue.h,
+// Secplus2's command queue, door commands and packet handling (secplus2_command_queue.h,
 // secplus2_door.h); they use TAG above
 #define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"

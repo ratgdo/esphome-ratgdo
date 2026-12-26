@@ -75,6 +75,7 @@ def test_presses_count_each_press_once_and_only_ratgdo_lines():
         ev("A", GET_STATUS),
         ev("B", STOP_PRESS),  # not ratgdo's
         ev("A", STOP_PRESS),
+        ev("A", CLOSE_PRESS, "SERIAL"),  # a boot capture's copy of the next line
         ev("A", CLOSE_PRESS),
     ]
     assert drv.door_presses(events) == ["OPEN", "STOP", "CLOSE"]
@@ -331,9 +332,9 @@ def test_parse_saved_pref_reads_the_dut_line():
     assert drv.parse_saved_pref("[D][ratgdo:165]: Door state=CLOSED") is None
 
 
-def test_boot_capture_needs_a_clean_exit_and_a_door_state():
+def test_boot_capture_needs_a_clean_exit_one_boot_and_a_door_state():
     boot = [
-        "[I][app:100]: Running through setup()",
+        "[I][logger:049]: Log initialized",
         "[D][ratgdo:165]: Door state=STOPPED",
         "[D][ratgdo:165]: Door state=CLOSED",
     ]
@@ -342,6 +343,8 @@ def test_boot_capture_needs_a_clean_exit_and_a_door_state():
     assert not drv.boot_capture_ok(1, boot)
     assert not drv.boot_capture_ok(None, boot)
     assert not drv.boot_capture_ok(0, boot[:1])
+    assert not drv.boot_capture_ok(0, boot[1:])
+    assert not drv.boot_capture_ok(0, boot + boot)
     assert not drv.boot_capture_ok(0, [])
 
 
@@ -561,6 +564,9 @@ def test_checked_verdict():
     assert drv.checked_verdict(True, clean, 0, False)[0] is None
     lost = [*clean, (0, "B", "API", "connection lost, reconnecting")]
     assert drv.checked_verdict(True, lost, 0, True)[0] is None
+    # the fake could not do what the case asked
+    void = [*clean, ev("B", "[W][fake_secplus2:1]: VOID: the noise went quiet 2 times")]
+    assert drv.checked_verdict(True, void, 0, True)[0] is None
     # an unpaired release fails the case, unless the fake lost a packet
     bad = [*clean, ev("B", UNPAIRED)]
     assert drv.checked_verdict(True, bad, 0, True) == (
@@ -594,12 +600,15 @@ def test_checked_verdict():
     other = [*unreleased, ev("B", FAKE_REL[STOP_PRESS])]
     assert drv.unreleased_presses(other) == ["OPEN rc=885"]
     assert drv.unreleased_presses(clean) == []
-    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed")]
+    garbled = [*bad, ev("B", "[W][fake_secplus2:260]: RX decode failed pulse=1300")]
     assert drv.checked_verdict(True, garbled, 0, True)[0] is None
     # a lost packet is INVALID with no UNPAIRED too
     partial = [
         *clean,
-        ev("B", "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes)"),
+        ev(
+            "B",
+            "[W][fake_secplus2:256]: RX partial packet dropped (7 bytes) pulse=1300",
+        ),
     ]
     assert drv.checked_verdict(True, partial, 0, True)[0] is None
 
@@ -933,14 +942,14 @@ def test_wait_settled_waits_for_the_uptime(tmp_path, monkeypatch):
 
     async def tick(_seconds):
         seen.append(run.uptime())
-        run.a.st["sensor:Uptime"] = {None: "nan", "nan": "60.0"}.get(
-            run.a.st.get("sensor:Uptime"), "75.0"
+        run.a.st["sensor:Uptime"] = {None: "nan", "nan": "75.0"}.get(
+            run.a.st.get("sensor:Uptime"), "130.0"
         )
 
     monkeypatch.setattr(drv.asyncio, "sleep", tick)
     asyncio.run(run.wait_settled())
     run.f.close()
-    assert run.uptime() == 75.0
+    assert run.uptime() == 130.0
     assert len(seen) == 3
 
 
@@ -1108,7 +1117,7 @@ def test_a_saved_boot_case_trusts_only_the_restored_calibration(
             )
 
     async def capture_boot(_name):
-        return 0, [*loaded, "[D][ratgdo:165]: Door state=STOPPED"]
+        return 0, [BOOT_LOG[0], *loaded, "[D][ratgdo:165]: Door state=STOPPED"]
 
     monkeypatch.setattr(drv.asyncio, "sleep", nothing)
     monkeypatch.setattr(run, "reset_closed", nothing)
@@ -1141,6 +1150,12 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     run = new_run(tmp_path)
     dev = run.a
     opens = []
+    fake_calls = []
+
+    async def fake_action(name, **_values):
+        # before the press: a reply after it reaches a board that is not listening
+        fake_calls.append((name, list(dev.c.pressed)))
+        run.ev("B", "LOG", "RATGDO RESET t=1, 0 pending replies dropped")
 
     async def open_(timeout=60):
         opens.append(timeout)
@@ -1161,6 +1176,7 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
         return old, stale
 
     real_sleep = asyncio.sleep
+    monkeypatch.setattr(run.b, "action", fake_action)
     monkeypatch.setattr(dev, "open", open_)
     monkeypatch.setattr(dev, "verbose", verbose)
 
@@ -1170,12 +1186,36 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
     monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
     old, stale = asyncio.run(main())
     run.f.close()
+    assert fake_calls == [("ratgdo_reset", [])]
     assert old.pressed == [(9, True)]
     assert old.disconnected
     assert stale.cancelled()
     assert opens == [60]
     assert not dev.closing
     assert not any("connection lost" in e[3] for e in run.events)
+
+
+def test_restart_does_not_press_before_the_fake_confirms_the_reset(
+    tmp_path, monkeypatch
+):
+    run = new_run(tmp_path)
+    dev = run.a
+    dev.c, dev.connected = FakeClient(dev), True
+    # a line from an earlier reset is no confirmation
+    run.ev("B", "LOG", "RATGDO RESET t=1, 0 pending replies dropped")
+    wait_for = run.wait_for
+
+    async def nothing(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(run.b, "action", nothing)
+    monkeypatch.setattr(
+        run, "wait_for", lambda tag, pat, _, since: wait_for(tag, pat, 0.01, since)
+    )
+    with pytest.raises(drv.SetupError, match="did not confirm"):
+        asyncio.run(dev.restart())
+    run.f.close()
+    assert dev.c.pressed == []
 
 
 def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatch):
@@ -1734,7 +1774,62 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         "[10:00:00][D][ratgdo:165]: Door state=STOPPED",
         "reconnected",
         "[10:00:00]partial Encoder line",
+        "capture ended",
     ]
+
+
+BOOT_LOG = [
+    "[I][logger:049]: Log initialized",
+    "[D][ratgdo:063]: Door state=CLOSED",
+]
+
+
+@pytest.mark.parametrize(
+    ("port", "capture", "verdicts"),
+    [
+        (None, None, []),
+        ("/dev/null", (0, BOOT_LOG), []),
+        ("/dev/null", (1, BOOT_LOG), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG[1:]), ["INVALID"]),
+        ("/dev/null", (0, BOOT_LOG * 2), ["INVALID"]),
+        ("/dev/null", (0, []), ["INVALID"]),
+    ],
+)
+def test_the_restart_case_records_its_boot(
+    tmp_path, monkeypatch, port, capture, verdicts
+):
+    """lost_replies.py cannot judge a boot with no serial log."""
+    run = new_run(tmp_path)
+    run.args.capture, run.args.serial_port = "serial_capture.py", port
+    calls = []
+
+    async def capture_boot(name):
+        calls.append(f"capture {name}")
+        return capture
+
+    async def restart():
+        calls.append("restart")
+
+    async def sleep(seconds):
+        calls.append(seconds)
+
+    monkeypatch.setattr(run, "capture_boot", capture_boot)
+    monkeypatch.setattr(run.a, "restart", restart)
+    monkeypatch.setattr(drv.asyncio, "sleep", sleep)
+    asyncio.run(run.run_case("restart"))
+    run.f.close()
+    assert calls == (["capture restart"] if port else ["restart", 40])
+    assert [word for _, word in run.verdicts] == verdicts
+
+
+@pytest.mark.parametrize("flag", ["--serial-port", "--capture"])
+def test_the_serial_flags_only_work_as_a_pair(monkeypatch, capsys, flag):
+    argv = ["secplus2_encoder.py", "run", "dut", "fake", "out", "restart", flag, "x"]
+    monkeypatch.setattr(drv.sys, "argv", argv)
+    with pytest.raises(SystemExit) as err:
+        drv.main()
+    assert err.value.code == 2
+    assert "go together" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -1988,21 +2083,39 @@ def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
     assert run.verdicts == verdicts
 
 
-def run_verdicts(tmp_path, monkeypatch, cases):
-    """run_list() over cases that give the verdict they name; "drop" raises, helpers give none. Returns (exit code, log)."""
+def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
+    """run_list() over cases that give the verdict they name; "drop" raises, "group" gives two, helpers none, but
+    "query" makes the fake log `query`. ends: what the fake logs before CASE OVER as it ends case number N, None when
+    it cannot be reached, "" when CASE OVER does not come. Returns (exit code, log)."""
     run = new_run(tmp_path)
+    ended = iter(range(len(cases)))
 
     async def run_case(case):
         if case == "drop":
             raise OSError("the network went away")
-        if case in ("pass", "fail", "invalid"):
-            run.verdicts.append((case, case.upper()))
+        for name in {"group": ["g1", "g2"]}.get(case, [case]):
+            if not drv.HELPER.fullmatch(name):
+                ok = {"fail": False, "invalid": None}.get(name, True)
+                run.verdict(name, run.mark(f"CASE {name}"), ok)
+        if case == "query" and query:
+            run.ev("B", "LOG", query)
+
+    async def action(name, **_values):
+        assert name == "cancel_plan"
+        line = (ends or {}).get(next(ended), "ended")
+        if line is None:
+            raise drv.SetupError("not connected")
+        if line:
+            run.ev("B", "LOG", line)
+            run.ev("B", "LOG", "[I][fake_secplus2:310]: CASE OVER")
 
     async def no_sleep(seconds):
         return None
 
     monkeypatch.setattr(run, "run_case", run_case)
+    monkeypatch.setattr(run.b, "action", action)
     monkeypatch.setattr(drv.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(drv, "CASE_END_WAIT", 0.01)
     code = 0
     try:
         with drv.end_line(run.mark):
@@ -2051,3 +2164,92 @@ def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatc
         asyncio.run(drv.run(args))
     ends = [x for x in (tmp_path / "run.txt").read_text().splitlines() if " END " in x]
     assert len(ends) == 1 and "END incomplete" in ends[0]
+
+
+VOID = "[W][fake_secplus2:292]: VOID: 1 presses to ignore never came"
+
+
+@pytest.mark.parametrize("ends", [{1: VOID}, {1: None}, {1: ""}])
+def test_a_press_that_never_came_spoils_its_own_case(tmp_path, monkeypatch, ends):
+    """The fake says it only when the case is ended, so every case is; also when the fake cannot be reached
+    or does not answer."""
+    cases = ["pass", "fail", "pass"]
+    code, text = run_verdicts(tmp_path, monkeypatch, cases, ends)
+    assert code == 1 and text.endswith("END incomplete: fail=INVALID\n")
+    assert text.index("VERDICT fail: INVALID") < text.rindex("CASE pass")
+
+
+@pytest.mark.parametrize(
+    ("line", "word"),
+    [
+        ("[W][fake_secplus2:1]: UNPAIRED: DOOR OPEN press rc=7 never released", "FAIL"),
+        ("[W][fake_secplus2:1]: RX decode failed pulse=1300", "INVALID"),
+    ],
+)
+def test_what_comes_in_after_the_verdict_counts_as_before_it(
+    tmp_path, monkeypatch, line, word
+):
+    """Only for the last verdict of a group: the checks of the one before it had ended."""
+    code, text = run_verdicts(tmp_path, monkeypatch, ["group", "pass"], {0: line})
+    assert code == 1 and f"VERDICT g2: {word} after its verdict (" in text
+    assert text.splitlines()[-1].endswith(f": g2={word}")
+
+
+def test_the_checks_after_the_case_leave_its_set_up_out(tmp_path, monkeypatch):
+    """A set-up may restart the board; the verdict's own checks start after it."""
+    run = new_run(tmp_path)
+    run.ev("A", "API", "connection lost, reconnecting")
+    run.verdict("c1", run.mark("CASE c1"), True)
+
+    async def answers(_name):
+        run.ev("B", "LOG", "CASE OVER")
+
+    monkeypatch.setattr(run.b, "action", answers)
+    assert asyncio.run(run.end_case(0, 0)) is None
+    assert run.verdicts == [("c1", "PASS")]
+
+
+def test_a_void_line_at_the_end_spoils_every_verdict_of_a_group(tmp_path, monkeypatch):
+    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "group"], {1: VOID})
+    assert code == 1
+    assert "END incomplete: g1=INVALID g2=INVALID" in text.splitlines()[-1]
+
+
+def test_a_void_line_of_a_helper_spoils_the_case_after_it(tmp_path, monkeypatch):
+    cases = ["pass", "query", "pass"]
+    code, text = run_verdicts(tmp_path, monkeypatch, cases, query=VOID)
+    assert code == 1
+    assert text.count("VERDICT pass: INVALID") == 1
+    assert text.rindex("VERDICT pass: INVALID") > text.rindex("VERDICT pass: PASS")
+
+
+@pytest.mark.parametrize("kw", [{"query": VOID}, {"ends": {1: VOID}}])
+def test_a_void_line_of_the_last_helper_makes_the_run_incomplete(
+    tmp_path, monkeypatch, kw
+):
+    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "query"], **kw)
+    assert code == 1 and "END incomplete: query=INVALID" in text.splitlines()[-1]
+
+
+def test_a_void_line_that_arrives_late_belongs_to_the_case_that_is_ended(
+    tmp_path, monkeypatch
+):
+    """The script waits for the fake's CASE OVER, not for a fixed time."""
+    run = new_run(tmp_path)
+
+    async def answers_later(_name):
+        def lines():
+            run.ev("B", "LOG", VOID)
+            run.ev("B", "LOG", "CASE OVER")
+
+        asyncio.get_running_loop().call_later(0.05, lines)
+
+    monkeypatch.setattr(run.b, "action", answers_later)
+    run.verdict("c1", 0, True)
+    assert "VOID" in asyncio.run(run.end_case(0, 0))
+    assert run.verdicts == [("c1", "INVALID")]
+
+
+def test_a_case_that_is_invalid_is_not_marked_again(tmp_path, monkeypatch):
+    _, text = run_verdicts(tmp_path, monkeypatch, ["invalid"], {0: VOID})
+    assert text.count("VERDICT invalid: INVALID") == 1

@@ -234,6 +234,17 @@ def test_guessed_counting_is_read_back(sp2: Door, reply: int, label: str) -> Non
     assert sp2.published(m)[-2:] == [f"ttc {label}", "countdown -1"]
 
 
+def test_guessed_counting_is_not_read_back_while_a_hold_request_reads_it(
+    sp2: Door,
+) -> None:
+    """The read-back is due 100 ms into the hold request, which asked for the state itself."""
+    t0 = counting_guessed(ttc_report(sp2, READY)).now
+    sp2.wait(COUNTING_CHECK_MS - 100)
+    m = sp2.mark()
+    sp2.ttc_hold(True).wait(1000)
+    assert ttc_packets(sp2, m, t0) == [f"{COUNTING_CHECK_MS - 100} {STATE_QUERY}"]
+
+
 def test_guessed_counting_read_back_waits_out_the_window(sp2: Door) -> None:
     """The read-back goes out at least RELAYED_MS after ratgdo's answer."""
     ttc_report(sp2, READY)

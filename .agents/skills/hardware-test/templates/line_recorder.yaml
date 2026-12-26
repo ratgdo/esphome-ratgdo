@@ -1,0 +1,63 @@
+# Test-only recorder of ratgdo's TX line on a spare ESP32, wired as secplus2_fake_opener.yaml: rx_pin to
+# ratgdo's TX, tx_pin to ratgdo's RX, grounds together. It holds ratgdo's RX at the idle level all the time.
+# "Record" clears and starts, "Stop" prints: "D 0: 1200H 2500L" is the time in us and the level after each edge.
+# Read it over serial (serial_capture.py --baud 460800), since the API can lose lines. END says INCOMPLETE when the
+# interrupt missed an edge that the pulse counter saw, or the 12000 edges were full (about 48 s of a Security+ 2.0
+# boot that nobody answers): discard that run. Pulses under 1 us are left out and counted as spikes, since the
+# recorder's own Wi-Fi puts thousands a second on a wire; pulses of 1 to 4 us make a run INCOMPLETE. A time can be up
+# to about 0.1 ms late while Wi-Fi is busy. A recording can run for 71 minutes.
+substitutions:
+  tx_pin: "22"
+  rx_pin: "21"
+
+esphome:
+  name: linerec
+  includes:
+    - line_recorder.h
+  on_boot:
+    - priority: 800
+      then:
+        - lambda: line_rec::init(${rx_pin}, ${tx_pin});
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+    advanced:
+      include_builtin_idf_components:
+        - esp_driver_pcnt
+
+logger:
+  level: DEBUG
+  baud_rate: 460800
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  post_connect_roaming: false
+  power_save_mode: none
+
+ota:
+  - platform: esphome
+
+api:
+  reboot_timeout: 0s
+
+interval:
+  - interval: 10ms
+    then:
+      - lambda: line_rec::loop();
+
+button:
+  - platform: template
+    name: "Record with pull-up"
+    on_press:
+      - lambda: line_rec::start(true);
+  - platform: template
+    name: "Record with pull-down"
+    on_press:
+      - lambda: line_rec::start(false);
+  - platform: template
+    name: "Stop"
+    on_press:
+      - lambda: line_rec::stop();

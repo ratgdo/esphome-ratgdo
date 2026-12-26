@@ -5,9 +5,12 @@ import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
+    add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
+    type_label,
+    type_requirements,
     unique_type_validator,
 )
 
@@ -58,20 +61,28 @@ PUBLISHERS = {
         ("rolling_code_counter", cg.uint32),
         ("opening_duration", cg.float_),
         ("closing_duration", cg.float_),
-        ("closing_delay", cg.uint32),
     )
 }
 
 
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     number.number_schema(RATGDONumber)
     .extend(
         {
             cv.Required(CONF_TYPE): cv.enum(TYPES, lower=True),
         }
     )
-    .extend(RATGDO_CLIENT_SCHMEA),
-    unique_type_validator("number", "number"),
+    .extend(RATGDO_CLIENT_SCHEMA)
+)
+
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("number"),
+    type_requirements(
+        "number",
+        # Security+ 1.0 uses neither, but its base YAMLs have the first and had the second until #707
+        secplus={"client_id", "rolling_code_counter"},
+        distance={"target_distance_measurement"},
+    ),
 )
 
 
@@ -83,10 +94,9 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     hub = await register_ratgdo_child(var, config)
+    add_entity_dump(hub, number.number_ns.log_number, type_label(config), var)
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 
-    # Add defines for enabled features
-    # sensor will add the define for the distance sensor
     if config[CONF_TYPE] == "closing_delay":
         cg.add_define("RATGDO_USE_CLOSING_DELAY")

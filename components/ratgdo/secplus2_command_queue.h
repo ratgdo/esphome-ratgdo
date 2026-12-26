@@ -6,11 +6,12 @@
 #include "secplus2_command.h"
 
 #include <cstdint>
+#include <utility>
 
 namespace esphome::ratgdo::secplus2 {
 
 // The Security+ 2.0 commands waiting to go out: one door command, which goes first, then the others
-// in order. A newer door command, or absolute light or lock command, replaces the queued one
+// in order. A newer door, light or lock command replaces the queued one
 class CommandQueue {
  public:
   // Commands other than the door's: fits a clear of all paired devices (10) or a boot sync (7)
@@ -30,11 +31,10 @@ class CommandQueue {
     return this->drop_door_();
   }
 
-  bool has_door() const { return this->door_.type() == CommandType::DOOR_ACTION; }
-  const Command &door() const { return this->door_; }
+  bool has_door() const { return this->door_ != DoorAction::UNKNOWN; }
   bool empty() const { return !this->has_door() && this->count_ == 0; }
   // The command to send: the door's first
-  const Command &next() const { return this->has_door() ? this->door_ : this->entries_[0]; }
+  Command next() const { return this->has_door() ? door_press(this->door_) : this->entries_[0]; }
   void pop_next();
   // The commands other than the door's
   size_t size() const { return this->count_; }
@@ -46,24 +46,17 @@ class CommandQueue {
   // What add() does with a command when one like it is already queued. Not asked of the door's
   enum class WhenQueued : uint8_t {
     DROP_REPEAT,  // a query: asking twice in a row changes nothing
-    REPLACE,      // a light or lock command that names the state it wants, or ratgdo's TTC answer
-    KEEP_BOTH,    // the rest, a toggle among them: it adds to what is queued
+    REPLACE,      // a light or lock command, which names the state it wants, or ratgdo's TTC answer
+    KEEP_BOTH,    // the rest
   };
   static WhenQueued when_queued(const Command &cmd);
 
   void erase_at_(uint8_t i);
-  DoorAction drop_door_() {
-    if (!this->has_door()) {
-      return DoorAction::UNKNOWN;
-    }
-    const auto removed = static_cast<DoorAction>(this->door_.nibble());
-    this->door_ = Command();
-    return removed;
-  }
+  DoorAction drop_door_() { return std::exchange(this->door_, DoorAction::UNKNOWN); }
 
   Command entries_[SIZE];
-  Command door_{};    // type UNKNOWN when there is none
-  uint8_t count_{0};  // of entries_
+  DoorAction door_{DoorAction::UNKNOWN};  // UNKNOWN when there is none
+  uint8_t count_{0};                      // of entries_
 };
 
 }  // namespace esphome::ratgdo::secplus2

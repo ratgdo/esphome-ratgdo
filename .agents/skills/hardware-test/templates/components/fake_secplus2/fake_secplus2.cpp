@@ -6,6 +6,7 @@
 #include <driver/gpio.h>
 #include <driver/uart.h>
 #include <esp_rom_gpio.h>
+#include <esp_timer.h>
 #include <rom/ets_sys.h>
 #include <soc/gpio_sig_map.h>
 
@@ -24,6 +25,11 @@ static constexpr uint32_t RELEASE_WAIT_MS = 10500;
 static const char *const DOORS[] = {"UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7"};
 static const char *const ACTIONS[] = {"CLOSE", "OPEN", "TOGGLE", "STOP"};
 
+// Queries: a reply to one is dropped when ratgdo is reset, and its TX line names the query
+static bool is_query(uint16_t cmd) {
+  return cmd == 0x080 || cmd == 0x48b || cmd == 0x307 || cmd == 0x0a0 || cmd == 0x400 || cmd == 0x409;
+}
+
 static const char *door_name(uint8_t d) { return DOORS[d & 7]; }
 // STATUS byte1 bit 6: the beam is clear (ratgdo reads 0 as OBSTRUCTED until it finds the pulse sensor)
 static constexpr uint8_t STATUS_BEAM_CLEAR = 0x40;
@@ -39,6 +45,43 @@ static constexpr uint32_t TTC_ALERT_MS = 8300;
 static constexpr uint32_t TTC_REPLY_MS = 160;          // a TTC query or set answered
 static constexpr uint8_t TTC_WALL_CONTROL_ACK = 0x01;  // TTC_STATE byte1 of a wall control's answer
 
+// The last pulse over 1 ms on the RX pad: ratgdo's preamble (a data byte is high for 0.94 ms at most). read_()
+// takes it at the packet's header, or drops it when none follows. Two before one header can belong to either
+// packet: 0
+static portMUX_TYPE pulse_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint32_t pulse_us = 0, pulse_end_ms = 0;
+static bool pulse_taken = true;
+static void IRAM_ATTR pulse_isr(void *pin) {
+  static int64_t high_since = 0;
+  const int64_t now = esp_timer_get_time();
+  if (gpio_get_level((gpio_num_t) (intptr_t) pin)) {
+    high_since = now;
+    return;
+  }
+  // 0: this fall's rise was missed, so its length is not known
+  const int64_t high = high_since != 0 ? now - high_since : 0;
+  high_since = 0;
+  if (high <= 1000)
+    return;
+  portENTER_CRITICAL_ISR(&pulse_mux);
+  pulse_us = pulse_taken ? high : 0;
+  pulse_end_ms = now / 1000;
+  pulse_taken = false;
+  portEXIT_CRITICAL_ISR(&pulse_mux);
+}
+
+// The pulse not taken yet; with orphan_ms, only drops one that ended longer ago than that
+static uint32_t take_pulse(uint32_t orphan_ms = 0) {
+  portENTER_CRITICAL(&pulse_mux);
+  const uint32_t length = pulse_us;
+  if (orphan_ms == 0 || (uint32_t) (esp_timer_get_time() / 1000) - pulse_end_ms > orphan_ms) {
+    pulse_us = 0;
+    pulse_taken = true;
+  }
+  portEXIT_CRITICAL(&pulse_mux);
+  return length;
+}
+
 void FakeSecplus2::setup() {
   uart_config_t cfg = {};
   cfg.baud_rate = 9600;
@@ -53,6 +96,9 @@ void FakeSecplus2::setup() {
   ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   gpio_pulldown_en((gpio_num_t) this->rx_);
+  gpio_set_intr_type((gpio_num_t) this->rx_, GPIO_INTR_ANYEDGE);
+  ESP_ERROR_CHECK(gpio_install_isr_service(0));
+  ESP_ERROR_CHECK(gpio_isr_handler_add((gpio_num_t) this->rx_, pulse_isr, (void *) (intptr_t) this->rx_));
   this->door_pref_ = global_preferences->make_preference<SavedDoor>(fnv1_hash("fake_secplus2_door_dir"), true);
   SavedDoor saved{};
   if (this->door_pref_.load(&saved) && saved.door >= 1 && saved.door <= 3) {
@@ -76,7 +122,7 @@ bool FakeSecplus2::line_busy_() {
 }
 
 Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t byte2) {
-  this->line_was_busy_ = this->line_busy_();
+  this->line_was_busy_ = this->noise_ms_ != 0 || this->line_busy_();
   if (this->line_was_busy_)
     return Sent::BUSY;
   uint64_t fixed = ((uint64_t) (cmd & ~0xff) << 24) | this->client_id_;
@@ -88,6 +134,7 @@ Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t by
     ESP_LOGE(TAG, "encode failed: cmd=%03x not sent", cmd);
     return Sent::FAILED;
   }
+  const uint32_t start = millis();
   // Preamble as ratgdo sends it: pad high (wire low) 1.3 ms, then 130 us idle
   gpio_set_level((gpio_num_t) this->tx_, 1);
   esp_rom_gpio_connect_out_signal(this->tx_, SIG_GPIO_OUT_IDX, false, false);
@@ -102,7 +149,12 @@ Sent FakeSecplus2::send_(uint16_t cmd, uint8_t nibble, uint8_t byte1, uint8_t by
              esp_err_to_name(done));
     return Sent::FAILED;
   }
-  ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned) rolling, cmd, nibble, byte1, byte2);
+  char re[16] = "";
+  if (this->replying_to_ != NO_QUERY)
+    snprintf(re, sizeof(re), " re=%u", (unsigned) this->replying_to_);
+  // t: when the packet began; scripts/lost_replies.py reads these lines
+  ESP_LOGI(TAG, "TX rc=%u cmd=%03x nib=%u b1=%02x b2=%02x t=%u%s", (unsigned) rolling, cmd, nibble, byte1, byte2,
+           (unsigned) start, re);
   return Sent::OK;
 }
 
@@ -150,7 +202,7 @@ void FakeSecplus2::save_door_() {
 Ev *FakeSecplus2::schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door) {
   for (auto &ev : this->evs_) {
     if (ev.kind == EV_NONE) {
-      ev = Ev{millis() + delay, kind, a, b, door, 0, false, 0, 0};
+      ev = Ev{millis() + delay, kind, a, b, door, 0, false, 0, 0, this->answering_};
       return &ev;
     }
   }
@@ -188,12 +240,84 @@ void FakeSecplus2::cancel_plan() {
   this->pending_start_ = false;
 }
 
-void FakeSecplus2::end_case() {
-  if (!this->held_)
+void FakeSecplus2::ignore_presses(int presses) {
+  if (presses < 0 || presses > 100) {
+    ESP_LOGE(TAG, "VOID: ignore_presses: %d is not 0 to 100", presses);
     return;
-  ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
-           (unsigned) this->held_rolling_);
+  }
+  this->end_ignore_();
+  this->ignore_ = presses;
+  ESP_LOGI(TAG, "ignoring the next %d presses", presses);
+}
+
+void FakeSecplus2::end_ignore_() {
+  if (this->ignore_ != 0)
+    ESP_LOGW(TAG, "VOID: %d presses to ignore never came", this->ignore_);
+  this->ignore_ = 0;
+}
+
+void FakeSecplus2::noise(int ms) {
+  if (ms < 1 || ms > 60000 || this->noise_ms_ != 0) {
+    ESP_LOGE(TAG, "VOID: noise: %d ms refused, 1 to 60000 and one at a time", ms);
+    return;
+  }
+  this->noise_ms_ = ms;
+  this->noise_start_ = millis();
+  this->noise_gaps_ = 0;
+  this->noise_fill_();
+  ESP_LOGI(TAG, "NOISE start, %d ms", ms);
+}
+
+// The FIFO holds 128 bytes (133 ms) and every loop tops it up, so it runs dry only if a loop takes longer.
+// No byte leaves the line quiet for the 1.3 ms ratgdo waits for, and no three are a header
+void FakeSecplus2::noise_fill_() {
+  static const char BYTES[] = {0x00, 0x5a, 0x13, 0x24, 0x00, 0x36, 0x6d, 0x49};
+  for (int n; (n = uart_tx_chars(PORT, BYTES + this->noise_at_, sizeof(BYTES) - this->noise_at_)) > 0;)
+    this->noise_at_ = (this->noise_at_ + n) % sizeof(BYTES);
+}
+
+void FakeSecplus2::noise_loop_() {
+  if (this->noise_ms_ == 0)
+    return;
+  if (uart_wait_tx_done(PORT, 0) == ESP_OK)
+    this->noise_gaps_++;
+  if (millis() - this->noise_start_ < this->noise_ms_) {
+    this->noise_fill_();
+    return;
+  }
+  uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));
+  if (this->noise_gaps_ != 0) {
+    ESP_LOGW(TAG, "VOID: the noise of %u ms went quiet %u times", (unsigned) this->noise_ms_,
+             (unsigned) this->noise_gaps_);
+  } else {
+    ESP_LOGI(TAG, "NOISE end, no gaps, %u ms", (unsigned) this->noise_ms_);
+  }
+  this->noise_ms_ = 0;
+}
+
+void FakeSecplus2::end_case() {
+  this->end_ignore_();
+  if (this->noise_ms_ != 0) {
+    this->noise_ms_ = 0;
+    uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));  // the bytes that are still in the FIFO
+    ESP_LOGW(TAG, "VOID: the noise still ran at the case's end");
+  }
+  if (this->held_)
+    ESP_LOGW(TAG, "UNPAIRED: DOOR %s press rc=%u never released by the case's end", ACTIONS[this->held_action_],
+             (unsigned) this->held_rolling_);
   this->held_ = false;
+  ESP_LOGI(TAG, "CASE OVER");  // always, and last: the driver waits for it
+}
+
+void FakeSecplus2::ratgdo_reset() {
+  unsigned dropped = 0;
+  for (auto &ev : this->evs_) {
+    if (ev.kind != EV_NONE && ev.reply_to != NO_QUERY) {
+      ev.kind = EV_NONE;
+      dropped++;
+    }
+  }
+  ESP_LOGI(TAG, "RATGDO RESET t=%u, %u pending replies dropped", (unsigned) millis(), dropped);
 }
 
 bool FakeSecplus2::fire_(Ev &ev) {
@@ -266,11 +390,13 @@ void FakeSecplus2::loop() {
              (unsigned) this->held_rolling_);
     this->held_ = false;
   }
+  this->noise_loop_();
   this->ttc_loop_(now);
   for (auto &ev : this->evs_) {
     if (ev.kind != EV_NONE && (int32_t) (now - ev.due) >= 0) {
       Ev copy = ev;
       this->line_was_busy_ = false;
+      this->replying_to_ = ev.reply_to;
       bool done = this->fire_(ev);
       if (!done && this->line_was_busy_) {
         // ratgdo keeps the line busy: say so once per event if that holds it back over 500 ms
@@ -319,6 +445,7 @@ void FakeSecplus2::read_() {
         this->rx_buf_[1] = 0x01;
         this->rx_buf_[2] = 0x00;
         this->rx_n_ = 3;
+        this->rx_pulse_us_ = take_pulse();
       }
       continue;
     }
@@ -329,15 +456,17 @@ void FakeSecplus2::read_() {
       uint32_t rolling = 0, data = 0;
       uint64_t fixed = 0;
       if (decode_wireline(this->rx_buf_, &rolling, &fixed, &data) < 0) {
-        ESP_LOGW(TAG, "RX decode failed");
+        ESP_LOGW(TAG, "RX decode failed pulse=%u", (unsigned) this->rx_pulse_us_);
         continue;
       }
       this->handle_(rolling, fixed, data);
+      this->answering_ = NO_QUERY;
     }
   }
   if (millis() - this->rx_last_ms_ > 100) {
+    take_pulse(100);  // the packet after it was lost
     if (this->rx_n_ > 0) {
-      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes)", this->rx_n_);
+      ESP_LOGW(TAG, "RX partial packet dropped (%d bytes) pulse=%u", this->rx_n_, (unsigned) this->rx_pulse_us_);
       this->rx_n_ = 0;
     } else if (this->rx_skip_ > 0) {
       // one report per idle gap, not per byte: a packet whose header was lost lands here
@@ -358,8 +487,8 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
   const uint32_t id = (uint32_t) fixed;
   if (cmd == 0x280) {
     const uint8_t action = nibble & 3;
-    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s", (unsigned) rolling, (unsigned) id, ACTIONS[action],
-             (byte1 & 1) ? "press" : "release");
+    ESP_LOGI(TAG, "RX rc=%u id=%08x DOOR %s %s t=%u pulse=%u", (unsigned) rolling, (unsigned) id, ACTIONS[action],
+             (byte1 & 1) ? "press" : "release", (unsigned) millis(), (unsigned) this->rx_pulse_us_);
     // a release acts only on the press just before it: same action, rolling code and client id
     if (byte1 & 1) {
       if (this->held_)
@@ -370,6 +499,7 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       this->held_rolling_ = rolling;
       this->held_id_ = id;
       this->held_ms_ = millis();
+      this->held_ignored_ = this->ignore_ > 0;
       return;
     }
     if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {
@@ -383,11 +513,20 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       return;
     }
     this->held_ = false;
+    if (this->held_ignored_) {
+      // counted here: a press whose release was lost was not missed as a whole
+      if (this->ignore_ > 0)
+        this->ignore_--;
+      ESP_LOGI(TAG, "IGNORED: DOOR %s rc=%u, its press and its release", ACTIONS[action], (unsigned) rolling);
+      return;
+    }
     this->door_action_(action);
     return;
   }
-  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x", (unsigned) rolling, (unsigned) id, cmd, nibble,
-           byte1, byte2);
+  ESP_LOGI(TAG, "RX rc=%u id=%08x cmd=%03x nib=%u b1=%02x b2=%02x t=%u pulse=%u", (unsigned) rolling, (unsigned) id,
+           cmd, nibble, byte1, byte2, (unsigned) millis(), (unsigned) this->rx_pulse_us_);
+  if (is_query(cmd))
+    this->answering_ = rolling;
   if (this->held_) {
     // the release must come right after its press
     ESP_LOGW(TAG, "UNPAIRED: cmd=%03x came while DOOR %s rc=%u was held; the press is dropped", cmd,
