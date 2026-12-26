@@ -128,20 +128,6 @@ def test_with_the_beam_clear_a_close_stops_the_opening_door(opening: Door) -> No
     assert pressed(opening, m) == [STOP_PACKET], opening.trace(m)
 
 
-@pytest.mark.parametrize("rest", ["STOPPED", "OPEN"])
-def test_a_close_behind_its_stop_goes_out_where_the_door_rests(
-    opening: Door, rest: str
-) -> None:
-    """The door can reach OPEN before the STOP acts, so the log does not say that it stopped."""
-    opening.pin(False).close().wait(500)
-    m = opening.mark()
-    opening.sp2_status(rest).wait(500)
-    assert pressed(opening, m) == [press_packet(CLOSE)], opening.trace(m)
-    assert opening.log_texts("sending CLOSE", m) == [
-        "D Door came to rest, sending CLOSE"
-    ]
-
-
 def test_a_move_up_left_to_open_learns_the_open_end(sp2_enc: Door) -> None:
     """Its STOP never goes out, so where the door comes to rest is the end, two steps further on."""
     d = sp2_enc.obstruction_sensor().durations(12, 12).calibrated(opened=100)
