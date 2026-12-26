@@ -1295,3 +1295,29 @@ def test_position_move_to_where_a_slow_door_still_is_stops_partway(sp1: Door) ->
     sp1.position(0.5)
     opener.ends("STOPPED")
     assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+class CoarseEncoder(SlowPanel):
+    """The door also has an encoder on its shaft, STEPS from end to end."""
+
+    STEPS = 24
+
+    def bus(self, ms: int, *, busy: bool = False) -> CoarseEncoder:
+        for _ in range(ms // BUS_STEP):
+            before = self.STEPS * self.position // FULL
+            super().bus(BUS_STEP, busy=busy)
+            turned = self.STEPS * self.position // FULL - before
+            self.sp1.steps(abs(turned), turned)
+        return self
+
+
+@known_bug(
+    "With an encoder, the steps of a door ratgdo turned count as someone moving it by hand"
+)
+@pytest.mark.parametrize("phase", range(200, 750, 50))
+def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
+    sp1_enc: Door, phase: int
+) -> None:
+    """The steps of the turned door are its own, however late the panel's polls report them."""
+    d = sp1_enc.calibrated(opened=CoarseEncoder.STEPS, at=CoarseEncoder.STEPS // 2)
+    _position_move_stops_partway(d, CoarseEncoder, 1, 0.75, phase)
