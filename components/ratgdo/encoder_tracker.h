@@ -342,10 +342,7 @@ class EncoderTracker {
 #ifdef PROTOCOL_DRYCONTACT
   int8_t intended_dir_{0};  // intended motion: +1=open, -1=close, 0=none
 #endif
-  int8_t last_dir_ : 2 {0};        // sign of last delta: +1 increasing, -1 decreasing
-  uint8_t move_gaps_ : 2 {0};      // gaps measured in the current move, up to MIN_MOVE_GAPS
-  uint8_t reverse_count_ : 2 {0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
-  bool reverse_ : 1 {false};       // the count goes down as the door opens
+  bool reverse_ : 1 {false};  // the count goes down as the door opens
   bool min_cal_ : 1 {false};
   bool max_cal_ : 1 {false};
   bool first_update_ : 1 {true};  // the saved count is not checked yet
@@ -356,6 +353,10 @@ class EncoderTracker {
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
   bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
 #endif
+  // After the flags: before them, each use took more flash
+  int8_t last_dir_ : 2 {0};        // sign of last delta: +1 increasing, -1 decreasing
+  uint8_t move_gaps_ : 2 {0};      // gaps measured in the current move, up to MIN_MOVE_GAPS
+  uint8_t reverse_count_ : 2 {0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
 #ifdef PROTOCOL_DRYCONTACT
   // intended_dir_ as the last press went out: a waiting press called off leaves it so
   int8_t sent_dir_ : 2 {0};
