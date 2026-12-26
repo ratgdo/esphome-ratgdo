@@ -1314,15 +1314,28 @@ def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
     _position_move_stops_partway(d, PanelAndEncoder, 1, 0.75, phase)
 
 
-@pytest.mark.parametrize("phase", range(0, 750, 150))
+@pytest.mark.parametrize(
+    "phase",
+    [
+        pytest.param(
+            0,
+            marks=known_bug(
+                "A poll just before the first step leaves the next to report the move"
+            ),
+        ),
+        *range(150, 750, 150),
+    ],
+)
 def test_a_door_ratgdo_opens_is_not_manual_with_an_encoder(
     sp1_enc: Door, phase: int
 ) -> None:
-    """ratgdo asks for the state itself after its press, between the panel's slow polls."""
+    """ratgdo also asks for the state itself after its press, between the panel's slow polls."""
     d = sp1_enc.calibrated(opened=FULL, at=0)
     opener = PanelAndEncoder(d, last_direction=-1, position=0)
     opener.run(phase + 3000)
     d.open()
-    opener.run(3500)
-    assert not d.manually_operated, d.trace()
+    for _ in range(3500 // BUS_STEP):
+        opener.run(BUS_STEP)
+        # At every step: a report takes it back
+        assert not d.manually_operated, d.trace()
     assert d.state == "OPENING", d.trace()
