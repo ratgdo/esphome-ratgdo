@@ -19,6 +19,7 @@ from .door import (
     SOFT_STOP_GAPS,
     Door,
     EndStep,
+    known_bug,
     saved_calibration,
 )
 
@@ -834,12 +835,14 @@ def test_toggle_between_steps_during_calibration_learns_no_end(dc: Door) -> None
     assert dc.state == "STOPPED", dc.trace(m)
 
 
+@known_bug("the Open only stops the door")
 def test_open_while_calibrating_a_close_is_a_commanded_stop(dc: Door) -> None:
-    """Any pulse to a moving door can stop it: where it then stops is not learned as an end."""
+    """Any pulse to a moving door can stop it: where it then stops is not learned as an end, and the
+    Open goes out again."""
     dc.load(0, 0, 0, False, False)
     m = dc.mark()
     dc.steps(3, -1, 300).open().wait(100).steps(1, -1).wait(12000)
-    assert dc.actions(m) == ["OPEN"], dc.trace(m)
+    assert dc.actions(m) == ["OPEN", "OPEN"], dc.trace(m)
     assert dc.calibration == (0, 0, -4, False, False), dc.trace(m)
 
 

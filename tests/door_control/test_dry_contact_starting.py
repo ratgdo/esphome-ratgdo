@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door
+from .door import SOFT_STOP_GAPS, Door, known_bug
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -618,6 +618,39 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     opener.run(30000)
     assert opener.presses == 3, dc.trace(opener.mark)
     assert opener.position == end, dc.trace(opener.mark)
+
+
+@known_bug("the Open only stops the door")
+@pytest.mark.parametrize("open_after_ms", [1500, 6000])
+@pytest.mark.parametrize("first", ["toggle", "close"])
+def test_open_stops_a_closing_door_and_then_opens_it(
+    dc: Door, first: str, open_after_ms: int
+) -> None:
+    dc.calibrated(at=80)
+    opener = OneButton(dc, 80, last_direction=+1)
+    getattr(dc, first)()
+    opener.run(open_after_ms)
+    assert dc.state == "CLOSING", dc.trace(opener.mark)
+    dc.open()
+    opener.run(40000)
+    assert opener.position == 100, dc.trace(opener.mark)
+    assert dc.actions(opener.mark)[1:] == ["OPEN", "OPEN"], dc.trace(opener.mark)
+    assert dc.state == "OPEN", dc.trace(opener.mark)
+
+
+def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
+    dc: Door,
+) -> None:
+    dc.calibrated(at=80)
+    opener = OneButton(dc, 80, last_direction=+1)
+    dc.close()
+    opener.run(3000)
+    dc.open()
+    opener.run(500)
+    dc.stop()
+    opener.run(20000)
+    assert opener.presses == 2, dc.trace(opener.mark)
+    assert dc.state == "STOPPED", dc.trace(opener.mark)
 
 
 def test_close_after_an_open_output_turned_a_starting_door_stops_it_first(
