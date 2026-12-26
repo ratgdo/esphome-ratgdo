@@ -92,7 +92,7 @@ not replace the wobble row: with no step back the encoder's last direction point
   from the stop; after `restart` and reading the boot (below), the open end is still uncalibrated
   (`max_cal=0`) and `last=` is the count at the stop.
 - **Close while opening (AI)**: calibrated, `open`, 6 `up` 300 ms apart, `close@100`, then 6 `dn` starting
-  2 s later. Expect STOP, STOPPED, then CLOSE and CLOSED.
+  2 s later. Expect STOP, STOPPED, then CLOSE (TOGGLE when no obstruction sensor was seen) and CLOSED.
 - **Stop at the end, then a full run (AJ)**: 6 above CLOSED, `close`, 6 `dn` 300 ms apart, `stop@200`
   before CLOSED is published, then `up*119@1000,wait=8` (the steps take about 4 s and the stop watchdog
   2 s more). Expect OPEN at the end, not STOPPED.
