@@ -1259,7 +1259,7 @@ OBSTRUCTION_READ_MS = 150
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
 # (BeamBreaks::REVERSAL_MS)
-REVERSAL_BREAK_MS = 20
+REVERSAL_BREAK_MS = 12
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
@@ -1285,6 +1285,9 @@ ENCODER_CONSTANTS = {
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
+# A faster sensor, and a check of it that reads as a beam break of 10 ms, too short for the reversal
+FAST_RATE = 20
+FAST_GLITCH = 16
 
 # How long the line must be low before the opener counts the next rise as a new press: a Genie
 # CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms

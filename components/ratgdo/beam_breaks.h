@@ -35,7 +35,7 @@ class BeamBreaks {
   static constexpr uint16_t HOLD_MS = 30000;
   // How long the beam must be missing while the door closes to count as the opener reversing it: a
   // shorter loss (a glitch) only shows as an obstruction. Someone walking through breaks it longer
-  static constexpr uint8_t REVERSAL_MS = 20;
+  static constexpr uint8_t REVERSAL_MS = 12;
 
   // One check that counted pulses over elapsed_ms, awake when the sensor has settled: whether it is a
   // beam break. at_end: the door is at OPEN or CLOSED; closing: it closes
