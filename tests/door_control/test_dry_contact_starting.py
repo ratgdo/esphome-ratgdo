@@ -194,3 +194,65 @@ def test_wall_button_ends_the_wait_for_the_first_step(dc: Door) -> None:
     dc.wall_button(True).wait(60).wall_button(True).wait(200)
     dc.wall_button(False).wait(60).wall_button(False).wait(200).open().wait(1000)
     assert dc.actions(m) == ["OPEN", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_open_right_after_a_toggle_from_closed_does_not_stop_the_door(dc: Door) -> None:
+    dc.calibrated(at=0)
+    m = dc.mark()
+    dc.toggle().wait(700).open().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_right_after_a_toggle_from_open_does_not_stop_the_door(dc: Door) -> None:
+    dc.calibrated(at=100)
+    m = dc.mark()
+    dc.toggle().wait(700).close().wait(1000)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_close_right_after_a_toggle_from_partway_stops_the_door_first(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().wait(700).close().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "STOP"], dc.trace(m)
+
+
+def test_close_once_a_toggled_door_reads_closing_sends_nothing(dc: Door) -> None:
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().steps(6, -1, 200)
+    assert dc.state == "CLOSING", dc.trace(m)
+    dc.close().wait(200)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
+
+
+def test_stop_after_a_second_toggle_sends_nothing(dc: Door) -> None:
+    """The second Toggle stopped the door: a Stop would start it again."""
+    dc.calibrated(at=50)
+    m = dc.mark()
+    dc.toggle().wait(700).toggle().wait(700).stop().wait(1000)
+    assert dc.actions(m) == ["TOGGLE", "TOGGLE"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_a_stop_the_beam_calls_off_keeps_the_correction_of_the_open(dc: Door) -> None:
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    dc.open().wait(200).close().wait(100).pin(True).wait(400).steps(5, -1, 200)
+    dc.wait(9000)
+    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+
+
+@known_bug(NOT_MOVING)
+def test_open_after_a_toggle_from_partway_is_held_back_for_a_blocked_beam(
+    dc: Door,
+) -> None:
+    """The door came down, so the Toggle opens it: an Open would stop it."""
+    dc.obstruction_sensor().calibrated(at=60)
+    dc.close().steps(10, -1, 200).stop().wait(12_000)
+    m = dc.mark()
+    dc.toggle().wait(700).pin(True).wait(300).open().wait(500)
+    assert dc.actions(m) == ["TOGGLE"], dc.trace(m)
