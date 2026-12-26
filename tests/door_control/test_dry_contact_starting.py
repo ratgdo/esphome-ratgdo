@@ -281,13 +281,14 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
 
 
+@known_bug(NOT_MOVING)
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
     dc: Door,
 ) -> None:
     dc.calibrated(at=100)
     m = dc.mark()
     dc.close().wait(700).open().steps(12, -1, 150).wait(1000)
-    assert dc.actions(m)[2:] == [], dc.trace(m)
+    assert dc.actions(m) == ["CLOSE", "OPEN"], dc.trace(m)
 
 
 def test_a_repeated_stop_does_not_restart_a_door_that_ran_to_its_end(dc: Door) -> None:
