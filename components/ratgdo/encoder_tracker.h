@@ -270,18 +270,14 @@ class EncoderTracker {
   void stop_sent(uint32_t now) { this->stop_commanded_ms_ = std::max<uint32_t>(now, 1); }
   // The door still steps after that pulse for longer than it could coast, the stopped wait, so the pulse did not
   // stop it: it may have started it
-  bool stop_missed() const {
-    return this->moving() && this->stop_commanded_ms_ != 0 &&
-           static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
-  }
+  bool stop_missed() const { return this->moving() && this->stop_commanded_ms_ != 0 && this->past_coast_(); }
   // The door stopped, before end_move(): whether by the pulse stop_sent() noted, which is then done
   // with. Not if it kept going past its coast, the stopped wait (the wall button restarted it, or it
   // reversed), and stopped by itself later
   bool take_stop_sent() {
-    const uint32_t stop_ms = this->stop_commanded_ms_;
+    const bool stopped = this->stop_commanded_ms_ != 0 && !this->past_coast_();
     this->stop_commanded_ms_ = 0;
-    // Signed: the stop usually comes after the door's last step
-    return stop_ms != 0 && static_cast<int32_t>(this->last_step_ms_ - stop_ms - this->stopped_wait_ms()) <= 0;
+    return stopped;
   }
 
   // The stop at the end of a move to a position is on its way: where the door stops is no end
@@ -299,6 +295,7 @@ class EncoderTracker {
   int8_t intended() const { return this->intended_dir_; }
   // A press went out with that intent. One called off later, unsent, goes back to it
   void intent_sent() { this->sent_dir_ = this->intended_dir_; }
+  void way_sent(int8_t dir) { this->sent_dir_ = dir; }
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // A press went out that starts the door, and no step has shown the move yet: until the state changes, another
   // press goes out, or the time for it is over (DryContactEncoder::press_going_out())
@@ -309,7 +306,7 @@ class EncoderTracker {
   }
   void __attribute__((noinline)) clear_starting() { this->starting_ = false; }  // inlined, each use takes more flash
   bool starting() const { return this->starting_; }
-  // The way the last press asked: 0 for a Toggle
+  // The way the last press asked: 0 for a Toggle, or for one that stops the door
   int8_t sent() const { return this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
   bool last_opening() const { return this->opens(this->moving() ? this->travel_dir_ : this->last_dir_); }
@@ -338,6 +335,11 @@ class EncoderTracker {
 #endif
 
  private:
+  // The last step came later than the door could coast after ratgdo's last pulse, the stopped wait. Signed: the
+  // stop usually comes after the door's last step
+  bool past_coast_() const {
+    return static_cast<int32_t>(this->last_step_ms_ - this->stop_commanded_ms_ - this->stopped_wait_ms()) > 0;
+  }
   // The count from the lower end (0) to the upper one (1)
   inline float ESPHOME_ALWAYS_INLINE fraction_() const {
     return static_cast<float>(this->last_ - this->min_) / static_cast<float>(this->max_ - this->min_);
