@@ -14,7 +14,11 @@ from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_fil
 @pytest.mark.parametrize(
     ("protocol", "excluded"),
     [
-        pytest.param("secplusv2", {"secplus1.cpp", "dry_contact.cpp"}, id="secplusv2"),
+        pytest.param(
+            "secplusv2",
+            {"secplus1.cpp", "dry_contact.cpp", "line_release_esp8266.cpp"},
+            id="secplusv2",
+        ),
         pytest.param(
             "secplusv1",
             {
@@ -22,6 +26,7 @@ from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_fil
                 "hub_secplus2.cpp",
                 "ttc_limit_options.cpp",
                 "dry_contact.cpp",
+                "line_release_esp8266.cpp",
             },
             id="secplusv1",
         ),
@@ -33,6 +38,7 @@ from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_fil
                 "hub_secplus2.cpp",
                 "ttc_limit_options.cpp",
                 "ratgdo_uart_esp32.cpp",
+                "line_release_esp8266.cpp",
             },
             id="drycontact",
         ),

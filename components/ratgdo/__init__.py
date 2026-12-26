@@ -284,6 +284,11 @@ _PROTOCOL_SOURCE_FILES = {
 }
 
 
+def releases_line_in_hang() -> bool:
+    """Whether the board gets LineRelease: a Security+ 1.0 opener can take a held line as its wall button."""
+    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] == PROTOCOL_SECPLUSV1
+
+
 def FILTER_SOURCE_FILES() -> list[str]:
     """Exclude protocol and platform sources not used by this build."""
     selected = CORE.config[DOMAIN][CONF_PROTOCOL]
@@ -295,6 +300,8 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
+    if not releases_line_in_hang():
+        excluded.append("line_release_esp8266.cpp")
     if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
@@ -406,8 +413,8 @@ def validate_protocol(config: ConfigType) -> ConfigType:
     return config
 
 
-# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
-# uart: block has to have them
+# Baud rate and parity of each serial protocol: the ESP32 driver and LineRelease get them as defines, and an
+# ESP8266's uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
@@ -697,6 +704,12 @@ async def to_code(config: ConfigType) -> None:
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
+
+    if releases_line_in_hang():
+        from esphome.components.esp8266.const import use_timer1
+
+        use_timer1("ratgdo")
+        cg.add_define("RATGDO_USE_LINE_RELEASE")
 
     if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
         baud_rate, parity = settings
