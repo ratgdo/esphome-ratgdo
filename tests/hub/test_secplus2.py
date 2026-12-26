@@ -649,9 +649,21 @@ def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) 
     assert len(client_ids) > 1
 
 
-def test_a_client_id_off_the_steps_is_rounded_up(opener: Opener) -> None:
-    opener.command("Client ID", 0x5539 + 1)
-    assert opener.shown("Client ID") == 0x6539
+@pytest.mark.parametrize(
+    ("client_id", "shown"),
+    [
+        (0x539, 0x539),
+        (0x53A, 0x1539),
+        (0x553A, 0x6539),
+        (0x7FF538, 0x7FF539),
+        (0x7FF539, 0x7FF539),
+    ],
+)
+def test_a_client_id_off_the_steps_is_rounded_up(
+    opener: Opener, client_id: int, shown: int
+) -> None:
+    opener.command("Client ID", client_id)
+    assert opener.shown("Client ID") == shown
 
 
 def test_the_client_id_and_the_rolling_code_survive_a_restart(
