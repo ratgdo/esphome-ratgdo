@@ -154,8 +154,6 @@ void RATGDOComponent::set_light(bool on) {
   this->protocol_.set_light(on);
 }
 
-LightState RATGDOComponent::get_light_state() const { return *this->light_state; }
-
 // Lock functions
 void RATGDOComponent::set_lock(bool locked) {
   this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
