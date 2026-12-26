@@ -11,6 +11,7 @@ and diff the two files: an entity that appeared, vanished or changed its name or
 import argparse
 import asyncio
 import contextlib
+from pathlib import Path
 import re
 import time
 
@@ -20,7 +21,7 @@ from aioesphomeapi import LogLevel
 
 async def run(args: argparse.Namespace) -> None:
     t0 = time.monotonic()
-    with open(args.out, "w") as out:
+    with Path(args.out).open("w", encoding="utf-8") as out:
 
         def ev(msg: str) -> None:
             # Elapsed time goes to the console only: the file holds stable records, so an A/B diff of two

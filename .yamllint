@@ -1,0 +1,22 @@
+---
+# ESPHome's rules; the only change is the ignore of the issue forms
+extends: default
+
+ignore-from-file: .gitignore
+
+rules:
+  document-start: disable
+  empty-lines:
+    level: error
+    max: 1
+    max-start: 0
+    max-end: 1
+    # Two blank lines in their folded text make a paragraph
+    ignore: .github/ISSUE_TEMPLATE/
+  indentation:
+    level: error
+    spaces: 2
+    indent-sequences: true
+    check-multi-line-strings: false
+  line-length: disable
+  truthy: disable

@@ -62,7 +62,7 @@ DISTANCE_PUBLISHER = _count(CONF_DISTANCE, cg.int16)
 
 
 _BASE_SCHEMA = sensor.sensor_schema().extend(RATGDO_CLIENT_SCHEMA)
-_SCHEMAS = {sensor_type: _BASE_SCHEMA for sensor_type in TYPES}
+_SCHEMAS = dict.fromkeys(TYPES, _BASE_SCHEMA)
 _SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
     unit_of_measurement=UNIT_SECOND,
     device_class=DEVICE_CLASS_DURATION,

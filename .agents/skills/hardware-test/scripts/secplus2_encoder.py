@@ -30,7 +30,6 @@ import argparse
 import asyncio
 import contextlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
@@ -887,7 +886,7 @@ class Dev:
             try:
                 await self.open(timeout=5)
             # connect() gives up with SystemExit; that must not end the run from a task
-            except (Exception, SystemExit) as err:
+            except (Exception, SystemExit) as err:  # noqa: BLE001 - any failure is retried
                 self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
                 if time.time() >= end:
                     self.run.mark(
@@ -1016,7 +1015,8 @@ class Dev:
 class Run:
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        self.f = open(args.out, "a", buffering=1)  # noqa: SIM115 - open for the whole run
+        # Open for the whole run
+        self.f = Path(args.out).open("a", buffering=1, encoding="utf-8")  # noqa: SIM115
         self.events = []
         self.a = Dev(self, "A", args.dut, args.key)
         # the DUT is a pre-#802 control: its saves carry no direction bits
@@ -1068,7 +1068,7 @@ class Run:
         if not path.exists():
             return
         try:
-            d = json.loads(path.read_text())
+            d = json.loads(path.read_text(encoding="utf-8"))
             closed_end, closed_dir = d["closed_end"], d["closed_dir"]
             cal = d.get("cal")
             self.partial_cal = bool(d.get("partial_cal"))
@@ -1130,7 +1130,8 @@ class Run:
                     "cal": self.cal,
                     "partial_cal": self.partial_cal,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     def mark(self, text: str) -> int:
@@ -1840,7 +1841,11 @@ class Run:
             ingest(final=True)
             if proc.returncode == 0:
                 self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
-        lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
+        lines = (
+            cap.read_text(encoding="utf-8", errors="replace").splitlines()
+            if cap.exists()
+            else []
+        )
         return proc.returncode, lines
 
     async def boot_case(
@@ -2178,8 +2183,10 @@ def main() -> None:
     v.add_argument("--last", action="store_true", help="the case's last run in OUT")
     args = parser.parse_args()
     if args.command == "view":
-        lines = Path(args.out).read_text(errors="replace").splitlines()
-        print(f"#### {os.path.basename(args.out)} {args.case}")
+        lines = (
+            Path(args.out).read_text(encoding="utf-8", errors="replace").splitlines()
+        )
+        print(f"#### {Path(args.out).name} {args.case}")
         print("\n".join(case_timeline(lines, args.case, args.last)))
         return
     if bool(args.serial_port) != bool(args.capture):
