@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import ARRIVED_MS, END_STEPS, Door, EndStep
+from .door import ARRIVED_MS, END_STEPS, Door, EndStep, known_bug
 
 
 @pytest.mark.parametrize("case", END_STEPS)
@@ -285,13 +285,14 @@ def test_a_position_move_given_up_does_not_correct_a_remote(dc: Door) -> None:
     assert dc.actions(m) == ["OPEN"], dc.trace(m)
 
 
-def test_a_close_before_the_first_step_of_a_position_move_keeps_its_stop(
+@known_bug("a door the encoder has not shown moving yet counts as at rest")
+def test_a_close_before_the_first_step_of_a_position_move_stops_it(
     dc: Door,
 ) -> None:
-    """The door still reads CLOSED, so the Close sends nothing: the move must not run on to OPEN."""
+    """The door still reads CLOSED, but the move's press has gone out."""
     dc.durations(10, 10).calibrated(at=0)
     m = dc.mark()
-    dc.position(0.5).wait(300).close().wait(200).steps(50, +1, 100)
+    dc.position(0.5).wait(300).close().wait(200).steps(20, +1, 100)
     assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
 
 

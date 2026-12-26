@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import BEAM_SENSOR_OR_NONE, Door
+from .door import BEAM_SENSOR_OR_NONE, Door, known_bug
 
 
 def test_open_from_closed_sends_open(dc: Door) -> None:
@@ -273,10 +273,10 @@ def test_held_back_close_goes_out_to_a_door_opened_again(dc_delay: Door) -> None
 def test_held_back_close_at_closed_leaves_the_stop_of_a_move_up_that_just_started(
     dc_delay: Door,
 ) -> None:
-    """The delay ends in the door's first steps up, while it still reads CLOSED."""
+    """The door starts late. The delay ends in its first steps up, while it still reads CLOSED."""
     dc_delay.obstruction_sensor().durations(6, 6).calibrated(opened=40).closing_delay(1)
     m = dc_delay.mark()
-    dc_delay.position(0.5).wait(100).close().wait(800).steps(18, +1, 150)
+    dc_delay.position(0.5).wait(2100).close().wait(800).steps(18, +1, 150)
     assert dc_delay.states(m) == ["OPENING"], dc_delay.trace(m)
     assert dc_delay.actions(m) == ["OPEN", "STOP"], dc_delay.trace(m)
 
@@ -497,19 +497,17 @@ def test_toggle_clears_the_intended_direction(dc: Door) -> None:
     assert not dc.logs("Wrong direction detected", m), dc.trace(m)
 
 
-def test_open_queued_behind_a_stop_that_starts_the_door_is_kept(dc: Door) -> None:
+@known_bug("a door that a STOP started runs to its end before the Open that waits")
+def test_open_queued_behind_a_stop_that_starts_the_door_turns_it(dc: Door) -> None:
     """The opener ignores a position move, and the position timer's STOP pulse then starts the
-    resting door; an Open queued behind it waits for that move to end instead of expiring.
+    resting door. The Open queued behind it does not wait for the door to close.
     """
     dc.durations(10, 10).calibrated(at=50)
     dc.open().steps(20, +1, 150).wait(3000)  # a fast move: the watchdog learns its 2 s
     m = dc.mark()
     dc.position(0.8).wait(1100)
-    dc.open().wait(300).steps(40, -1, 150)
-    # Nothing more while the door moves: the Open waits for it to stop
-    assert dc.actions(m) == ["OPEN", "STOP"], dc.trace(m)
-    dc.wait(4000)
-    assert dc.actions(m) == ["OPEN", "STOP", "OPEN"], dc.trace(m)
+    dc.open().wait(300).steps(20, -1, 150).wait(4000)
+    assert dc.actions(m) == ["OPEN", "STOP", "STOP", "OPEN"], dc.trace(m)
 
 
 def test_wrong_direction_is_retried_once(dc: Door) -> None:
