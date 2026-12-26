@@ -61,7 +61,6 @@ PUBLISHERS = {
         ("rolling_code_counter", cg.uint32),
         ("opening_duration", cg.float_),
         ("closing_duration", cg.float_),
-        ("closing_delay", cg.uint32),
     )
 }
 

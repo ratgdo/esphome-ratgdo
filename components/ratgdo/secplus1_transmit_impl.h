@@ -5,7 +5,7 @@
 // ESPHome generates, which includes every header in the component. The including file supplies
 // millis() and TAG.
 // Host supplies last_rx_, flags_.is_0x37_panel, emulating(), enqueue_transmit_() (this one, or one that
-// calls it), take_cancelled(), on_send() and send_byte().
+// calls it), door_press_ruled_out(), on_send() and send_byte().
 
 #ifdef RATGDO_SECPLUS1_TRANSMIT_IMPL
 
@@ -23,6 +23,17 @@ bool TxQueue::add(TxCommand added) {
   }
   this->entries_.set(i, added);
   return true;
+}
+
+void TxQueue::remove(CommandType request) {
+  uint8_t kept = 0;
+  for (uint8_t i = 0; i < this->count_; i++) {
+    const TxCommand entry = this->entries_[i];
+    if (entry.request != request) {
+      this->entries_.set(kept++, entry);
+    }
+  }
+  this->count_ = kept;
 }
 
 template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandType cmd) {
@@ -90,16 +101,16 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
 }
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_() {
-  // More than one press can be cancelled or have to wait
+  // More than one press can have to wait
   while (auto cmd = this->due_front_()) {
-    const bool cancelled = this->host_()->take_cancelled(*cmd);
-    if (!cancelled && (is_release(*cmd) || !(this->held_ & held_bit(*cmd)))) {
+    if (*cmd == CommandType::TOGGLE_DOOR_PRESS && this->host_()->door_press_ruled_out()) {
+      continue;  // it has left the queue
+    }
+    if (is_release(*cmd) || !(this->held_ & held_bit(*cmd))) {
       return cmd;
     }
     this->pending_tx_.pop();
-    if (!cancelled) {
-      this->enqueue_transmit_(*cmd, millis() + PRESS_RETRY_MS);
-    }
+    this->enqueue_transmit_(*cmd, millis() + PRESS_RETRY_MS);
   }
   return {};
 }

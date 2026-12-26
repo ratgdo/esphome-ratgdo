@@ -2,8 +2,6 @@
 #include "../ratgdo_state.h"
 #include "esphome/core/helpers.h"
 
-#include <cmath>
-
 namespace esphome::ratgdo {
 
 #ifndef PROTOCOL_DRYCONTACT
@@ -12,13 +10,11 @@ static constexpr uint32_t CLIENT_ID_STEP = 0x1000;
 // Limits a random client ID to what a float holds exactly
 static constexpr uint32_t CLIENT_ID_RANDOM_STEPS = 0x7FF;
 
-static bool is_client_id(float value) { return static_cast<uint32_t>(value) % CLIENT_ID_STEP == CLIENT_ID_BASE; }
+static bool is_client_id(uint32_t client_id) { return client_id % CLIENT_ID_STEP == CLIENT_ID_BASE; }
 
-static float normalize_client_id(float client_id) {
-  if (!is_client_id(client_id)) {
-    client_id = std::ceil((client_id - CLIENT_ID_BASE) / CLIENT_ID_STEP) * CLIENT_ID_STEP + CLIENT_ID_BASE;
-  }
-  return client_id;
+// Rounds up to the next client ID
+static uint32_t normalize_client_id(uint32_t client_id) {
+  return (client_id + CLIENT_ID_STEP - 1 - CLIENT_ID_BASE) / CLIENT_ID_STEP * CLIENT_ID_STEP + CLIENT_ID_BASE;
 }
 #endif
 
@@ -60,14 +56,17 @@ void RATGDONumber::control(float value) {
       break;
 #ifdef RATGDO_USE_CLOSING_DELAY
     case RATGDO_CLOSING_DELAY:
+      value = static_cast<uint8_t>(value);  // whole seconds, as shown and saved
       this->parent_->set_closing_delay(value);
       break;
 #endif
 #ifndef PROTOCOL_DRYCONTACT
-    case RATGDO_CLIENT_ID:
-      value = normalize_client_id(value);
-      this->parent_->set_client_id(static_cast<uint32_t>(value));
+    case RATGDO_CLIENT_ID: {
+      const uint32_t client_id = normalize_client_id(static_cast<uint32_t>(value));
+      this->parent_->set_client_id(client_id);
+      value = client_id;
       break;
+    }
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
     case RATGDO_TARGET_DISTANCE_MEASUREMENT:

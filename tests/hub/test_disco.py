@@ -475,6 +475,15 @@ def test_an_open_between_two_songs_stops_the_beeper(garage: Garage) -> None:
     assert garage.songs_in(10_000) == 0
 
 
+def test_the_closing_delay_is_in_whole_seconds(garage: Garage) -> None:
+    garage.command("Closing delay", 2.5).wait(100)
+    assert garage.shown("Closing delay") == 2
+    garage.opened().command("Door", 0).wait(1900)
+    assert not garage.pressed
+    garage.wait(200)
+    assert garage.pressed == {BUTTON_PIN, CLOSE_PIN}
+
+
 def test_the_closing_delay_survives_a_restart(library: Path, tmp_path: Path) -> None:
     with boot(library, tmp_path) as firmware:
         Garage(firmware).command("Closing delay", 10).wait(SAVED_MS + 2000)
