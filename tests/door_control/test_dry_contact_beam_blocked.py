@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import Door, flickers, learn_obstruction_rate
+from .door import Door
 
 Command = Callable[[Door], Door]
 
@@ -129,14 +129,14 @@ def test_a_refused_command_does_not_go_out_after_the_closing_delay(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-def block_briefly(door: Door) -> Door:
-    """The beam flickers for one check: blocked, but no reversal."""
-    return flickers(learn_obstruction_rate(door), [10])
+def closing_with_the_beam_blocked(door: Door) -> Door:
+    """Blocked before the close: that break is not taken as the opener's reversal."""
+    return at_open(door).pin(True).open_limit(False).wait(1000)
 
 
 @pytest.mark.parametrize("command", [Door.stop, Door.toggle, Door.open])
 def test_closing_door_is_stopped(dry: Door, command: Command) -> None:
-    block_briefly(closing(dry.durations(12, 12).obstruction_sensor()))
+    closing_with_the_beam_blocked(dry.durations(12, 12).obstruction_sensor())
     assert (dry.state, dry.obstruction) == ("CLOSING", "OBSTRUCTED"), dry.trace()
     m = dry.mark()
     command(dry)
@@ -150,6 +150,19 @@ def test_door_taken_to_have_reversed_is_stopped(dry: Door, command: Command) -> 
     assert dry.state == "OPENING", dry.trace(m)
     command(dry)
     assert len(dry.actions(m)) == 1, dry.trace(m)
+
+
+def test_toggle_does_not_stop_a_door_that_opens_after_it_closed_all_the_same(
+    dry: Door,
+) -> None:
+    """The opener ignored the beam and closed the door. Opened at the wall later, with the beam still blocked,
+    it is on its way up."""
+    m = ready(dry, closing)
+    assert dry.state == "OPENING", dry.trace(m)
+    dry.close_limit(True).wait(5000).close_limit(False).wait(2000)
+    assert (dry.state, dry.obstruction) == ("OPENING", "OBSTRUCTED"), dry.trace(m)
+    dry.toggle().wait(1000)
+    assert dry.actions(m) == [], dry.trace(m)
 
 
 def test_user_stops_an_opening_door(dry: Door) -> None:
@@ -201,7 +214,9 @@ def test_move_down_is_still_ended(dry: Door) -> None:
     """The opener does not turn the door, so without its STOP the move would close it."""
     at_open(dry.durations(12, 12).obstruction_sensor())
     m = dry.mark()
-    block_briefly(dry.position(0.5).open_limit(False).wait(5930)).wait(100)
+    dry.position(0.5).pin(True).open_limit(False).wait(5000)
+    assert (dry.state, dry.obstruction) == ("CLOSING", "OBSTRUCTED"), dry.trace(m)
+    dry.wait(3000)
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
 
 
