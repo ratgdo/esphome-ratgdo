@@ -101,7 +101,8 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
     // The intent stays set, so a reversal mid-travel (confirmed after EncoderTracker::REVERSAL_STEPS
     // opposite steps) is corrected too. check_encoder_stopped() clears it when the move ends
     if (door.encoder_.stop_missed()) {
-      // The press turned the door the way that waited: it does not go again once someone else stops the door
+      // The press turned the door the way that waited: it does not go again once someone else stops the door,
+      // and a later turn is not corrected, as it is the opener's or someone else's
       door.clear_pending_();
     }
     return;
