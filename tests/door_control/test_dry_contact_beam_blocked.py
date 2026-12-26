@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 import pytest
 
-from .door import Door
+from .door import Door, learn_obstruction_rate
 
 Command = Callable[[Door], Door]
 
@@ -130,13 +130,14 @@ def test_a_refused_command_does_not_go_out_after_the_closing_delay(
 
 
 def block_briefly(door: Door) -> Door:
-    """One check: too short for ratgdo to take the opener to have reversed a closing door."""
-    return door.obstruction_checks(50, 0, line_high=True)
+    """A 19 ms interruption, below the 20 ms reversal threshold."""
+    return door.obstruction_checks(50, 10)
 
 
 @pytest.mark.parametrize("command", [Door.stop, Door.toggle, Door.open])
 def test_closing_door_is_stopped(dry: Door, command: Command) -> None:
-    block_briefly(closing(dry.durations(12, 12).obstruction_sensor()))
+    learn_obstruction_rate(dry.durations(12, 12).obstruction_sensor())
+    block_briefly(closing(dry))
     assert (dry.state, dry.obstruction) == ("CLOSING", "OBSTRUCTED"), dry.trace()
     m = dry.mark()
     command(dry)
@@ -199,7 +200,7 @@ def test_move_up_is_not_ended_after_a_close_was_refused(dry: Door) -> None:
 
 def test_move_down_is_still_ended(dry: Door) -> None:
     """The opener does not turn the door, so without its STOP the move would close it."""
-    at_open(dry.durations(12, 12).obstruction_sensor())
+    at_open(learn_obstruction_rate(dry.durations(12, 12).obstruction_sensor()))
     m = dry.mark()
     block_briefly(dry.position(0.5).open_limit(False).wait(5930)).wait(100)
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)

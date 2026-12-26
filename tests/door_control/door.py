@@ -1259,7 +1259,7 @@ OBSTRUCTION_READ_MS = 150
 HOLD_MS = 30000
 # How long the beam must be missing while closing to count as the opener's reversal
 # (BeamBreaks::REVERSAL_MS)
-REVERSAL_BREAK_MS = 75
+REVERSAL_BREAK_MS = 20
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
 DRY_CONSTANTS = {
@@ -1285,7 +1285,6 @@ ENCODER_CONSTANTS = {
 }
 # A sensor's pulses per 50 ms check, as measured on a Genie sensor (a test value, not a constant)
 OBSTRUCTION_RATE = 16
-
 # How long the line must be low before the opener counts the next rise as a new press: a Genie
 # CM7600IC missed a press 50 ms after the previous one released, and counted one after 100 ms
 OPENER_RELEASE_MS = 100
@@ -1294,6 +1293,13 @@ OPENER_RELEASE_MS = 100
 # soon the stop press must follow the press that sends the door up (no long move the wrong way)
 CLOSE_PLAN_SETTLE_MS = 10000
 WRONG_WAY_MAX_MS = 2000
+
+
+def learn_obstruction_rate(door: Door) -> Door:
+    """Teach the beam its clear pulse rate without advancing the simulated clock."""
+    for _ in range(PULSE_AVERAGE_CHECKS):
+        assert not door.beam_break(OBSTRUCTION_RATE)
+    return door
 
 
 def opener_presses(d: Door, mark: int) -> list[int]:
