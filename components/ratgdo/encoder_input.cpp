@@ -22,8 +22,7 @@ void EncoderInput::setup(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b) {
   }
 }
 
-int16_t EncoderInput::take_steps() {
-  const uint32_t now = millis();
+int16_t EncoderInput::take_steps(uint32_t now) {
   if (now - this->last_drain_ms_ < DRAIN_MS) {
     return 0;
   }

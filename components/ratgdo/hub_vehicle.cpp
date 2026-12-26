@@ -57,7 +57,6 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
     ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->presence_off_counter_);
 
     if (this->presence_off_counter_ >= OFF_READINGS) {
-      this->presence_off_counter_ = 0;
       this->presence_change_(VehicleDetectedState::NO);
     }
   }
@@ -65,7 +64,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
   if (percent != this->last_presence_percent_) {
     ESP_LOG_DISTANCE(TAG, "pct_in_range: %d (%zu/%zu)", percent, this->in_range_.count(), this->in_range_.size());
     this->last_presence_percent_ = percent;
-    this->presence_off_counter_ = 0;
+    this->presence_off_counter_ = 0;  // also after a car left, as the next one changes the percentage
   }
 }
 

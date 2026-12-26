@@ -72,13 +72,13 @@ void Secplus1::print_rx_packet_(const RxPacket &packet) const {
 // F8 3F
 // FE 3F
 
-void Secplus1::transmit_byte_(uint32_t value) {
+void Secplus1::transmit_byte_(uint8_t value) {
 #ifdef USE_ESP8266
-  this->expect_echo_(static_cast<uint8_t>(value));
+  this->expect_echo_(value);
 #endif
   this->uart_.write(value);
   this->last_tx_ = millis();
-  ESP_LOGD(TAG, "Sent byte: [%02X]", static_cast<uint8_t>(value));
+  ESP_LOGD(TAG, "Sent byte: [%02X]", value);
 }
 
 }  // namespace esphome::ratgdo::secplus1

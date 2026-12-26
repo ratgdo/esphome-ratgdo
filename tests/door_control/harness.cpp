@@ -256,7 +256,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 #endif
 
   // A byte written to the bus
-  void transmit_byte_(uint32_t value) {
+  void transmit_byte_(uint8_t value) {
     event("sent %02X", value);
     this->last_tx_ = millis();
   }
@@ -945,7 +945,7 @@ void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 void de_sync(FakeHost *h) { h->encoder_sync(); }
 #endif
 // The hub's loop()
-void de_loop(FakeHost *h) { h->encoder_loop_(); }
+void de_loop(FakeHost *h) { h->encoder_loop_(esphome::millis()); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 // An ObstructionInput on its own with a pin, for test_obstruction_input.py
@@ -1110,7 +1110,7 @@ int dc_to_ttc_state(int value, int def) {
 
 // A door state the protocol reports
 void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(state)); }
-// A beam pin reading, as obstruction_loop() passes it on; on dry contact a broken one comes once the
+// A beam pin reading, as ObstructionInput::loop() passes it on; on dry contact a broken one comes once the
 // beam has been missing long enough to count as the opener's reversal
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
@@ -1120,7 +1120,7 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #endif
   h->pin_obstruction(obstructed);
 }
-// One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
+// One obstruction check, as ObstructionInput::loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
   return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
@@ -1331,7 +1331,7 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
   h->protocol_.stop_reverses_while_closing_ = on != 0;
 #endif
 }
-// An obstruction check, as obstruction_loop() passes it on
+// An obstruction check, as ObstructionInput::loop() passes it on
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake) {
   return h->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake);
 }
@@ -1401,10 +1401,7 @@ void ei_pins(EncoderPins *p, int a, int b) {
     p->b.change(b);
   }
 }
-int ei_take_steps(EncoderPins *p, uint32_t now) {
-  esphome::g_now = now;
-  return p->input.take_steps();
-}
+int ei_take_steps(EncoderPins *p, uint32_t now) { return p->input.take_steps(now); }
 
 void de_wire(FakeHost *h, EncoderPins *p) { h->setup_encoder_pins(&p->a, &p->b); }
 
