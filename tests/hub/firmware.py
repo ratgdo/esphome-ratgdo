@@ -67,7 +67,13 @@ ratgdo:
         id: sync_failed
         state: true
 {more}light:
-  - {{platform: ratgdo, name: Light, restore_mode: ALWAYS_ON}}
+  - platform: ratgdo
+    name: Light
+    restore_mode: ALWAYS_ON
+    on_turn_on:
+      - binary_sensor.template.publish: {{id: light_went_off, state: false}}
+    on_turn_off:
+      - binary_sensor.template.publish: {{id: light_went_off, state: true}}
 lock:
   - {{platform: ratgdo, name: Lock}}
 button:
@@ -78,6 +84,7 @@ binary_sensor:
   - platform: template
     id: sync_failed
     name: Sync failed
+  - {{platform: template, id: light_went_off, name: Light went off}}
   - {{platform: ratgdo, type: motion, name: Motion}}
   - {{platform: ratgdo, type: obstruction, name: Obstruction}}
   - {{platform: ratgdo, type: button, name: Button}}

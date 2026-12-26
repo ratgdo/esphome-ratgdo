@@ -37,6 +37,7 @@ from tests.door_control.door import (
     TTC_SET_LIMIT,
     TTC_STATE,
     TTC_UNDECODED,
+    known_bug,
     seconds_bytes,
 )
 
@@ -370,6 +371,32 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
 ) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, before).send(LIGHT, action)
     assert opener.shown("Light") == light
+
+
+@known_bug("on_turn_off runs only for ratgdo's own command")
+def test_a_light_the_opener_turns_off_runs_on_turn_off(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    assert opener.shown("Light went off") == 0
+    opener.send(STATUS, CLOSED, BEAM_CLEAR).wait(500)
+    assert opener.shown("Light went off") == 1
+
+
+def test_a_light_the_opener_turns_on_runs_on_turn_on(opener: Opener) -> None:
+    opener.command("Light", 0).wait(1500)
+    assert opener.shown("Light went off") == 1
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    assert opener.shown("Light went off") == 0
+
+
+@known_bug("the light shows the report and sends that instead of the command")
+def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> None:
+    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
+    opener.received.clear()
+    opener.put(opener.wire(Packet(STATUS, CLOSED, BEAM_CLEAR), OPENER_ID))
+    # The packet takes 20 ms; the hub has read it, and the light shows it in the next loop
+    opener.wait(21).command("Light").wait(1500)
+    assert [p.nibble for p in opener.received if p.command == LIGHT] == [1]
+    assert opener.shown("Light") == 1
 
 
 def test_an_unknown_light_command_of_a_wall_control_changes_nothing(
