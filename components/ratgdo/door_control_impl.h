@@ -554,9 +554,9 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // would run to the end
   const bool there = delta == 0 || (operation_time > 0 && operation_time < MIN_POSITION_MOVE_MS);
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
-  // again instead, on a board where a report would have answered it
-  const bool again = protocol_t<Host>::REPORTS_STOPS && !protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE && !there &&
-                     state != *host.door_state && state == way_for(delta > 0);
+  // again instead, on a board that times a STOP from its send, where a report would have answered the press
+  const bool again =
+      protocol_t<Host>::STOP_WAIT_FROM_SEND && !there && state != *host.door_state && state == way_for(delta > 0);
   if ((this->moving_(state) && !again) || this->door_command_pending()) {
     host.door_pending_position_ = position;
     this->stop_then_(DoorPending::POSITION);

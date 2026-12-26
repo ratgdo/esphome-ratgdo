@@ -33,11 +33,9 @@ class DryContactEncoder {
     return way == 0 ? DoorState::UNKNOWN : way_for(way > 0);
   }
   template<typename Door> static bool press_unanswered(Door &door) { return door.encoder_.starting(); }
-  // The STOP can halt a door before its first step, so no stop follows: what waited runs once the wait ends
+  // The STOP can halt a door before its first step, so no stop follows: what waited runs once the wait ends.
+  // Never while the door moves: the stopped watchdog ends that wait (stop_wait_ms_(), on_encoder_update())
   template<typename Door> static bool turn_after_unanswered_stop(Door &door, DoorPending) {
-    if (door.encoder_.moving()) {
-      return false;
-    }
     door.door_at_rest_(*door.door_state);
     return true;
   }
@@ -81,7 +79,8 @@ class DryContactEncoder {
       return state;
     }
     const DoorState ahead = door_state_ahead(door);
-    return ahead == DoorState::UNKNOWN ? DoorState::CLOSING : ahead;  // after a Toggle from mid-travel it may close
+    // After a Toggle from mid-travel: the one button reverses the last move. One not known may have been up
+    return ahead == DoorState::UNKNOWN ? way_for(came_down(door)) : ahead;
   }
   // Also once the encoder has counted the opener's reversal as a wrong-way start and the correction of the
   // close waits

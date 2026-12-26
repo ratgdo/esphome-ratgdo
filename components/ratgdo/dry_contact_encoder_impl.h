@@ -11,19 +11,18 @@
 namespace esphome::ratgdo::dry_contact {
 
 template<typename Door> void DryContactEncoder::press_going_out(Door &door, DoorAction action) {
-  // A press while the door moves with no output of its own is a press of the single button,
-  // which stops the opener (or reverses it, on some): what comes next waits for it to settle
+  // Behind a STOP, or as one, a press starts no move to wait for
+  const bool stops = action == DoorAction::STOP || door.door_command_pending();
   const bool starting = door.encoder_.starting();
-  const bool moving = starting || door.moving_(*door.door_state);
-  door.encoder_.press_starts(false);
-  if (action == DoorAction::STOP || door.door_command_pending()) {
-    // Nothing starts: the door stops
-  } else if (!moving) {
-    door.encoder_.press_starts(true);
+  const bool starts = !stops && !starting && !door.moving_(*door.door_state);
+  door.encoder_.press_starts(starts);
+  if (starts) {
     door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.press_starts(false); });
-  } else if (!door.protocol_.has_output_for(action)) {
-    // The encoder sees where it goes. An Open right after a Close or a Toggle stops the door, or starts one whose
-    // opener missed that press: it runs again once the door is at rest
+  } else if (!stops && !door.protocol_.has_output_for(action)) {
+    // A press while the door moves with no output of its own is a press of the single button, which stops the
+    // opener (or reverses it, on some): what comes next waits for it to settle, and the encoder sees where it
+    // goes. An Open right after a Close or a Toggle stops the door, or starts one whose opener missed that
+    // press: it runs again once the door is at rest
     door.set_pending_(starting && action == DoorAction::OPEN ? DoorPending::OPEN : DoorPending::STOP);
     // The press stops the door rather than moving it the named way: its coast is not a wrong way
     door.encoder_.intend(0);
