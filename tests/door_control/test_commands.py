@@ -349,6 +349,26 @@ def test_close_while_opening_is_a_close_with_an_obstruction_sensor(dc: Door) -> 
     assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
 
 
+def test_close_while_opening_leaves_a_spare_close_output_alone(dc: Door) -> None:
+    """Without an obstruction sensor seen it is a TOGGLE, on the single button."""
+    dc.discrete_pins(controls=False).calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(3000)
+    assert [e.text for e in dc.pins(m)] == ["tx 1", "tx 0"] * 2, dc.trace(m)
+
+
+def test_close_while_opening_uses_a_wired_close_output(dc: Door) -> None:
+    """The Close output closes the door whatever it did last, so no TOGGLE is needed."""
+    dc.discrete_pins().calibrated(at=20)
+    dc.open().steps(6, +1, 300)
+    m = dc.mark()
+    dc.close().wait(3000)
+    assert dc.actions(m) == ["STOP", "CLOSE"], dc.trace(m)
+    levels = ["tx 1", "tx 0", "close 1", "tx 1", "close 0", "tx 0"]
+    assert [e.text for e in dc.pins(m)] == levels, dc.trace(m)
+
+
 def test_close_while_opening_survives_a_coasting_stop(dc: Door) -> None:
     dc.calibrated(at=20)
     dc.open().steps(6, +1, 300)
