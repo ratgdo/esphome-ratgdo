@@ -18,16 +18,18 @@ namespace esphome::ratgdo {
 class RatgdoUART : public uart::UARTDevice {
  public:
   // The uart: block sets both pins up
+#ifdef PROTOCOL_SECPLUSV1
   void begin(InternalGPIOPin *, InternalGPIOPin *tx_pin) { LineRelease::setup(tx_pin); }
 
   void write(uint8_t data) {
     LineRelease release;
     this->write_byte(data);
   }
-  void write(const uint8_t *data, size_t len) {
-    LineRelease release;
-    this->write_array(data, len);
-  }
+#else
+  void begin(InternalGPIOPin *, InternalGPIOPin *) {}
+#endif
+
+  void write(const uint8_t *data, size_t len) { this->write_array(data, len); }
 
   void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
     // Hold TX low through the restart: a released pin can float high, which holds the opener's
@@ -38,7 +40,6 @@ class RatgdoUART : public uart::UARTDevice {
   }
 
   void transmit_secplus2_preamble() {
-    LineRelease release;
     this->parent_->set_tx_break(true);
     delayMicroseconds(PREAMBLE_DURATION_US);
     this->parent_->set_tx_break(false);
