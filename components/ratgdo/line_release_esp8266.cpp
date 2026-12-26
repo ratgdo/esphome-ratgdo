@@ -1,6 +1,6 @@
 #include "line_release_esp8266.h"
 
-#if defined(USE_ESP8266) && defined(PROTOCOL_SECPLUSV1)
+#if defined(USE_ESP8266) && !defined(PROTOCOL_DRYCONTACT)
 
 #include <Arduino.h>
 #include <esp8266_peri.h>
@@ -13,8 +13,12 @@ extern "C" {
 
 namespace esphome::ratgdo {
 
-// A byte takes 11 bits of 833 us, 9.2 ms; an interrupt can stretch it a little
-static constexpr uint32_t RELEASE_AFTER_MS = 15;
+// Longer than what goes out at once, which an interrupt can stretch a little
+#ifdef PROTOCOL_SECPLUSV1
+static constexpr uint32_t RELEASE_AFTER_MS = 15;  // a byte: 11 bits of 833 us, 9.2 ms
+#else
+static constexpr uint32_t RELEASE_AFTER_MS = 30;  // a packet: 19 bytes of 1.04 ms, 19.8 ms
+#endif
 // timer1 counts the 80 MHz peripheral clock divided by 16
 static constexpr uint32_t TICKS_PER_MS = 5000;
 static constexpr uint32_t TIMER_ON = (1 << TCTE) | (TIM_DIV16 << TCPD);
@@ -44,4 +48,4 @@ LineRelease::~LineRelease() {
 
 }  // namespace esphome::ratgdo
 
-#endif  // USE_ESP8266 && PROTOCOL_SECPLUSV1
+#endif  // USE_ESP8266 && !PROTOCOL_DRYCONTACT
