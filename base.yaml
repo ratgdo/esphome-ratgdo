@@ -50,12 +50,12 @@ ratgdo:
             notification_id: "esphome_ratgdo_${id_prefix}_sync_failed"
 api:
   services:
-  - service: wipe_devices_from_gdo_memory
-    variables:
-      devices_to_wipe: string
-    then:
-      - lambda: !lambda |-
-          id($id_prefix).clear_paired_devices(devices_to_wipe);
+    - service: wipe_devices_from_gdo_memory
+      variables:
+        devices_to_wipe: string
+      then:
+        - lambda: !lambda |-
+            id($id_prefix).clear_paired_devices(devices_to_wipe);
 
 ota:
   - platform: esphome
