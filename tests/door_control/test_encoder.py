@@ -1548,6 +1548,16 @@ def test_encoder_reverse_turned_on_after_the_first_move_turns_the_door_state(
     assert (dc.state, dc.door_position) == after, dc.trace(m)
 
 
+def test_encoder_reverse_turned_on_during_a_move_turns_the_direction(dc: Door) -> None:
+    dc.calibrated(at=0)
+    dc.steps(20, +1)
+    set_up(dc, dc.state == "OPENING")
+    m = dc.mark()
+    dc.reverse().recalculate()
+    dc.steps(20, +1)
+    assert dc.states(m) == ["STOPPED", "CLOSING"], dc.trace(m)
+
+
 def test_encoder_reverse_leaves_a_door_moving_after_learning_one_end(dc: Door) -> None:
     dc.load(0, 0, 0, False, False)
     dc.soft_stop_steps(120, +1).wait(6000)
