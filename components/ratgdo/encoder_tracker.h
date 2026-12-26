@@ -99,16 +99,12 @@ class EncoderTracker {
 #ifdef PROTOCOL_DRYCONTACT
     // Not known after steps against the move, a turn not confirmed yet, nor after a few steps against
     // the last move, which may be the door settling
-    if (!this->steady() || (!real && !stopped && this->travel_dir_ != this->rest_dir_)) {
-      this->rest_dir_ = 0;
-    } else {
-      this->rest_dir_ = this->travel_dir_;
-    }
+    const bool known = this->steady() && (real || stopped || this->travel_dir_ == this->rest_dir_);
+    this->rest_dir_ = known ? this->travel_dir_ : 0;
     this->sent_dir_ = 0;  // its press is answered
 #endif
     this->move_gap_ms_ = 0;
-    this->move_gaps_ = 0;
-    this->travel_dir_ = 0;
+    this->forget_move();
     return real;
   }
 
@@ -119,7 +115,7 @@ class EncoderTracker {
   // The latest step goes the way of the move, which can be one before a turn not confirmed yet
   bool steady() const { return this->moving() && this->last_dir_ == this->travel_dir_; }
   // The way of the move, as the door goes; only while moving()
-  bool opening() const { return (this->travel_dir_ > 0) != this->reverse_; }
+  bool opening() const { return this->opens_(this->travel_dir_); }
 
   // How long to wait for the next step before the door is taken as stopped. Openers slow down near
   // the limit to arrive quietly (soft stop), so the gaps grow at the end of every move: the largest
@@ -294,14 +290,12 @@ class EncoderTracker {
   void intent_sent() { this->sent_dir_ = this->intended_dir_; }
   void intent_called_off() { this->intended_dir_ = this->sent_dir_; }
   // The way the door goes, or went last when it is at rest
-  bool last_opening() const {
-    return ((this->travel_dir_ != 0 ? this->travel_dir_ : this->last_dir_) > 0) != this->reverse_;
-  }
+  bool last_opening() const { return this->opens_(this->moving() ? this->travel_dir_ : this->last_dir_); }
   // An Open or a Close went out and the count has changed since, which way ever: once is enough
   bool started_by_press() const { return this->sent_dir_ != 0 && this->moving(); }
   // At rest, whether the door is known to have come here going down (end_move()); not after a restart,
   // nor once it has started to move again
-  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && (this->rest_dir_ > 0) == this->reverse_; }
+  bool came_down() const { return !this->moving() && this->rest_dir_ != 0 && !this->opens_(this->rest_dir_); }
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
@@ -317,6 +311,8 @@ class EncoderTracker {
 #endif
 
  private:
+  // Whether the door opens as the count goes this way (not 0)
+  bool opens_(int8_t dir) const { return (dir > 0) != this->reverse_; }
   // The count from the lower end (0) to the upper one (1)
   inline float ESPHOME_ALWAYS_INLINE fraction_() const {
     return static_cast<float>(this->last_ - this->min_) / static_cast<float>(this->max_ - this->min_);
@@ -333,7 +329,7 @@ class EncoderTracker {
   uint16_t last_move_gap_ms_{0};  // largest gap of the last real move (MIN_MOVE_GAPS)
   uint8_t move_gaps_{0};          // gaps measured in the current move
   int8_t last_dir_{0};            // sign of last delta: +1 increasing, -1 decreasing
-  // direction of current/last move, latched from first tick; immune to end-of-travel oscillation
+  // direction of the current move, 0 at rest; latched from first tick; immune to end-of-travel oscillation
   int8_t travel_dir_{0};
   int8_t reverse_count_{0};  // consecutive steps opposite to travel_dir_; used to confirm real reversals
 #ifdef PROTOCOL_DRYCONTACT
