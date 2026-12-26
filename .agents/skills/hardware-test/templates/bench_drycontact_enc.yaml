@@ -34,6 +34,10 @@ button:
     type: sync
     name: "Sync"
 
+# Bench resets would add up to safe mode; take this out of a build that tests it
+safe_mode:
+  num_attempts: 200
+
 # The base yaml's web update needs web_server, which bench builds leave out: it pulls in more libraries
 ota:
   - id: !remove ${id_prefix}_ratgdo_ota_ws
