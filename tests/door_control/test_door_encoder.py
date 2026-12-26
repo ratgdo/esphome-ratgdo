@@ -603,3 +603,17 @@ def test_only_the_first_sync_looks_for_a_move_with_the_power_off(dc: Door) -> No
     m = dc.mark()
     sync(dc)
     assert not dc.logs("Encoder moved while powered off", m)
+
+
+@pytest.mark.parametrize("build", OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_a_short_push_by_hand_is_shown_once_the_door_stops(
+    request: pytest.FixtureRequest, build: str, case: EndStep
+) -> None:
+    """The door left its end for less time than the opener has to report it."""
+    door = request.getfixturevalue(build).calibrated(at=case.at).reverse(case.reverse)
+    door.received(case.end)
+    m = door.mark()
+    door.steps(4, case.away, 150).wait(12_000)
+    assert door.states(m) == ["STOPPED"], door.trace(m)
+    assert door.manually_operated, door.trace(m)
