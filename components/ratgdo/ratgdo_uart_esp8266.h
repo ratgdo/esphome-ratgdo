@@ -8,6 +8,7 @@
 #include "esphome/components/uart/uart.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/hal.h"
+#include "line_release_esp8266.h"
 
 namespace esphome::ratgdo {
 
@@ -17,9 +18,17 @@ namespace esphome::ratgdo {
 class RatgdoUART : public uart::UARTDevice {
  public:
   // The uart: block sets both pins up
-  void begin(InternalGPIOPin *, InternalGPIOPin *) {}
+#ifdef PROTOCOL_SECPLUSV1
+  void begin(InternalGPIOPin *, InternalGPIOPin *tx_pin) { LineRelease::setup(tx_pin); }
 
-  using uart::UARTDevice::write;
+  void write(uint8_t data) {
+    LineRelease release;
+    this->write_byte(data);
+  }
+#else
+  void begin(InternalGPIOPin *, InternalGPIOPin *) {}
+#endif
+
   void write(const uint8_t *data, size_t len) { this->write_array(data, len); }
 
   void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
