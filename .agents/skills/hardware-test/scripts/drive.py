@@ -34,8 +34,9 @@ bench, where the cover moves only with the steps), the firmware's own Door actio
 so such plans start with loglevel=Verbose.
 --no-motion-check turns that off for plans that expect the door to ignore a command.
 A position that runs back during a move, or that only jumps at its end, ends the run incomplete too
-(move_check.py), for example with A and B of an encoder swapped. --no-position-check turns that off. Moves that
-cannot be judged, as before a calibration, are counted in a NOTE.
+(move_check.py), for example with A and B of an encoder swapped. So does a run that moves the door with no move
+that could be judged: a plan that calibrates, moves by fwd or back, or by less than 0.2 of the travel needs
+--no-position-check, which turns both off. A NOTE counts the moves that were not judged.
 """
 
 import argparse
@@ -496,6 +497,15 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 if not args.no_position_check:
                     raise RunFailed(bad)
                 ev(f"NOTE {bad}")
+        if (
+            (sent_moves or judged)
+            and all(v["skipped"] for v in judged)
+            and not args.no_position_check
+        ):
+            raise RunFailed(
+                "the position was judged in no move; a plan that calibrates, moves by fwd or back, or by less"
+                " than 0.2 of the travel needs --no-position-check"
+            )
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
@@ -672,7 +682,7 @@ def main() -> None:
     parser.add_argument(
         "--no-position-check",
         action="store_true",
-        help="do not fail when the position does not follow a move",
+        help="do not fail when the position does not follow a move, or when no move can be judged",
     )
     args = parser.parse_args()
     args.steps = parse_plan(args.plan)

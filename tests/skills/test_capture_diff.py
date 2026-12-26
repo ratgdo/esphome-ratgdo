@@ -147,6 +147,43 @@ def test_a_quiet_row_passes_with_its_proof(diff):
     assert diff(quiet, quiet, "--proof", "beam=BEAM .*blocked", end="DONE")[0] == 0
 
 
+def test_only_quiet_rows_pass_with_their_proofs(diff):
+    """A row of a stimulus that must change nothing: no line of the firmware at all."""
+    quiet = "[I][fk:1]: ===== beam\n[I][fk:1]: BEAM steady -> blocked\n[I][fk:1]: ===== DONE\n"
+    assert diff(quiet, quiet, "--proof", "beam=BEAM .*blocked", end="DONE")[0] == 0
+    assert diff(quiet, quiet, "--proof", "beam=BEAM .*clear", end="DONE")[0] == 2
+
+
+def test_a_line_that_moved_to_another_row_differs(diff):
+    state = "[D][ratgdo:1]: Door state=OPEN\n"
+    proofs = ("--proof", "Z=BEAM|busy")
+    a = ROWS.replace("[I][fk:1]: [200] =====", f"{state}[I][fk:1]: [200] =====")
+    b = ROWS.replace("[W][ratgdo:1]: Line", f"{state}[W][ratgdo:1]: Line")
+    code, out = diff(a, b, *proofs, end="DONE")
+    assert code == 1
+    assert "[Z1 beam break #1] " in out and "[Z2 busy line #1] " in out
+
+
+def test_a_line_that_moved_to_the_next_row_of_the_same_name_differs(diff):
+    row = "[I][fk:1]: ===== Z1\n[D][ratgdo:1]: Door state={}\n"
+    state = "[D][ratgdo:1]: Door state=STOPPED\n"
+    first, last = row.format("OPEN"), row.format("OPEN") + "DONE\n"
+    assert diff(first + state + last, first + state + last, end="DONE")[0] == 0
+    b = first + last.replace("DONE\n", state + "DONE\n")
+    code, out = diff(first + state + last, b, end="DONE")
+    assert code == 1 and "[Z1 #2] " in out
+
+
+def test_only_the_rows_after_the_last_start_count(diff):
+    """One START is no second run: the boot lines before it are compared."""
+    ended = ROWS.replace("===== START", "===== START\x1b[0m")
+    assert diff(ended.replace("OBSTRUCTED", "CLEAR") + ended, ROWS, end="DONE")[0] == 0
+    cut = ended + ended.replace("===== DONE", "")
+    assert diff(cut, cut, end="===== DONE")[0] == 2
+    boot = "[E][ratgdo:1]: a fault at the boot\n" + ROWS
+    assert diff(boot, ROWS, end="DONE")[0] == 1
+
+
 def test_a_proof_for_a_row_that_never_ran_is_an_error(diff):
     code, out = diff(ROWS, ROWS, "--proof", "motion=MOTION", end="DONE")
     assert code == 2 and "no row matches" in out
@@ -179,7 +216,9 @@ def test_the_cases_of_the_encoder_kit_are_rows(diff):
     other = CASES.replace("enc=1.0", "enc=2.0")
     assert diff(CASES, other, end="DONE")[0] == 0
     empty = "".join(x for x in CASES.splitlines(True) if "CLOSED" not in x)
-    code, out = diff(empty, empty, end="DONE")
+    assert diff(empty, empty, end="DONE")[0] == 0  # the script judged it
+    invalid = empty.replace("c2: PASS", "c2: INVALID")
+    code, out = diff(invalid, invalid, end="DONE")
     assert code == 2 and "row 'c2' is void" in out
     retry = CASES.replace(
         "1766397602.123 H", "1766397602.023 H MARK CASE c2 A80 try=0\n1766397602.123 H"

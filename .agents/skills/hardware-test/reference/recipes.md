@@ -21,6 +21,9 @@ first move after a boot uses the 10 s cap until a gap is learned. Do not assume 
 | Uncalibrated | `reset,wait=3` |
 | Mid travel | `backh,wait=4` from CLOSED |
 
+These plans need `--no-position-check`: a burst is too fast for the position to be judged. So does a plan that moves the
+door by less than 0.2 of its travel, such as most of the plans with a few steps under "Commands during a move".
+
 Each `wait=18` covers the soft stop plus the longest stop watchdog; a shorter wait merges two travels into
 one move. A burst is always a full travel. From mid travel it overshoots the end and extends that boundary, which
 changes the range for every later case; go back to an end with timed steps, or recalibrate.
@@ -172,7 +175,7 @@ last move. ratgdo sends one press for an Open while closing, because it expects 
 to reverse, so the model stops there and the door ends STOPPED. That is a model difference, not a
 finding; `fk::g_close_reverses = true` models an opener that reverses.
 
-`fk::g_ignore = 1` makes the opener miss the next press, `fk::g_refuse_blocked = true` makes it refuse to go down with
+`fk::ignore_presses(1)` makes the opener miss the next press, `fk::g_refuse_blocked = true` makes it refuse to go down with
 the beam blocked. Without the second one it goes down and logs `DOOR goes down with the beam blocked`.
 
 Row design:
@@ -617,7 +620,7 @@ noise stay under that), and a packet it could not encode, write or queue, one a 
 answer, `play("1200:4,2100:M,3600:3")` sends states (or M, MOTOR_ON) at those ms (a bad token or a full
 queue rejects the whole spec with an error, and the case is INVALID), `set_auto(false)` stops
 it answering door commands, `ignore_presses(n)` makes it miss the next n presses with their releases,
-`noise(ms)` keeps the line busy, and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
+`noise(ms)` keeps the line busy (it must end before the case does), and `set_travel_ms` / `set_react_ms` change the timing. Door nibbles: 1 OPEN,
 2 CLOSED, 3 STOPPED, 4 OPENING, 5 CLOSING. `report` and `set_door` reject any other value with an error, and the case
 is INVALID; so do `set_early_stop_reply` with anything but 2 or 3 and the timing setters outside 0 to
 600000 ms.

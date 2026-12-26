@@ -245,8 +245,15 @@ void FakeSecplus2::ignore_presses(int presses) {
     ESP_LOGE(TAG, "VOID: ignore_presses: %d is not 0 to 100", presses);
     return;
   }
+  this->end_ignore_();
   this->ignore_ = presses;
   ESP_LOGI(TAG, "ignoring the next %d presses", presses);
+}
+
+void FakeSecplus2::end_ignore_() {
+  if (this->ignore_ != 0)
+    ESP_LOGW(TAG, "VOID: %d presses to ignore never came", this->ignore_);
+  this->ignore_ = 0;
 }
 
 void FakeSecplus2::noise(int ms) {
@@ -289,9 +296,11 @@ void FakeSecplus2::noise_loop_() {
 }
 
 void FakeSecplus2::end_case() {
-  if (this->ignore_ != 0) {
-    ESP_LOGW(TAG, "VOID: %d presses to ignore never came", this->ignore_);
-    this->ignore_ = 0;
+  this->end_ignore_();
+  if (this->noise_ms_ != 0) {
+    this->noise_ms_ = 0;
+    uart_wait_tx_done(PORT, pdMS_TO_TICKS(200));  // the bytes that are still in the FIFO
+    ESP_LOGW(TAG, "VOID: the noise still ran at the case's end");
   }
   if (!this->held_)
     return;
@@ -491,8 +500,6 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
       this->held_id_ = id;
       this->held_ms_ = millis();
       this->held_ignored_ = this->ignore_ > 0;
-      if (this->held_ignored_)
-        this->ignore_--;
       return;
     }
     if (!this->held_ || this->held_action_ != action || this->held_rolling_ != rolling || this->held_id_ != id) {
@@ -507,6 +514,9 @@ void FakeSecplus2::handle_(uint32_t rolling, uint64_t fixed, uint32_t data) {
     }
     this->held_ = false;
     if (this->held_ignored_) {
+      // counted here: a press whose release was lost was not missed as a whole
+      if (this->ignore_ > 0)
+        this->ignore_--;
       ESP_LOGI(TAG, "IGNORED: DOOR %s rc=%u, its press and its release", ACTIONS[action], (unsigned) rolling);
       return;
     }

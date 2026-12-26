@@ -54,15 +54,18 @@ def test_one_step_back_is_no_fault(check):
 
 
 @pytest.mark.parametrize(
-    "line",
+    ("line", "opening", "idle"),
     [
-        "1766397600.123 A ST cover:Door pos={:.3f} op={}",
-        "[I][fk:1]: [320] CPOS ratgdo={:.3f} op={} fake=500",
+        (
+            "1766397600.123 A ST cover:Door pos={:.3f} op={}",
+            "IS_OPENING",
+            "IDLE",
+        ),
+        ("[I][fk:1]: [320] CPOS ratgdo={:.3f} op={} fake=500", "1", "0"),
     ],
 )
-def test_the_other_logs_are_read_too(check, line):
-    ops = ("IS_OPENING", "IDLE") if "ST" in line else ("1", "0")
-    good = [(p, ops[0]) for p in UP] + [(1.0, ops[1])]
+def test_the_other_logs_are_read_too(check, line, opening, idle):
+    good = [(p, opening) for p in UP] + [(1.0, idle)]
     bad = [(1 - p, op) for p, op in good]
     assert check("\n".join(line.format(*x) for x in good))[0] == 0
     assert check("\n".join(line.format(*x) for x in bad))[0] == 1
@@ -85,6 +88,17 @@ def test_only_the_last_run_counts(check):
     assert check(OPENING + "10:01:00.000 RUN START\n")[0] == 2
 
 
+def test_only_the_rows_after_the_last_start_count(check):
+    """A capture can hold the rows more than once; what comes before the first START is their boot."""
+    start = "[I][fk:1]: [100] ===== START\x1b[0m\n"
+    bad, good = drive_log(0.4, 0.3, 0.2, start=0.5).split("\n", 1)[1], FOLLOWS
+    assert check(start + bad + start + good)[0] == 0
+    assert check(start + good + start)[0] == 2
+    assert check(bad + start + good)[0] == 1
+    learned = "Set OPENING duration: 0.0s\n" + start + good + start
+    assert skipped(learned + JUMP_UP.replace(STEPS, "")) == ["nothing learned yet"]
+
+
 def test_a_boot_ends_the_move(check):
     """The position shown after a restart is not where the move before it ended."""
     moving = drive_log(0.5, 0.52, start=0.5).rsplit("10:00:01", 1)[0]
@@ -92,6 +106,14 @@ def test_a_boot_ends_the_move(check):
     assert check(moving + after)[0] == 1
     boot = "[I][app:1]: setup() finished successfully!\n"
     assert check(moving + boot + after)[0] == 0
+    assert check(OPENING + boot + FOLLOWS.split("\n", 1)[1])[0] == 0
+
+
+@pytest.mark.parametrize(("first", "code"), [(0.3, 1), (0.46, 0)])
+def test_a_jump_back_that_comes_with_the_operation_counts(check, first, code):
+    """The position at rest is where the move starts."""
+    log = drive_log(first, 0.6, 0.7, 0.8, start=0.5)
+    assert check(log)[0] == code
 
 
 def turned(up: list, down: list) -> str:
@@ -121,7 +143,10 @@ UNLEARNED = "[D][ratgdo:62]: Encoder: no saved calibration\n"
 UPPER = "[D][ratgdo:264]: Encoder: initial upper(max) boundary set to 72\n"
 LOWER = "[D][ratgdo:264]: Encoder: initial lower(min) boundary set to 0\n"
 STEPS = "[D][ratgdo:223]: Encoder: step=5 min=0 max=72\n"
-JUMP_UP = f"STATE door=(0.0, 'IS_OPENING')\n{STEPS}STATE door=(1.0, 'IDLE')\n"
+JUMP_UP = (
+    "STATE door=(0.0, 'IDLE')\nSTATE door=(0.0, 'IS_OPENING')\n"
+    f"{STEPS}STATE door=(1.0, 'IDLE')\n"
+)
 JUMP_DOWN = f"STATE door=(1.0, 'IS_CLOSING')\n{STEPS}STATE door=(0.0, 'IDLE')\n"
 FOLLOWS = OPENING.split("\n", 1)[1]
 
@@ -156,21 +181,55 @@ def test_a_move_without_steps_puts_the_count_off(check):
     assert skipped(log + UNLEARNED + UPPER + LOWER + JUMP_UP)[-1] == ""
 
 
-@pytest.mark.parametrize("text", ["Set OPENING duration: ", "STATE opening_duration="])
-def test_a_jump_without_a_learned_duration_is_not_judged(text):
+def test_a_new_calibration_forgets_the_move_without_steps_right_before_it():
+    dead = STEPS + "Encoder stopped: step=5\n" + JUMP_UP.replace(STEPS, "")
+    log = dead + UNLEARNED + JUMP_DOWN + LOWER + JUMP_UP + UPPER + JUMP_DOWN
+    assert skipped(log) == ["no encoder step", *["nothing learned yet"] * 2, ""]
+
+
+def test_a_new_calibration_does_not_excuse_the_move_before_it():
+    assert skipped(JUMP_UP + UNLEARNED + UPPER) == [""]
+    start, end = JUMP_UP.split(STEPS)
+    assert skipped(start + UNLEARNED + STEPS + end + UPPER) == ["nothing learned yet"]
+
+
+DURATION_FORMS = pytest.mark.parametrize(
+    ("text", "unit"), [("Set OPENING duration: ", "s"), ("STATE opening_duration=", "")]
+)
+
+
+@DURATION_FORMS
+def test_a_jump_without_a_learned_duration_is_not_judged(text, unit):
     """No encoder: the position is an estimate from the duration, one for each way."""
-    unit = "s" if "Set" in text else ""
     up, down = (x.replace(STEPS, "") for x in (JUMP_UP, JUMP_DOWN))
     assert skipped(f"{text}0.0{unit}\n{up}") == ["nothing learned yet"]
     log = f"{text}0.0{unit}\n{up}{text}8.0{unit}\n{up}{down}"
     assert skipped(log) == ["nothing learned yet", "", ""]
 
 
-def test_a_burst_of_the_fake_encoder_is_not_judged():
+@DURATION_FORMS
+def test_a_duration_that_was_known_does_not_excuse_the_move_before_it(text, unit):
+    """It is logged at every boot, and when a plan sets it."""
+    up = JUMP_UP.replace(STEPS, "")
+    known, zero = f"{text}8.0{unit}\n", f"{text}0.0{unit}\n"
+    assert skipped(known + up + known) == [""]
+    assert skipped(known + up + zero + up + known) == ["", "nothing learned yet"]
+    start, end = up.rsplit("STATE", 1)
+    assert skipped(f"{known}{start}{zero}STATE{end}{known}") == ["nothing learned yet"]
+
+
+def test_a_duration_first_seen_after_a_boot_was_not_learned_by_the_move_before_it():
+    up = JUMP_UP.replace(STEPS, "")
+    assert skipped(up + "rst:0xc (SW_CPU_RESET)\nSet OPENING duration: 8.0s\n") == [""]
+
+
+@pytest.mark.parametrize(
+    "burst", ["SENT back\n", "[D][button:23]: 'Enc back' Pressed.\n"]
+)
+def test_a_burst_of_the_fake_encoder_is_not_judged(burst):
     """drive.py's fwd and back run a whole travel in 0.2 s."""
-    for burst in ("SENT back\n", "[D][button:23]: 'Enc back' Pressed.\n"):
-        assert [bool(x) for x in skipped(burst + JUMP_UP + JUMP_DOWN)] == [True, False]
-        assert skipped(JUMP_UP.replace(STEPS, burst + STEPS))[0]
+    assert [bool(x) for x in skipped(burst + JUMP_UP + JUMP_DOWN)] == [True, False]
+    assert skipped(JUMP_UP.replace(STEPS, burst + STEPS))[0]
 
 
 @pytest.mark.parametrize("before", ["", "Encoder stopped: step=5\n"])

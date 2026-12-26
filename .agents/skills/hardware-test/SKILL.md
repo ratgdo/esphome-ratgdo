@@ -158,7 +158,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    Fail a row unless the device logged every stimulus the row meant to send, and at least one: two builds that both
    sat idle match. `capture_diff.py --proof ROW=REGEX` calls such a row void.
    Judge the position during a move, not only at its end: the opener's end report puts a wrong one right
-   (`scripts/move_check.py`; `drive.py` does it by itself).
+   (`scripts/move_check.py`; `drive.py` does it by itself, and ends incomplete when no move could be judged, unless
+   the plan runs with `--no-position-check`).
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board, and
    give each pair of boards its own output folder and its own file of addresses. A row that fails says so and the
@@ -198,7 +199,7 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - A test setting changed right after a door command: the release goes out about 130 ms after the press, so the press
   went out with the old setting and the release with the new one. Change it only once both are out.
 - An opener that was to miss a press and moved anyway: it acts on the release, and the script had switched it back on by
-  then. Use `ignore_presses` (Security+ 2.0 fake) or `fk::g_ignore` (dry contact), and look for the `IGNORED` line.
+  then. Use `ignore_presses` (Security+ 2.0 fake) or `fk::ignore_presses()` (dry contact), and look for the `IGNORED` line.
 - A `VOID:` line from a simulated opener: it could not do what the row asked. `capture_diff.py` and
   `secplus2_encoder.py` refuse such a run.
 - Noise with gaps for "Line busy for 10s": ratgdo sends in a gap and the 10 s never pass. Use the fake's `noise` action

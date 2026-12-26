@@ -76,7 +76,7 @@ class FakeSecplus2 : public Component {
   // Miss the next presses (0 to 100), each with its release: the opener acts on the release, so switching
   // auto off for the press alone still moves the door
   void ignore_presses(int presses);
-  // Keep the line busy with noise bytes, with no gap that ratgdo could send in (1 to 60000 ms)
+  // Keep the line busy with noise bytes, with no gap that ratgdo could send in (1 to 60000 ms, within the case)
   void noise(int ms);
   // each setter logs an error and keeps the old value when the new one is out of range
   void set_early_stop_reply(int door);  // 2 CLOSED or 3 STOPPED
@@ -86,7 +86,7 @@ class FakeSecplus2 : public Component {
   // "1200:4,2100:M,3600:3": ms from now, then a door nibble or M (MOTOR_ON). Cancels the plan first
   void play(const std::string &spec);
   void cancel_plan();
-  // the case boundary: a press still held is never released
+  // the case boundary: what was asked for and is not done by now never will be
   void end_case();
   // ratgdo is about to be reset: drop the replies to its queries. The door and auto close go on
   void ratgdo_reset();
@@ -107,6 +107,7 @@ class FakeSecplus2 : public Component {
   void read_();
   void handle_(uint32_t rolling, uint64_t fixed, uint32_t data);
   void door_action_(uint8_t action);
+  void end_ignore_();
   void noise_fill_();
   void noise_loop_();
   void start_move_(bool opening);

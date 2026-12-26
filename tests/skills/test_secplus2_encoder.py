@@ -2083,9 +2083,12 @@ def test_a_case_without_a_verdict_is_invalid(tmp_path, name, verdicts):
     assert run.verdicts == verdicts
 
 
-def run_verdicts(tmp_path, monkeypatch, cases, late=None, dead=False):
-    """run_list() over cases that give the verdict they name; "drop" raises, helpers give none. Returns (exit code, log)."""
+def run_verdicts(tmp_path, monkeypatch, cases, ends=None, query=None):
+    """run_list() over cases that give the verdict they name; "drop" raises, "group" gives two, helpers none, but
+    "query" makes the fake log `query`. ends: what the fake logs as case number N is ended, or None when it cannot
+    be reached. Returns (exit code, log)."""
     run = new_run(tmp_path)
+    ended = iter(range(len(cases)))
 
     async def run_case(case):
         if case == "drop":
@@ -2094,13 +2097,17 @@ def run_verdicts(tmp_path, monkeypatch, cases, late=None, dead=False):
             run.verdicts.append((case, case.upper()))
             run.mark(f"CASE {case}")
             run.mark(f"VERDICT {case}: {case.upper()}")
+        if case == "group":
+            run.verdicts += [("g1", "PASS"), ("g2", "PASS")]
+        if case == "query" and query:
+            run.ev("B", "LOG", query)
 
     async def action(name, **_values):
         assert name == "cancel_plan"
-        if dead:
+        line = (ends or {}).get(next(ended), "ended")
+        if line is None:
             raise drv.SetupError("not connected")
-        if late:
-            run.ev("B", "LOG", late)
+        run.ev("B", "LOG", line)
 
     async def no_sleep(seconds):
         return None
@@ -2161,24 +2168,29 @@ def test_a_run_cut_off_while_closing_does_not_end_as_a_pass(tmp_path, monkeypatc
 VOID = "[W][fake_secplus2:292]: VOID: 1 presses to ignore never came"
 
 
-@pytest.mark.parametrize("kw", [{"late": VOID}, {"dead": True}])
-def test_a_press_that_never_came_makes_the_last_case_invalid(tmp_path, monkeypatch, kw):
-    """The fake says it only when the case is ended, and nothing follows the last case."""
-    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "fail"], **kw)
-    assert code == 1 and "VERDICT fail: INVALID" in text
-    assert "END incomplete: fail=INVALID" in text
+@pytest.mark.parametrize("ends", [{1: VOID}, {1: None}])
+def test_a_press_that_never_came_spoils_its_own_case(tmp_path, monkeypatch, ends):
+    """The fake says it only when the case is ended, so every case is; also when the fake cannot be reached."""
+    cases = ["pass", "fail", "pass"]
+    code, text = run_verdicts(tmp_path, monkeypatch, cases, ends)
+    assert code == 1 and text.endswith("END incomplete: fail=INVALID\n")
+    assert text.index("VERDICT fail: INVALID") < text.rindex("CASE pass")
 
 
-def test_a_late_void_line_belongs_to_the_case_before_it():
-    events = [
-        ev("H", "CASE a", "MARK"),
-        ev("B", VOID),  # inside the case: its own verdict sees it
-        ev("H", "VERDICT a: INVALID", "MARK"),
-        ev("H", "CASE b", "MARK"),
-        ev("H", "VERDICT b: PASS", "MARK"),
-        ev("B", VOID),  # the next case's reset ended b
-        ev("H", "ensure_closed: ok=True", "MARK"),
-        ev("H", "CASE c", "MARK"),
-        ev("H", "VERDICT c: PASS", "MARK"),
-    ]
-    assert drv.late_voids(events) == [(1, VOID)]
+def test_a_void_line_at_the_end_spoils_every_verdict_of_a_group(tmp_path, monkeypatch):
+    code, text = run_verdicts(tmp_path, monkeypatch, ["pass", "group"], {1: VOID})
+    assert code == 1
+    assert "END incomplete: g1=INVALID g2=INVALID" in text.splitlines()[-1]
+
+
+def test_a_void_line_of_a_helper_spoils_the_case_after_it(tmp_path, monkeypatch):
+    cases = ["pass", "query", "pass"]
+    code, text = run_verdicts(tmp_path, monkeypatch, cases, query=VOID)
+    assert code == 1
+    assert text.count("VERDICT pass: INVALID") == 1
+    assert text.rindex("VERDICT pass: INVALID") > text.rindex("VERDICT pass: PASS")
+
+
+def test_a_case_that_is_invalid_is_not_marked_again(tmp_path, monkeypatch):
+    _, text = run_verdicts(tmp_path, monkeypatch, ["invalid"], {0: VOID})
+    assert text.count("VERDICT invalid: INVALID") == 1
