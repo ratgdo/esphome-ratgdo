@@ -69,8 +69,8 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
 
  protected:
   // From the hub's loop(): the steps the pins counted
-  void encoder_loop_() {
-    const int16_t steps = this->host_()->encoder_input_.take_steps();
+  void encoder_loop_(uint32_t now) {
+    const int16_t steps = this->host_()->encoder_input_.take_steps(now);
     if (steps != 0) {
       this->on_encoder_update(this->host_()->encoder_.count() + steps);
     }
@@ -134,7 +134,7 @@ inline constexpr bool ENCODER_FITTED = false;
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  protected:
-  constexpr void encoder_loop_() const {}
+  constexpr void encoder_loop_(uint32_t) const {}
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }
   constexpr MoveTimes move_times_(uint32_t now) const { return {now, now}; }

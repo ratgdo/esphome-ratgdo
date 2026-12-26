@@ -715,7 +715,7 @@ class Door:
         return self._call(self.lib.dc_sp1_rx, req, resp)
 
     def pin(self, obstructed: bool) -> Door:
-        """A beam pin reading, as obstruction_loop() passes it on: a clear one detects the sensor."""
+        """A beam pin reading, as ObstructionInput::loop() passes it on: a clear one detects the sensor."""
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
 
     def obstruction_checks(
@@ -726,7 +726,7 @@ class Door:
         awake: bool = True,
         gap_us: int | None = None,
     ) -> Door:
-        """obstruction_loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
+        """ObstructionInput::loop()'s checks for ms, one every 50 ms, each counting `pulses`; with no
         pulses the line reads `line_high` (low: the sensor is asleep). gap_us: the longest gap;
         without it, the pulses a check lacks were lost in a row (_gap())."""
         for _ in range(ms // 50):
@@ -973,7 +973,7 @@ class Door:
         return self._call(self.lib.dc_dry_wall_button, int(pressed))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
-        """Dry contact: an obstruction check, as obstruction_loop() passes it on (``awake``: the
+        """Dry contact: an obstruction check, as ObstructionInput::loop() passes it on (``awake``: the
         sensor has not read asleep for 700 ms). True when it is a beam break.
         """
         gap = self._gap(pulses)
@@ -1276,7 +1276,7 @@ ASLEEP_SETTLE_MS = 700  # a sensor awake for longer than this has settled
 PRESS_MS = 500
 PRESS_RELEASE_MS = 100
 # How long a press due while the door closes waits, with an obstruction sensor fitted, for
-# obstruction_loop() to read a beam break from just before it
+# ObstructionInput::loop() to read a beam break from just before it
 OBSTRUCTION_READ_MS = 150
 # How long the wall button must read the same before it is reported
 WALL_BUTTON_DEBOUNCE_MS = 50
