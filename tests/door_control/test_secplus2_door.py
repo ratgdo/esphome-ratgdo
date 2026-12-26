@@ -17,7 +17,6 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
-    known_bug,
     press_packet,
     pressed,
     queue_ttc,
@@ -1240,9 +1239,6 @@ BOTH_WAYS = pytest.mark.parametrize(
 
 
 @BOTH_WAYS
-@known_bug(
-    "the STOP of a move to a position goes out though the door moves the other way"
-)
 def test_ignored_position_move_does_not_stop_a_door_someone_moves_the_other_way(
     sp2: Door, position: float, asked: str, own_way: str, other_way: str
 ) -> None:
@@ -1284,9 +1280,6 @@ def test_position_move_up_stops_a_door_that_ignores_it_and_keeps_closing(
     assert sp2.actions(m) == ["OPEN", "OPEN", "STOP"], sp2.trace(m)
 
 
-@known_bug(
-    "the STOP of a move to a position goes out though the door moves the other way"
-)
 def test_ignored_position_move_does_not_stop_a_door_the_encoder_shows_going_down(
     sp2_enc: Door,
 ) -> None:
