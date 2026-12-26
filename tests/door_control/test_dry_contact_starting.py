@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug
+from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -630,12 +630,39 @@ def test_open_stops_a_closing_door_and_then_opens_it(
     opener = OneButton(dc, 80, last_direction=+1)
     getattr(dc, first)()
     opener.run(open_after_ms)
-    assert dc.state == "CLOSING", dc.trace(opener.mark)
+    set_up(dc, dc.state == "CLOSING")
     dc.open()
     opener.run(40000)
     assert opener.position == 100, dc.trace(opener.mark)
     assert dc.actions(opener.mark)[1:] == ["OPEN", "OPEN"], dc.trace(opener.mark)
     assert dc.state == "OPEN", dc.trace(opener.mark)
+
+
+@pytest.mark.parametrize(
+    ("first", "way", "then", "presses"),
+    [
+        pytest.param("close", -1, "open", ["CLOSE", "OPEN"], id="open"),
+        pytest.param(
+            "open",
+            +1,
+            "close",
+            ["OPEN", "STOP"],
+            id="close",
+            marks=known_bug("the Close waits on and starts the stopped door again"),
+        ),
+    ],
+)
+def test_a_door_the_press_turned_is_not_started_again_once_a_remote_stops_it(
+    dc: Door, first: str, way: int, then: str, presses: list[str]
+) -> None:
+    """Some openers turn a moving door on a press: it goes the way asked, and nothing waits any more."""
+    dc.obstruction_sensor().calibrated(at=50)
+    m = dc.mark()
+    getattr(dc, first)().steps(8, way, 150)
+    getattr(dc, then)().steps(1, way, 150).steps(12, -way, 150)
+    dc.wait(12000)  # the remote stopped it
+    assert dc.actions(m) == presses, dc.trace(m)
+    assert dc.state == "STOPPED", dc.trace(m)
 
 
 def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
