@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import inspect
+from pathlib import Path
 import re
 import time
 
@@ -112,7 +113,11 @@ def stamp() -> str:
 @contextlib.contextmanager
 def timeline(path):
     """The run's ev(): prints a line with its time and appends it to path, if given; closes with end_line()."""
-    with open(path, "a") if path else contextlib.nullcontext() as out:
+    with (
+        Path(path).open("a", encoding="utf-8")
+        if path
+        else contextlib.nullcontext() as out
+    ):
 
         def ev(msg: str) -> None:
             line = f"{stamp()} {msg}"

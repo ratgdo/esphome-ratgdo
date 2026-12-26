@@ -4,7 +4,7 @@ does is tested in tests/door_control; here it is the boot, the timing and that a
 from __future__ import annotations
 
 import ctypes
-from itertools import cycle, islice
+from itertools import cycle, islice, pairwise
 
 import pytest
 
@@ -94,7 +94,7 @@ class Opener(Line):
     @property
     def gaps(self) -> list[int]:
         """The time between each two bytes ratgdo sent."""
-        return [after - before for before, after in zip(self.sent_at, self.sent_at[1:])]
+        return [after - before for before, after in pairwise(self.sent_at)]
 
     @property
     def states(self) -> tuple[float | None, ...]:

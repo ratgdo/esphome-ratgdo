@@ -48,7 +48,7 @@ def git_repo(tmp_path):
 def test_every_board_version_is_known(board: Path) -> None:
     version = re.search(
         r'^  project:\n    name: \S+\n    version: "(.*)"$',
-        board.read_text(),
+        board.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
     assert version[1] in BOARD_VERSIONS

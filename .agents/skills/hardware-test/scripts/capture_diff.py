@@ -116,7 +116,7 @@ def read(
 ) -> tuple[list[str], list[str]]:
     """The capture's normalized lines, each with its row, and the rows; exits 2 when it cannot prove anything."""
     try:
-        text = path.read_text(errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as err:
         fail(f"{path}: {err.strerror}")
     # What comes before the first START is the boot of these rows

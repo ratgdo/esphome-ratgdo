@@ -3,6 +3,7 @@ import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
+from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
@@ -67,7 +68,7 @@ FINAL_VALIDATE_SCHEMA = cv.All(
 )
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     sensor_type = config[CONF_TYPE]
     var = await binary_sensor.new_binary_sensor(config)
     hub = await cg.get_variable(config[CONF_RATGDO_ID])

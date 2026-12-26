@@ -47,7 +47,8 @@ def copy_source(source: Path, target: Path) -> None:
     """Copy a file of the component for a harness that builds it next to a stub hub. Errors and the
     coverage name the original."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(f'#line 1 "{source}"\n{source.read_text()}')
+    text = source.read_text(encoding="utf-8")
+    target.write_text(f'#line 1 "{source}"\n{text}', encoding="utf-8")
 
 
 @functools.cache

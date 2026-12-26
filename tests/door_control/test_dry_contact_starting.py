@@ -680,7 +680,6 @@ def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
     assert dc.state == "STOPPED", dc.trace(opener.mark)
 
 
-@known_bug("the corrected move runs to the end")
 @pytest.mark.parametrize("start_ms", [70, 250, 400])
 @pytest.mark.parametrize(
     ("at", "last_direction", "target"), [(47, +1, 80), (60, -1, 30)], ids=["up", "down"]
