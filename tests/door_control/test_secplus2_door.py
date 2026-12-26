@@ -17,6 +17,7 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
+    known_bug,
     press_packet,
     pressed,
     queue_ttc,
@@ -1224,6 +1225,54 @@ def test_position_move_against_an_unanswered_press_stops_first(
     m = sp2.mark()
     sp2.position(sp2.door_position - down).wait(300)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
+
+
+def stopped_halfway(door: Door) -> Door:
+    """At 50 %, 20 s from end to end."""
+    door.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    door.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    return door
+
+
+BOTH_WAYS = pytest.mark.parametrize(
+    ("position", "asked", "own_way", "other_way"),
+    [(0.8, "OPEN", "OPENING", "CLOSING"), (0.2, "CLOSE", "CLOSING", "OPENING")],
+    ids=["up", "down"],
+)
+
+
+@BOTH_WAYS
+@known_bug(
+    "the STOP of a move to a position goes out though the door moves the other way"
+)
+def test_ignored_position_move_does_not_stop_a_door_someone_moves_the_other_way(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener ignores the press, and the wall button or a remote then moves the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_turned_around_is_not_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener turns a closing door that meets something, or someone turns the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(300).sp2_status(own_way).wait(2000)
+    sp2.sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_reported_late_is_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """A move the way ratgdo asked for is taken as its own, however late it is reported."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(own_way).wait(8000)
+    assert sp2.actions(m) == [asked, "STOP"], sp2.trace(m)
 
 
 def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
