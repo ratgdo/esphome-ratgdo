@@ -133,6 +133,18 @@ api:
         enabled: bool
       then:
         - lambda: id(fake).set_auto(enabled);
+    # Miss the next presses, each with its release ("IGNORED: ..." in the log); cancel_plan ends it
+    - action: ignore_presses
+      variables:
+        presses: int
+      then:
+        - lambda: id(fake).ignore_presses(presses);
+    # Noise bytes with no gap for this long. A row counts only with "NOISE end, no gaps"
+    - action: noise
+      variables:
+        ms: int
+      then:
+        - lambda: id(fake).noise(ms);
     # The answer to a STOP that comes before the motor started: 3 STOPPED (default) or 2 CLOSED
     - action: set_early_stop_reply
       variables:

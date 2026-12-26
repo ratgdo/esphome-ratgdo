@@ -137,10 +137,13 @@ single-wire bus and anything only a real opener reports must be tested on a real
    Comment-only and test-only pushes change no firmware. A `main` merge can, through other merged PRs:
    check whether the merged code is compiled into the board's build before choosing a full rerun or a
    smoke test (encoder code is not in a Security+ 1.0 build without an encoder).
+   After a rebase, `git rev-parse <commit>:components` for both heads: the same hash is the same component code.
 2. **Write the cases first**: each with the stimulus, the expected result on the PR, and the result on
    `main` (what the PR fixes). `reference/recipes.md` has the cases used so far; reuse their letters.
    Run a new script on the parent first, so its own faults do not show up as faults of the PR, and state the
    expected result in the script: two builds that are wrong the same way agree with each other.
+   For a bug fix, check the first run of each build by hand before the rest goes on: the base must show the bug. A row
+   where both builds agree about the bug proves nothing.
    For a PR in a stack, compare with `main` and with the PR below it: run the rows once on `main` for the whole
    stack, and take the PR below from its own run. When a PR touches the order or timing of presses, or two
    events can land close together (a press and the door reaching its end), try several gaps and print the real gap
@@ -153,10 +156,13 @@ single-wire bus and anything only a real opener reports must be tested on a real
    Score what is missing as well as what is forbidden: a check for forbidden presses alone passed a build that
    no longer turned a closing door.
    Fail a row unless the device logged every stimulus the row meant to send, and at least one: two builds that both
-   sat idle match.
+   sat idle match. `capture_diff.py --proof ROW=REGEX` calls such a row void.
+   Judge the position during a move, not only at its end: the opener's end report puts a wrong one right
+   (`scripts/move_check.py`; `drive.py` does it by itself).
 3. **Build both**, flash the control, run every case, flash the PR, run the same cases. Keep a serial
    capture running across the whole run so boot lines and reboots are recorded. Run one queue per board, and
-   give each pair of boards its own output folder and its own file of addresses.
+   give each pair of boards its own output folder and its own file of addresses. A row that fails says so and the
+   next one runs; nothing may wait for a marker that only a passed row writes.
    Before starting a new queue, stop your own earlier captures by their pid: a chain killed mid run can
    leave its capture holding the port, and the next flash fails with "the port is busy".
 4. **Wait for the board to settle after a flash or reboot**: `Boot seems successful` comes about 60 s after
@@ -191,6 +197,14 @@ log line that shows the stimulus arrived, on the device it was meant for.
   "Lost replies at boot").
 - A test setting changed right after a door command: the release goes out about 130 ms after the press, so the press
   went out with the old setting and the release with the new one. Change it only once both are out.
+- An opener that was to miss a press and moved anyway: it acts on the release, and the script had switched it back on
+  between the two. Neither build could show the bug. Use `ignore_presses` (Security+ 2.0 fake) or `fk::g_ignore` (dry
+  contact), and look for the `IGNORED` line.
+- Noise with gaps for "Line busy for 10s": ratgdo sends in a gap and the 10 s never pass. Use the fake's `noise` action
+  and require both its `NOISE end, no gaps` and ratgdo's warning.
+- A noise row on a build with `logger: level: VERBOSE`: it prints every noise byte, and the task watchdog resets the
+  board, on every build. Build noise rows with `level: DEBUG`. A lower level for the one tag does not remove the line.
+- A door state lost by a reset in the middle of a move: `main` does it too.
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
   stop there when it failed: everything after it runs on the old image.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
@@ -312,6 +326,7 @@ but the change itself needs a look; name it) or UNCLEAR (the run could not decid
 Then a table with one row per case and a column per build, short bullets for findings (anything already
 on `main` is marked as such and is not a caveat), and the setup and exact plans in a collapsed
 `<details>` block. Name every head the results cover, and which cases were not rerun on a later head.
+Count from the complete logs after the last run has ended, never from an earlier count.
 If a row got a pass or fail on one build or chip but was only measured on another, name it and say why. "No
 errors in the log" is a check on every row, not a row to count.
 
@@ -346,7 +361,9 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
 - `scripts/function_diff.py BUILD_A BUILD_B [--moved OLD=NEW]`: which functions of the component differ,
   from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
 - `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
-  capture cut off before the end marker fails.
+  capture cut off before the end marker fails, and so does a row that is empty or lacks its `--proof`.
+- `scripts/move_check.py LOG...`: does the shown position follow the door during each move. Swapped encoder wires end
+  every Security+ move at the right place and still fail here.
 - `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total answers.
 - `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
   them one after another on a port that no second chain can take, after checking the board's MAC.

@@ -57,6 +57,7 @@ wifi:
   power_save_mode: none
 
 logger:
+  # DEBUG for noise rows: VERBOSE prints every noise byte, and the task watchdog resets the board
   level: VERBOSE
   logs:
     api: DEBUG

@@ -138,7 +138,9 @@ def no_waits(monkeypatch):
     monkeypatch.setattr(drive.asyncio, "sleep", fast_sleep)
 
 
-def run_plan(monkeypatch, client, plan, settle=0.0, no_motion_check=False):
+def run_plan(
+    monkeypatch, client, plan, settle=0.0, no_motion_check=False, *, backward_ok=False
+):
     async def fake_connect(host, key, timeout=60, on_stop=None):
         return client
 
@@ -150,6 +152,7 @@ def run_plan(monkeypatch, client, plan, settle=0.0, no_motion_check=False):
         filter=".",
         settle=settle,
         no_motion_check=no_motion_check,
+        backward_ok=backward_ok,
         steps=drive.parse_plan(plan),
     )
     return drive.run(args)
@@ -733,3 +736,37 @@ def test_a_passing_run_ends_with_the_door(monkeypatch, capsys):
     asyncio.run(run_plan(monkeypatch, FakeClient(), "open,stop"))
     (end,) = end_lines(capsys)
     assert end.startswith("END door=(0.3, 'IDLE')")
+
+
+class SwappedEncoder(FakeClient):
+    """Counts the wrong way during the move; the end report puts the position right."""
+
+    shown = (0.5, 0.4, 0.3, 0.2)
+
+    def cover_command(self, key, position=None, stop=False):
+        self.sent.append(f"position {position}")
+        for at, name in [*((p, "IS_OPENING") for p in self.shown), (1.0, "IDLE")]:
+            self.on_state(
+                SimpleNamespace(
+                    key=0,
+                    position=at,
+                    current_operation=SimpleNamespace(name=name),
+                )
+            )
+
+
+def test_a_position_that_runs_back_during_the_move_is_incomplete(monkeypatch, capsys):
+    client = SwappedEncoder(start=0.5)
+    with pytest.raises(SystemExit) as stop:
+        asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert stop.value.code == 1
+    assert "ran back by 0.30" in capsys.readouterr().out
+    client = SwappedEncoder(start=0.5)
+    asyncio.run(run_plan(monkeypatch, client, "open", backward_ok=True))
+
+
+def test_a_position_that_jumps_at_the_end_is_noted(monkeypatch, capsys):
+    client = SwappedEncoder(start=0.5)
+    client.shown = (0.5, 0.5)
+    asyncio.run(run_plan(monkeypatch, client, "open"))
+    assert "did not follow" in capsys.readouterr().out

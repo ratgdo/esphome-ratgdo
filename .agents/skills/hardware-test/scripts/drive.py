@@ -33,6 +33,8 @@ CLOSED is not expected to move it. When the plan injects encoder steps after the
 bench, where the cover moves only with the steps), the firmware's own Door action line counts instead,
 so such plans start with loglevel=Verbose.
 --no-motion-check turns that off for plans that expect the door to ignore a command.
+A position that runs back by more than 0.05 during a move ends the run incomplete too (move_check.py), for
+example an encoder with A and B swapped; --backward-ok allows it in a plan that turns the door on purpose.
 """
 
 import argparse
@@ -51,6 +53,7 @@ from _api import (
     timeline,
 )
 from aioesphomeapi import LogLevel
+import move_check
 
 DEFAULT_FILTER = (
     r"Door state|Door action|Encoder|boundary|not moving|already sent|Moving to|"
@@ -201,6 +204,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             if s.verb in STEP_VERBS
         )
     state: dict[str, object] = {}
+    moves = move_check.Moves()
     door_changes = [
         0
     ]  # every change of the cover's operation (a position update alone is not a reaction)
@@ -234,6 +238,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         obj = name.get(s.key)
         value = door_state(s) if obj == "door" else getattr(s, "state", None)
         if state.get(obj) != value:
+            if obj == "door":
+                moves.feed(*value)
             if obj == "door" and (state.get("door") or (None, None))[1] != value[1]:
                 door_changes[0] += 1
                 door_ops.append(value[1])
@@ -475,6 +481,15 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 else ""
             )
             raise RunFailed(f"the door did not react to {', '.join(ignored)}{hint}")
+        # Judged from the positions in between: the end report puts the last one right
+        moves.finish()
+        judged = [move_check.judge(m) for m in moves.done]
+        for v in judged:
+            if v["jumped"]:
+                ev(f"NOTE {v['name']}: {move_check.why(v)}")
+        back = [f"{v['name']}: {move_check.why(v)}" for v in judged if v["back"]]
+        if back and not args.backward_ok:
+            raise RunFailed("; ".join(back))
         if silent := [
             obj for obj in ("door", "encoder") if obj in required and obj not in state
         ]:
@@ -646,6 +661,11 @@ def main() -> None:
         "--no-motion-check",
         action="store_true",
         help="do not fail when the door shows no change after a door command (plans that expect it to ignore one)",
+    )
+    parser.add_argument(
+        "--backward-ok",
+        action="store_true",
+        help="do not fail when the position runs back during a move",
     )
     args = parser.parse_args()
     args.steps = parse_plan(args.plan)

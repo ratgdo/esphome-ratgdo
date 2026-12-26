@@ -108,3 +108,51 @@ def test_a_run_that_did_not_pass_is_refused(diff, word):
 def test_a_serial_record_s_own_clock_does_not_count(diff):
     a = "1766397600.123 A SERIAL [00:26:01.123][D][ratgdo:060]: Door state=OPEN\n1766397601.123 H MARK END\n"
     assert diff(a, a.replace("00:26:01.123", "00:31:07.456"), end="END")[0] == 0
+
+
+ROWS = """\
+[I][fk:1]: [100] ===== START
+[I][fk:1]: [101] ===== Z1 beam break
+[I][fk:1]: [120] BEAM steady16 -> blocked (mode 1 period 0 us)
+[D][ratgdo:1]: Obstruction state=OBSTRUCTED
+[I][fk:1]: [200] ===== Z2 busy line
+[W][ratgdo:1]: Line busy for 10s, GDO connected? Dropping queued commands
+[I][fk:1]: [300] ===== DONE
+"""
+
+
+def without(word: str) -> str:
+    return "".join(x for x in ROWS.splitlines(True) if word not in x)
+
+
+def test_a_row_that_is_empty_on_both_sides_is_void(diff):
+    assert diff(ROWS, ROWS, end="DONE")[0] == 0
+    empty = without("Line busy")
+    code, out = diff(empty, empty, end="DONE")
+    assert code == 2 and "Z2 busy line' is void" in out
+
+
+def test_a_row_needs_the_proof_of_its_stimulus(diff):
+    proofs = ("--proof", "beam=BEAM .*blocked", "--proof", "busy=Line busy for 10s")
+    assert diff(ROWS, ROWS, *proofs, end="DONE")[0] == 0
+    lost = without("BEAM")
+    assert diff(lost, lost, end="DONE")[0] == 0
+    code, out = diff(lost, lost, *proofs, end="DONE")
+    assert code == 2 and "Z1 beam break' is void" in out
+
+
+def test_a_quiet_row_passes_with_its_proof(diff):
+    quiet = without("Obstruction")
+    assert diff(quiet, quiet, end="DONE")[0] == 2
+    assert diff(quiet, quiet, "--proof", "beam=BEAM .*blocked", end="DONE")[0] == 0
+
+
+def test_a_proof_for_a_row_that_never_ran_is_an_error(diff):
+    code, out = diff(ROWS, ROWS, "--proof", "motion=MOTION", end="DONE")
+    assert code == 2 and "no row matches" in out
+
+
+def test_the_same_rows_must_have_run(diff):
+    other = ROWS.replace("Z2 busy line", "Z3 noise")
+    code, out = diff(ROWS, other, end="DONE")
+    assert code == 2 and "same rows" in out
