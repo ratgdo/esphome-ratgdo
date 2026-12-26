@@ -39,15 +39,14 @@ inline bool BeamBreaks::check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap
 }
 
 inline bool BeamBreaks::check_gap_(uint32_t gap_us) {
-  // With no rate learned yet only a check without a pulse counts
-  const uint32_t period_us = this->rate_ != 0 ? OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_ : 0;
-  // LOST_PULSES in a row leave a gap of one period more: half a period less tells it from one pulse fewer
-  const uint32_t limit_us = period_us != 0 ? period_us * (2 * LOST_PULSES + 1) / 2 : OBSTRUCTION_CHECK_PERIOD * 1000;
+  // 0 with no rate learned yet, or one too fast to be a sensor: then only a check without a pulse counts
+  const uint32_t normal_gap_us = this->rate_ != 0 ? OBSTRUCTION_CHECK_PERIOD * 1000 * PULSE / this->rate_ : 0;
+  const uint32_t limit_us =
+      normal_gap_us != 0 ? normal_gap_us * REVERSAL_MULTIPLIER_X10 / 10 : OBSTRUCTION_CHECK_PERIOD * 1000;
   if (gap_us < limit_us) {
     return false;
   }
-  // Less the period that is there without a break
-  this->loss_ms_ = std::min<uint32_t>((gap_us - period_us) / 1000, UINT16_MAX);
+  this->loss_ms_ = std::min<uint32_t>((gap_us - normal_gap_us) / 1000, UINT16_MAX);
   return true;
 }
 

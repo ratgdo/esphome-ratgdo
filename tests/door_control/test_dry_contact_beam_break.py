@@ -10,7 +10,6 @@ import pytest
 
 from .door import (
     ASLEEP_SETTLE_MS,
-    LOST_PULSES,
     OBSTRUCTION_PULSES_LOWER_LIMIT,
     OBSTRUCTION_RATE as RATE,
     PERIOD_US,
@@ -135,8 +134,8 @@ def test_no_beam_break_before_the_rate_is_learned(dry: Door) -> None:
 def test_a_dip_while_closing_is_a_beam_break(dry: Door) -> None:
     closing(dry)
     learn(dry)
-    assert not dry.beam_break(RATE - LOST_PULSES + 1)
-    assert dry.beam_break(RATE - LOST_PULSES)
+    assert not dry.beam_break(14)
+    assert dry.beam_break(13)
     assert dry.beam_break(10)
     assert not dry.beam_break(RATE)
 
@@ -265,6 +264,7 @@ def test_a_slower_sensor_that_sleeps_is_learned_while_the_door_opens(dry: Door) 
     dry.open_limit(True)
     sleep(dry)
     leave_open(dry)
+    assert not dry.beam_break(8, awake=False)  # it wakes
     assert not dry.beam_break(8)
     assert dry.beam_break(4)
 
@@ -651,7 +651,7 @@ def beam_reads(d: Door, pulses: Iterable[int]) -> Door:
     return d
 
 
-# Pulses missing here and there, never LOST_PULSES in a row
+# Pulses missing here and there, never a gap long enough for the reversal
 FLICKERS = [
     pytest.param([12], id="one_check"),
     pytest.param([11, 11], id="two_checks"),
