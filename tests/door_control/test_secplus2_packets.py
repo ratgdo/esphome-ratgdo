@@ -28,3 +28,20 @@ def test_a_packet_is_reported(sp2: Door, packet: tuple[int, ...], report: str) -
 def test_a_packet_meant_for_the_opener_reports_nothing(sp2: Door) -> None:
     sp2.sp2_arrive(GET_OPENINGS)
     assert not sp2.since(), sp2.trace()
+
+
+@pytest.mark.parametrize(
+    ("idle", "late"),
+    [(60_000, 0), (65_536, 150), (65_600, 86), (65_700, 0), (131_072, 150)],
+)
+def test_a_packet_after_a_long_idle_time_goes_out(
+    sp2: Door, idle: int, late: int
+) -> None:
+    """The time of the last packet is kept in 16 bits, which wrap after 65.5 s: a packet sent just
+    then takes the last one for a recent one, and waits out the 150 ms between two packets."""
+    sp2.light(True).wait(idle)
+    m, start = sp2.mark(), sp2.now
+    sp2.light(False).wait(1000)
+    assert sp2.timed_transmits(m, codes=False, start=start) == [
+        f"{late} LIGHT nibble=0 byte1=0 byte2=0"
+    ]
