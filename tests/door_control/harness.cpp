@@ -533,6 +533,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<LightState> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
+  ObstructionInput obstruction_input_{};
   ShortTime wall_button_ms_;
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
