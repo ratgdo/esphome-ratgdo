@@ -47,6 +47,8 @@ class BeamBreaks {
 
   // The pin read clear. Not part of check(): it also ends the time counted while the sensor slept
   void break_over() { this->blocked_ms_ = 0; }
+  // Estimate before count_reversal() replaces it with the counted marker.
+  uint8_t estimated_loss_ms() const { return this->blocked_ms_; }
   // Blocked, but not yet for REVERSAL_MS
   bool undecided() const { return this->blocked_ms_ != 0 && this->blocked_ms_ < REVERSAL_MS; }
   // Counts the break as the opener's reversal: true once for each break, when it has lasted REVERSAL_MS
