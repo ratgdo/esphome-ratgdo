@@ -1322,9 +1322,7 @@ def test_position_move_ratgdo_turned_stops_there_with_an_encoder(
     [
         pytest.param(
             0,
-            marks=known_bug(
-                "A poll just before the first step leaves the next to report the move"
-            ),
+            marks=known_bug("A door ratgdo opens can count as moved by hand"),
         ),
         *range(150, 750, 150),
     ],
