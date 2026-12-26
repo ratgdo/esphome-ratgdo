@@ -110,8 +110,8 @@ template<typename Host> DoorAction Secplus1Door<Host>::cancel_queued_door_comman
   DoorAction removed = this->stop_waiting_();
   const bool queued = this->door_press_queued_;
   this->replaces_open_ = queued && this->press_for_ == DoorAction::OPEN;
+  this->remove_door_press_();  // always: settle_front_() counts on it being gone
   if (queued) {
-    this->remove_door_press_();
     removed = this->press_for_;
   }
   if (queued || this->press_for_ != DoorAction::STOP) {  // a STOP already out can need its second toggle
