@@ -25,10 +25,9 @@ static constexpr uint32_t PRESS_RELEASE_MS = 100;
 // at the break can still read clear). One read but not yet as long as BeamBreaks::REVERSAL_MS makes the
 // press wait this long once more: the opener's reversal is usually counted by then and calls it off
 static constexpr uint32_t OBSTRUCTION_READ_MS = 150;
-// How long a door counts as moving after a press that starts it: a limit switch is filtered for 500 ms and
-// releases only once the door has moved off it, and the encoder shows a move only after two steps. If the opener
-// missed the press, no repeat of it is sent until then. Without an encoder also the wait before the switches are
-// read again for a door turned back to OPEN
+// How long a door counts as moving after a press that starts it: the limit switch or the encoder shows it later.
+// If the opener missed the press, no repeat of it is sent until then. Without an encoder also the wait before the
+// switches are read again for a door turned back to OPEN
 static constexpr uint32_t LEAVING_MS = 2000;
 // How long the wall button must read the same before it is reported: its contacts bounce
 static constexpr uint32_t WALL_BUTTON_DEBOUNCE_MS = 50;

@@ -479,3 +479,102 @@ def test_a_toggle_that_replaced_a_waiting_close_and_is_called_off_leaves_one_sto
     m = dc.mark()
     dc.close().wait(100).toggle().wait(100).stop().wait(3000)
     assert dc.actions(m) == ["STOP"], dc.trace(m)
+
+
+class OneButton:
+    """A door on one button: each press stops it, or starts it the other way 400 ms later. STEP_MS a
+    step, 100 from end to end."""
+
+    STEP_MS = 150
+    START_MS = 400
+
+    def __init__(self, door: Door, position: int, last_direction: int) -> None:
+        self.door = door
+        self.position = position
+        self.last_direction = last_direction
+        self.direction = 0
+        self.ms = 0  # until the next step
+        self.mark = door.mark()
+        self.presses = 0
+
+    def run(self, ms: int) -> OneButton:
+        for _ in range(ms // 50):
+            self.door.wait(50)
+            presses = len(self.door.actions(self.mark))
+            if presses > self.presses:
+                self._pressed()
+            self.presses = presses
+            self._move(50)
+        return self
+
+    def run_to_press(self, number: int) -> None:
+        for _ in range(400):
+            if self.presses == number:
+                return
+            self.run(50)
+        pytest.fail(f"no press {number}: {self.door.trace(self.mark)}")
+
+    def _pressed(self) -> None:
+        if self.direction:
+            self.direction = 0
+        else:
+            self.direction = self.last_direction = -self.last_direction
+            self.ms = self.START_MS
+
+    def _move(self, ms: int) -> None:
+        self.ms -= ms
+        if self.direction and self.ms <= 0:
+            self.position += self.direction
+            self.door.steps(1, self.direction)
+            self.ms = self.STEP_MS
+            if self.position in (0, 100):
+                self.direction = 0
+
+
+@pytest.mark.parametrize(
+    ("open_after_ms", "close_after_ms"),
+    [(100, 800), (250, 400), (250, 800), (400, 250), (400, 400)],
+)
+@pytest.mark.parametrize("first", ["toggle", "close"])
+def test_close_is_not_lost_after_an_open_that_waited_for_the_press_before_it(
+    dc: Door, first: str, open_after_ms: int, close_after_ms: int
+) -> None:
+    """The first steps down come from the first press. They were taken for the Open going the wrong way."""
+    dc.calibrated(at=100)
+    opener = OneButton(dc, 100, last_direction=+1)
+    getattr(dc, first)()
+    opener.run(open_after_ms)
+    dc.open()
+    opener.run(close_after_ms)
+    dc.close()
+    opener.run(30000)
+    assert opener.position == 0, dc.trace(opener.mark)
+    assert dc.state == "CLOSED", dc.trace(opener.mark)
+
+
+@pytest.mark.parametrize("again_after_ms", [300, 1000])
+@pytest.mark.parametrize(
+    ("command", "last_direction", "end"), [("open", +1, 100), ("close", -1, 0)]
+)
+def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
+    dc: Door, command: str, last_direction: int, end: int, again_after_ms: int
+) -> None:
+    dc.calibrated(at=50)
+    opener = OneButton(dc, 50, last_direction)
+    getattr(dc, command)()
+    opener.run_to_press(3)
+    opener.run(again_after_ms)
+    getattr(dc, command)()
+    opener.run(20000)
+    assert opener.presses == 3, dc.trace(opener.mark)
+    assert opener.position == end, dc.trace(opener.mark)
+
+
+def test_close_after_an_open_output_turned_a_starting_door_stops_it_first(
+    dc: Door,
+) -> None:
+    """The door still reads OPEN, but the Open sends it up again: the Close is not taken for one it follows."""
+    dc.discrete_pins().calibrated(at=100)
+    m = dc.mark()
+    dc.close().wait(650).open().wait(650).close().wait(13000)
+    assert dc.actions(m) == ["CLOSE", "OPEN", "STOP", "CLOSE"], dc.trace(m)
