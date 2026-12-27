@@ -199,3 +199,47 @@ def test_secplus2_held_back_toggle_goes_out_while_the_door_opens(
     m = sp2_delay.mark()
     sp2_delay.toggle().wait(3000).received("OPENING").wait(5000)
     assert sp2_delay.actions(m) == ["TOGGLE"], sp2_delay.trace(m)
+
+
+def test_secplus1_held_back_close_is_dropped_once_the_door_opens_with_an_encoder(
+    sp1_enc_delay: Door,
+) -> None:
+    """The opener's report also teaches the encoder its direction."""
+    sp1_enc_delay.calibrated(at=50).closing_delay(5).opener("STOPPED").run(3000)
+    m = sp1_enc_delay.mark()
+    sp1_enc_delay.close().run(3000)
+    set_up(sp1_enc_delay, sp1_enc_delay.timer_pending("door_action"))
+    sp1_enc_delay.steps(6, +1, 150).opener("OPENING").steps(12, +1, 150).run(5000)
+    assert sp1_enc_delay.presses(m) == 0, sp1_enc_delay.trace(m)
+
+
+def test_secplus1_held_back_close_goes_out_after_a_wobble_of_the_encoder(
+    sp1_enc_delay: Door,
+) -> None:
+    sp1_enc_delay.calibrated(at=50).closing_delay(5).opener("STOPPED").run(3000)
+    m = sp1_enc_delay.mark()
+    sp1_enc_delay.close().run(2000).steps(1, +1, 150).run(4000)
+    assert sp1_enc_delay.presses(m) == 1, sp1_enc_delay.trace(m)
+
+
+def test_secplus2_held_back_close_is_dropped_once_the_encoder_shows_the_door_opens(
+    sp2_enc_delay: Door,
+) -> None:
+    """The count shows it before the opener reports it."""
+    sp2_enc_delay.calibrated(at=50).closing_delay(5).received("STOPPED").wait(3000)
+    m = sp2_enc_delay.mark()
+    sp2_enc_delay.close().wait(3000)
+    set_up(sp2_enc_delay, sp2_enc_delay.timer_pending("door_action"))
+    sp2_enc_delay.steps(12, +1, 150)
+    set_up(sp2_enc_delay, sp2_enc_delay.states(m) == ["OPENING"])
+    sp2_enc_delay.wait(300).received("OPENING").wait(5000)
+    assert sp2_enc_delay.actions(m) == [], sp2_enc_delay.trace(m)
+
+
+def test_secplus2_held_back_close_goes_out_after_a_wobble_of_the_encoder(
+    sp2_enc_delay: Door,
+) -> None:
+    sp2_enc_delay.calibrated(at=50).closing_delay(5).received("STOPPED").wait(3000)
+    m = sp2_enc_delay.mark()
+    sp2_enc_delay.close().wait(2000).steps(1, +1, 150).wait(4000)
+    assert sp2_enc_delay.actions(m) == ["TOGGLE"], sp2_enc_delay.trace(m)
