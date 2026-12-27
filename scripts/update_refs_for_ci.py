@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Update YAML files to use local paths instead of GitHub URLs, for CI builds."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -109,4 +110,6 @@ def main(keep_dashboard_import: bool = False) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(keep_dashboard_import="--keep-dashboard-import" in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--keep-dashboard-import", action="store_true")
+    sys.exit(main(parser.parse_args().keep_dashboard_import))
