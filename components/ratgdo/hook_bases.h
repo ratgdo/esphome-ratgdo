@@ -16,7 +16,7 @@ struct NoWrongWayCorrection {
   template<typename Door> static void correction_dir_set(Door &, DoorPending) {}
   template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
   template<typename Door> static void correction_called_off(Door &) {}
-  template<typename Door> static void correct_direction(Door &, DoorState) {}
+  template<typename Door> static void correct_direction(Door &) {}
 };
 
 // No planning of presses from the last state, as DryContactSwitches does it: DoorControl goes on with the command

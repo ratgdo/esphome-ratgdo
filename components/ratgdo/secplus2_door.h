@@ -92,7 +92,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // The pin counts alone once detected: shown as it is, and none ages out
   template<typename Door> static void obstruction_checked(Door &, uint32_t) {}
   template<typename Door> static ObstructionState pin_obstruction_state(Door &, bool obstructed) {
-    return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+    return obstruction_for(obstructed);
   }
 
   // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s

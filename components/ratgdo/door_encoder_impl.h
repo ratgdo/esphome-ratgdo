@@ -248,7 +248,7 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
     const DoorState in_motion = way_for(encoder.opening());
 
     // Check if the door moved in the opposite direction from what was commanded
-    protocol_t<Host>::correct_direction(host, in_motion);
+    protocol_t<Host>::correct_direction(host);
     this->encoder_received(in_motion);
   }
   // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
@@ -379,17 +379,6 @@ template<typename Host> void DoorEncoder<Host>::reset_encoder_calibration() {
   this->encoder_save_();
   host.encoder_sensor_->publish_state(0.0f);
   ESP_LOGI(TAG, "Encoder calibration and step counter cleared; will re-learn on next full open/close cycle");
-}
-
-template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
-  auto &host = *this->host_();
-  auto &encoder = host.encoder_;
-  encoder.set_reversed(!encoder.reversed());
-  ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", encoder.reversed());
-
-  if (state_moving(host.encoder_door_state_)) {
-    host.encoder_door_state_ = way_for(host.encoder_door_state_ == DoorState::CLOSING);
-  }
 }
 
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {

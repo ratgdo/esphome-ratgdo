@@ -82,7 +82,7 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
   door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION);
 }
 
-template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
+template<typename Door> void DryContactEncoder::correct_direction(Door &door) {
   auto &encoder = door.encoder_;
   if (door.action_delayed_()) {
     return;  // its press is still to go out: someone else moves the door
@@ -105,7 +105,7 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door, Do
     return;
   }
   const bool wants_open = intended > 0;
-  const bool opening = in_motion == DoorState::OPENING;
+  const bool opening = encoder.opening();
   if (opening == wants_open) {
     // The intent stays set, so a reversal mid-travel (confirmed after EncoderTracker::REVERSAL_STEPS
     // opposite steps) is corrected too. check_encoder_stopped() clears it when the move ends

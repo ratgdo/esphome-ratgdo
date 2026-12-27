@@ -41,11 +41,11 @@ void Secplus1::loop() {
 
 void Secplus1::dump_config() {
   ESP_LOGCONFIG(TAG, "  Protocol: SEC+ v1");
-#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-  ESP_LOGCONFIG(TAG, "  Wall panel emulation: always");
-#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
-  ESP_LOGCONFIG(TAG, "  Wall panel emulation: never");
-#endif
+  if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::ALWAYS) {
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: always");
+  } else if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::NEVER) {
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: never");
+  }
 }
 
 void Secplus1::sync() {

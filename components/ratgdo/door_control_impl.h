@@ -46,30 +46,28 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
   auto prev_door_state = *host.door_state;
   const bool at_rest = state_at_rest(door_state);
 
-  if (prev_door_state == door_state) {
-    // An ignored command leaves the door where it was: what waits runs on the repeat, and the
-    // motor is off at rest even when nothing shown changes
-    if (at_rest) {
-      host.motor_state = MotorState::OFF;
-      this->door_at_rest_(door_state);
+  // At rest also when the state is only repeated, as after a command the opener ignored: the motor is off, and
+  // what waits runs
+  if (at_rest) {
+    host.motor_state = MotorState::OFF;
+  }
+
+  if (prev_door_state != door_state) {
+    LOG_STATE("Door", DoorState_to_string(door_state));
+    const uint32_t now = millis();
+
+    protocol_t<Host>::door_state_changing(host, door_state, now);
+
+    const MoveTimes times = this->move_times_(now);
+    this->learn_duration_(prev_door_state, door_state, times.arrived_ms);
+    if (state_moving(door_state)) {
+      this->move_started_(prev_door_state, door_state, times.began_ms);
+    } else if (at_rest) {
+      this->move_ended_(door_state);
     }
-    return;
+
+    host.door_state = door_state;
   }
-
-  LOG_STATE("Door", DoorState_to_string(door_state));
-  const uint32_t now = millis();
-
-  protocol_t<Host>::door_state_changing(host, door_state, now);
-
-  const MoveTimes times = this->move_times_(now);
-  this->learn_duration_(prev_door_state, door_state, times.arrived_ms);
-  if (state_moving(door_state)) {
-    this->move_started_(prev_door_state, door_state, times.began_ms);
-  } else if (at_rest) {
-    this->move_ended_(door_state);
-  }
-
-  host.door_state = door_state;
 
   // A STOP stays pending while the door moves: Security+ 1.0 answers a STOP while closing by
   // reversing first, and only its second toggle stops the door. The expiry ends the wait
@@ -124,7 +122,6 @@ template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
   }
   host.end_timed_move_();
   protocol_t<Host>::direction_intended(host, 0);  // intent satisfied, or expired when the door stopped
-  host.motor_state = MotorState::OFF;
 }
 
 template<typename Host> void DoorControl<Host>::set_pending_(DoorPending pending) {
@@ -138,9 +135,7 @@ template<typename Host> void DoorControl<Host>::set_pending_(DoorPending pending
     host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
   }
   if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-    if (pending != DoorPending::NONE) {
-      this->arm_pending_expiry_();  // else door_sent_() does
-    }
+    this->arm_pending_expiry_();  // else door_sent_() does
   }
 }
 
@@ -237,7 +232,7 @@ template<typename Host> void DoorControl<Host>::stop_then_(DoorPending next, boo
   if (!asked) {
     if (sends_stop && protocol_t<Host>::own_stop_ruled_out(host)) {
       // Only calls off an earlier move's STOP: it would end the way up once the beam is clear
-      this->set_pending_(DoorPending::NONE);
+      host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
       return;
     }
     if (next == DoorPending::STOP) {

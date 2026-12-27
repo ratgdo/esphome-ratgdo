@@ -163,10 +163,9 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   this->sync_reply_received();  // asked for or not, the opener is listening
   const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
   ratgdo->received(door_state);
-  ratgdo->received((cmd.byte2 & STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF);
-  ratgdo->received((cmd.byte2 & STATUS_LOCKED) != 0 ? LockState::LOCKED : LockState::UNLOCKED);
-  const ObstructionState obstruction =
-      (cmd.byte1 & STATUS_BEAM_CLEAR) != 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
+  ratgdo->received(light_for((cmd.byte2 & STATUS_LIGHT_ON) != 0));
+  ratgdo->received(lock_for((cmd.byte2 & STATUS_LOCKED) != 0));
+  const ObstructionState obstruction = obstruction_for((cmd.byte1 & STATUS_BEAM_CLEAR) == 0);
   if (!this->door_flags_.beam_reported ||
       (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) {  // see beam_received_()
     ratgdo->received(obstruction);

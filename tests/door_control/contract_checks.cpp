@@ -43,7 +43,7 @@ struct Probe {
   static bool toggle_pending(auto &) { return false; }
   static bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; }
   static void correction_called_off(auto &) {}
-  static void correct_direction(auto &, DoorState) {}
+  static void correct_direction(auto &) {}
   static void obstruction_checked(auto &, uint32_t) {}
   static bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   static ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; }
@@ -168,7 +168,7 @@ REJECTS(
     static bool correction_called_off(auto &) { return false; });
 REJECTS(
     CorrectDirectionWrongResult, "correct_direction() must return void",
-    static bool correct_direction(auto &, DoorState) { return false; });
+    static bool correct_direction(auto &) { return false; });
 REJECTS(
     ObstructionCheckedWrongResult, "obstruction_checked() must return void",
     static bool obstruction_checked(auto &, uint32_t) { return false; });
@@ -276,10 +276,8 @@ REJECTS(
     static bool correction_goes_way(auto &, DoorPending, DoorAction &) { return false; });
 REJECTS(CorrectionCalledOffWrongArgs, "correction_called_off() must take (Door&)",
         static void correction_called_off(auto &, DoorState){});
-REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&, DoorState)",
-        static void correct_direction(auto &){});
-REJECTS(CorrectDirectionMutableRef, "correct_direction() must take its DoorState by value or const reference",
-        static void correct_direction(auto &, DoorState &){});
+REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&)",
+        static void correct_direction(auto &, DoorState){});
 REJECTS(ObstructionCheckedWrongArgs, "obstruction_checked() must take (Door&, uint32_t)",
         static void obstruction_checked(auto &){});
 REJECTS(ObstructionCheckedMutableRef, "obstruction_checked() must take its uint32_t by value or const reference",
@@ -347,7 +345,7 @@ REJECTS(
     CorrectionGoesWayNotStatic, "correction_goes_way() must be static",
     bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; });
 REJECTS(CorrectionCalledOffNotStatic, "correction_called_off() must be static", void correction_called_off(auto &){});
-REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto &, DoorState){});
+REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto &){});
 REJECTS(ObstructionCheckedNotStatic, "obstruction_checked() must be static",
         void obstruction_checked(auto &, uint32_t){});
 REJECTS(

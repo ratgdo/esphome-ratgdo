@@ -49,7 +49,7 @@ template<typename Host> void Secplus1Door<Host>::poll_slot_taken() {
 template<typename Host> ObstructionState Secplus1Door<Host>::obstruction_shown_() const {
   // Read on its own: in one expression GCC loads the two flags as a word instead of a byte on ESP8266
   const bool pin = this->flags_.obstruction_pin;
-  return pin || this->flags_.obstruction_opener ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+  return obstruction_for(pin || this->flags_.obstruction_opener);
 }
 
 template<typename Host> void Secplus1Door<Host>::publish_obstruction_sources_() {

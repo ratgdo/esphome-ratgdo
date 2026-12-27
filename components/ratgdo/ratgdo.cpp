@@ -139,13 +139,13 @@ void RATGDOComponent::sync() { this->protocol_.sync(); }
 
 #ifndef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_light(bool on) {
-  this->light_state = on ? LightState::ON : LightState::OFF;
+  this->light_state = light_for(on);
   this->protocol_.set_light(on);
 }
 
 // Lock functions
 void RATGDOComponent::set_lock(bool locked) {
-  this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  this->lock_state = lock_for(locked);
   this->protocol_.set_lock(locked);
 }
 #endif  // PROTOCOL_DRYCONTACT
@@ -155,7 +155,7 @@ static LightState light_state_toggle(LightState state) {
   if (state == LightState::UNKNOWN) {
     return LightState::UNKNOWN;
   }
-  return state == LightState::ON ? LightState::OFF : LightState::ON;
+  return light_for(state == LightState::OFF);
 }
 
 void RATGDOComponent::received(const LightAction light_action) {
