@@ -147,6 +147,7 @@ Useful entry points:
 | `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
+| `.github/workflows/cancel-closed-pr.yml`        | cancels the runs of a PR that was merged or closed                                 |
 
 ## Framework: ESP-IDF vs Arduino
 
