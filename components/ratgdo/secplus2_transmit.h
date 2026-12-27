@@ -9,20 +9,20 @@
 
 namespace esphome::ratgdo::secplus2 {
 
-// The sending of Secplus2, split out for the host tests as Secplus2Door is (CRTP; Secplus2 on the device; definitions
-// in secplus2_transmit_impl.h, compiled once in secplus2.cpp). Commands go out of a CommandQueue one packet per
+// The sending of Secplus2, the base of Secplus2Door (CRTP; Secplus2 on the device; definitions in
+// secplus2_transmit_impl.h, compiled once in secplus2.cpp). Commands go out of a CommandQueue one packet per
 // loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
 // The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd) and
 // queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
 // door_press_due() in place of packet_due_() for a door press, and door_press_sent() once that went out.
 template<typename Host> class Secplus2Transmit {
  public:
-  // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
-  static constexpr uint32_t TX_MIN_GAP_MS = 150;
   // Calls off the press still in the queue and returns it, UNKNOWN for none
   DoorAction cancel_queued_door_commands();
 
  protected:
+  // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
+  static constexpr uint32_t TX_MIN_GAP_MS = 150;
   // A line busy this long means the opener is gone: warn, and drop what is queued
   static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
 

@@ -323,6 +323,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Door::BATTERY_SETTLED_MS;
   using Door::BEAM_STATUS_LAG_MS;
   using Transmit::has_queued_packet_;
+  using Transmit::TX_MIN_GAP_MS;
   using Transmit::queue_command_;
   using Door::sync_pass_;
   // The hooks of Secplus2Transmit and Secplus2Door, as Secplus2 forwards them

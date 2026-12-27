@@ -70,7 +70,7 @@ template<typename Host> bool Secplus2Transmit<Host>::send_due_(Command &cmd, Doo
       cmd = door_press(due);
       return true;
     }
-    this->apply_(this->queue_.cancel_door());
+    this->cancel_queued_door_commands();
     return false;
   }
   if (this->host_()->packet_due_(cmd)) {
