@@ -910,9 +910,10 @@ def loses_bytes(request: pytest.FixtureRequest) -> type[LosesBytes]:
     return request.param
 
 
-def _closing(sp1: Door, model: type[LosesBytes]) -> LosesBytes:
+def _closing(sp1: Door, model: type[LosesBytes], poll_ms: int = POLL_MS) -> LosesBytes:
     """The door has closed from half way for some seconds, and the opener misses the next press."""
     opener = model(sp1, last_direction=1)
+    opener.poll_ms = poll_ms
     sp1.close()
     opener.run(2000)
     opener.expect("CLOSING", "CLOSING", presses=1)
@@ -925,12 +926,14 @@ LOST_STOP = "the door closes after a Stop whose press was lost"
 
 @known_bug(LOST_STOP)
 @pytest.mark.parametrize(
-    "panel", [lambda door: door, Door.panel_0x37], ids=["other", "0x37"]
+    ("panel", "poll_ms"),
+    [(lambda door: door, 250), (lambda door: door, 750), (Door.panel_0x37, 1300)],
+    ids=["fast", "slow", "0x37"],
 )
 def test_stop_whose_press_is_lost_stops_the_closing_door(
-    sp1: Door, loses_bytes: type[LosesBytes], panel
+    sp1: Door, loses_bytes: type[LosesBytes], panel, poll_ms: int
 ) -> None:
-    opener = _closing(panel(sp1), loses_bytes)
+    opener = _closing(panel(sp1), loses_bytes, poll_ms)
     sp1.stop()
     opener.ends("STOPPED")
 
@@ -1003,11 +1006,20 @@ class TogglesVeryLate(_ActsLate, ToggleOpener):
     LAG_MS = 1700
 
 
-def test_stop_an_opener_acts_on_very_late_is_not_pressed_again(sp1: Door) -> None:
+@pytest.mark.parametrize("phase", range(0, 1300, 100))
+@pytest.mark.parametrize(
+    ("panel", "poll_ms"),
+    [(lambda door: door, 250), (Door.panel_0x37, 1300)],
+    ids=["fast", "0x37"],
+)
+def test_stop_an_opener_acts_on_very_late_is_not_pressed_again(
+    sp1: Door, panel, poll_ms: int, phase: int
+) -> None:
     """A second press would start the door again."""
-    opener = TogglesVeryLate(sp1, last_direction=1)
+    opener = TogglesVeryLate(panel(sp1), last_direction=1)
+    opener.poll_ms = poll_ms
     sp1.close()
-    opener.run(4000)
+    opener.run(4000 + phase)
     opener.expect("CLOSING", "CLOSING", presses=1)
     sp1.stop()
     opener.ends("STOPPED")
@@ -1025,6 +1037,34 @@ def test_lost_stop_of_an_opening_door_does_not_stop_a_later_move(
     opener.wall_press()
     opener.ends("CLOSED")
     assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("phase", range(0, 1300, 100))
+def test_open_behind_a_stop_wins_with_an_opener_that_acts_late(
+    sp1: Door, phase: int
+) -> None:
+    """The stop is reported around the time ratgdo gives up on the first press."""
+    opener = TogglesVeryLate(sp1.panel_0x37(), last_direction=1)
+    opener.LAG_MS = 1100
+    opener.poll_ms = 1300
+    sp1.close()
+    opener.run(4000 + phase)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    sp1.stop()
+    opener.run(1000)
+    sp1.open()
+    opener.ends("OPEN")
+
+
+@known_bug(LOST_STOP)
+def test_stop_whose_second_press_turned_the_door_up_stops_it_with_the_beam_blocked(
+    sp1: Door,
+) -> None:
+    """The first press is lost. The user asked for the Stop, so the beam does not hold it back."""
+    opener = _closing(sp1.obstruction_sensor(), LosesBytesReversing)
+    sp1.pin(True)
+    sp1.stop()
+    opener.ends("STOPPED")
 
 
 def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
