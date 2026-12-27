@@ -53,9 +53,34 @@ jobs:
         run: |
           python -m pytest tests/ -v
 
+  changes:
+    name: Look for firmware changes
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.look.outputs.firmware }}
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # HEAD^1, the base of the pull request, for the diff
+          persist-credentials: false
+
+      - name: Look for changes to what the boards are built or checked with
+        # Main always builds, so a file missing from this list still gets built after the merge
+        id: look
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet HEAD^1 HEAD -- \
+            components ':(glob)[!.]*.yaml' ':(glob)static/*.yaml' requirements-test.txt .clang-tidy \
+            .github/workflows/build.yml .github/actions .github/clang-tidy-matcher.json \
+            scripts/clang_tidy.py scripts/update_refs_for_ci.py
+          then
+            echo firmware=true >> "$GITHUB_OUTPUT"
+          fi
+
   clang-tidy:
     name: clang-tidy ${{ matrix.board }}
-    needs: test
+    needs: [test, changes]
+    if: needs.changes.outputs.firmware
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -109,7 +134,8 @@ jobs:
 
   build:
     name: Build ${{ matrix.firmware.name }}
-    needs: test  # Only build if tests pass
+    needs: [test, changes]
+    if: needs.changes.outputs.firmware
     runs-on: ubuntu-latest
     strategy:
       matrix:
