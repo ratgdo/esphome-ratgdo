@@ -11,7 +11,7 @@ import ctypes
 
 import pytest
 
-from .door import Door, saved_calibration
+from .door import Door, known_bug, saved_calibration
 
 UP = pytest.mark.parametrize("up", [+1, -1], ids=["normal", "reversed"])
 SECPLUS = pytest.mark.parametrize("variant", ["secplus1_enc", "secplus2_enc"])
@@ -39,14 +39,17 @@ def _closed(d: Door, up: int) -> Door:
     return d.calibrated(at=100 if reverse else 0, reverse=reverse)
 
 
-def _restart(new: Door, old: Door, up: int) -> Door:
+def _restart(new: Door, old: Door) -> Door:
     """new boots from the last calibration old saved."""
     minimum, maximum, last, min_cal, max_cal = saved_calibration(
         old.since(0, "save")[-1]
     )
-    # Encoder Reverse is a switch on dry contact, and learned again on Security+ 1.0
-    new.reverse(up < 0)
     return new.load_saved(minimum, maximum, last, min_cal, max_cal)
+
+
+def _encoder_reverse(d: Door, up: int) -> Door:
+    """Dry contact's switch, which ESPHome restores at boot."""
+    return d.reverse(up < 0)
 
 
 def _dry_full_moves_then_partway(d: Door, up: int) -> None:
@@ -72,7 +75,7 @@ def test_dry_contact_restart_partway_keeps_the_position(
 ) -> None:
     before = boot("drycontact_enc")
     _dry_full_moves_then_partway(before, up)
-    d = _restart(boot("drycontact_enc"), before, up)
+    d = _restart(_encoder_reverse(boot("drycontact_enc"), up), before)
     assert (d.state, d.door_position) == ("STOPPED", 0.42), d.trace()
 
 
@@ -83,7 +86,7 @@ def test_dry_contact_restart_partway_keeps_the_ends(
     """The next full moves after it end where the ends were learned."""
     before = boot("drycontact_enc")
     _dry_full_moves_then_partway(before, up)
-    d = _restart(boot("drycontact_enc"), before, up)
+    d = _restart(_encoder_reverse(boot("drycontact_enc"), up), before)
     d.soft_stop_steps(100 - STOPPED_AT, up).wait(AT_REST_MS)
     assert d.state == "OPEN", d.trace()
     d.soft_stop_steps(100, -up).wait(AT_REST_MS)
@@ -91,14 +94,26 @@ def test_dry_contact_restart_partway_keeps_the_ends(
     assert d.calibration[:2] == (0, 100), d.trace()
 
 
-@UP
-@SECPLUS
+@pytest.mark.parametrize(
+    ("variant", "up"),
+    [
+        pytest.param("secplus1_enc", +1, id="secplus1_enc-normal"),
+        pytest.param(
+            "secplus1_enc",
+            -1,
+            id="secplus1_enc-reversed",
+            marks=known_bug("Security+ 1.0 forgets the learned direction at a restart"),
+        ),
+        pytest.param("secplus2_enc", +1, id="secplus2_enc-normal"),
+        pytest.param("secplus2_enc", -1, id="secplus2_enc-reversed"),
+    ],
+)
 def test_security_plus_restart_partway_keeps_the_position(
     boot: Callable[[str], Door], variant: str, up: int
 ) -> None:
     before = boot(variant)
     _secplus_full_moves_then_partway(before, up)
-    d = _restart(boot(variant), before, up)
+    d = _restart(boot(variant), before)
     d.wait(500).received("STOPPED").wait(1000)
     assert (d.state, d.door_position) == ("STOPPED", 0.42), d.trace()
 
@@ -110,7 +125,7 @@ def test_security_plus_restart_partway_keeps_the_ends(
 ) -> None:
     before = boot(variant)
     _secplus_full_moves_then_partway(before, up)
-    d = _restart(boot(variant), before, up)
+    d = _restart(boot(variant), before)
     d.wait(500).received("STOPPED").wait(1000)
     d.received("OPENING").wait(300).soft_stop_steps(100 - STOPPED_AT, up)
     d.received("OPEN").wait(AT_REST_MS)
