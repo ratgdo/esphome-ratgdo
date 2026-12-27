@@ -24,10 +24,10 @@ namespace esphome::ratgdo {
 template<typename T, typename Door>
 concept DoorProtocolContract =
     requires(T protocol, Door &door, const DoorAction action, const DoorAction command, const DoorAction press,
-             const DoorAction cancelled, const DoorState state, const DoorState before, const DoorState in_motion,
-             const DoorPending next, const bool from_opener, const float delta, const float position,
-             const uint32_t now_ms, const uint32_t pulses, const uint32_t elapsed_ms, const uint32_t gap_us,
-             const int8_t dir, const int16_t steps, const bool obstructed, const bool awake, const bool maybe_closed) {
+             const DoorAction cancelled, const DoorState state, const DoorState before, const DoorPending next,
+             const bool from_opener, const float delta, const float position, const uint32_t now_ms,
+             const uint32_t pulses, const uint32_t elapsed_ms, const uint32_t gap_us, const int8_t dir,
+             const int16_t steps, const bool obstructed, const bool awake, const bool maybe_closed) {
       // A press that sends nothing: the protocol drops what an earlier press left under way. It may
       // still turn the door, if its last press sends it the other way after all
       { protocol.door_press_skipped() } -> std::same_as<void>;

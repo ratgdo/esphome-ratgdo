@@ -243,13 +243,11 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
     encoder.rest_at(static_cast<int16_t>(raw - delta));
   }
   if (report_motion) {
-    // The way of the move, not of the latest step, so that oscillation noise does not flip the
-    // reported door state or cancel the move-to-position timer
-    const DoorState in_motion = way_for(encoder.opening());
-
     // Check if the door moved in the opposite direction from what was commanded
     protocol_t<Host>::correct_direction(host);
-    this->encoder_received(in_motion);
+    // The way of the move, not of the latest step, so that oscillation noise does not flip the
+    // reported door state or cancel the move-to-position timer
+    this->encoder_received(way_for(encoder.opening()));
   }
   // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
   // its own first step

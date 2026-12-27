@@ -98,7 +98,7 @@ template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, 
 template<typename Host> void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t began_ms) {
   auto &host = *this->host_();
   // Straight from the other direction is a reversal: rebase from the position reached. Never the same
-  // direction, as set_resolved_door_state() returned for an unchanged state
+  // direction, as set_resolved_door_state() calls this only for a changed state
   if (state_moving(from)) {
     this->freeze_estimate_();
   }
