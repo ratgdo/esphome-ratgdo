@@ -34,4 +34,5 @@ Remotes use radio, and these pages don't cover that. The names are the same, but
 - [secplus](https://github.com/argilo/secplus) by Clayton Smith: reads and writes Security+ messages.
 - [secplus issue #5](https://github.com/argilo/secplus/issues/5): where Paul Wieland and Clayton Smith worked out the Security+ 2.0 wires.
 - [gdolib](https://github.com/konnected-io/gdolib) by Konnected: Security+ 1.0 and 2.0 for the ESP32.
+- [HomeKit ratgdo](https://github.com/ratgdo/homekit-ratgdo32): other firmware for the ratgdo, with notes on the Security+ 1.0 wall controls.
 - [ratgdo](https://github.com/ratgdo/esphome-ratgdo): this project.

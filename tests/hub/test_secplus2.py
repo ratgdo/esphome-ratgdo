@@ -707,12 +707,17 @@ def test_the_client_id_and_the_rolling_code_survive_a_restart(
 STOPPED_ANSWERS = ANSWERS | {Packet(GET_STATUS): Packet(STATUS, STOPPED, BEAM_CLEAR)}
 
 
+def set_up(opener: Opener, state: int) -> None:
+    """What a test starts from. Not an assert: a known_bug test must not pass for a failed setup."""
+    if opener.firmware.door_state() != state:
+        raise RuntimeError(f"the setup failed, door {opener.firmware.door_state()}")
+
+
 def saved_closed_then_opening(firmware: ctypes.CDLL) -> Opener:
     """A door that was closed long enough for that to be saved, and opens now."""
     opener = Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
     opener.send(STATUS, OPENING, BEAM_CLEAR).wait(2400)
-    if firmware.door_state() != OPENING:
-        raise RuntimeError("the setup failed, the door does not open")
+    set_up(opener, OPENING)
     return opener
 
 
@@ -735,6 +740,7 @@ def test_a_door_stopped_before_a_restart_is_not_shown_closed(
     with boot(library, tmp_path) as firmware:
         opener = saved_closed_then_opening(firmware)
         opener.send(STATUS, STOPPED, BEAM_CLEAR).wait(SAVED_MS)
+        set_up(opener, STOPPED)
     with boot(library, tmp_path) as firmware:
         opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)
         assert opener.firmware.door_state() == STOPPED
