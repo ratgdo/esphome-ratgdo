@@ -67,7 +67,7 @@ BODY = """\
 | v25iboard | 491,448 (**+32**) | 32,868 (**-8**) |
 | v32board | 1,258,313 (no change) | 69,878 (no change) |
 
-Bytes used, and the change from the base branch."""
+Bytes used at abc, and the change from the base branch."""
 
 
 def test_the_first_comment(github: GitHub, sizes: Path) -> None:
@@ -101,4 +101,4 @@ def test_a_board_name_cannot_hold_markdown(tmp_path: Path) -> None:
     board.mkdir()
     (board / "base.txt").write_text(OUTPUT.format(flash=1, ram=1))
     (board / "pull.txt").write_text(OUTPUT.format(flash=1, ram=1))
-    assert "| abc | 1 (no change)" in firmware_size_comment.comment(tmp_path)
+    assert "| abc | 1 (no change)" in firmware_size_comment.comment("abc", tmp_path)

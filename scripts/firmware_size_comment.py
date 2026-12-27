@@ -33,7 +33,7 @@ def cell(base: int, pull: int) -> str:
     return f"{pull:,} ({change})"
 
 
-def comment(folder: Path) -> str:
+def comment(sha: str, folder: Path) -> str:
     """Return the comment for a folder with one folder per board."""
     lines = [
         MARKER,
@@ -48,13 +48,13 @@ def comment(folder: Path) -> str:
         name = re.sub(r"\W", "", board.name)
         cells = [cell(base[memory], pull[memory]) for memory in MEMORIES]
         lines.append(f"| {name} | {' | '.join(cells)} |")
-    lines += ["", "Bytes used, and the change from the base branch."]
+    lines += ["", f"Bytes used at {sha}, and the change from the base branch."]
     return "\n".join(lines)
 
 
 def main(sha: str, folder: str) -> None:
     """Post the sizes on the pull requests whose newest commit this is, replacing an earlier comment."""
-    body = comment(Path(folder))
+    body = comment(sha, Path(folder))
     pulls = json.loads(api("pulls?state=open&per_page=100", "--paginate"))
     for number in (pull["number"] for pull in pulls if pull["head"]["sha"] == sha):
         comments = json.loads(

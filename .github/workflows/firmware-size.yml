@@ -8,6 +8,7 @@ on:
     paths:
       - 'components/**'
       - '*.yaml'
+      - 'static/*.yaml'  # the boards, which the root only links to
       - .github/workflows/firmware-size.yml
 
 concurrency:
