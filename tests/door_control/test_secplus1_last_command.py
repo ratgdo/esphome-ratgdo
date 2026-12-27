@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door, known_bug, set_up
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
     BUS_STEP,
@@ -970,6 +970,39 @@ def test_open_behind_a_stop_whose_press_is_lost_opens_the_door(
     opener.run(after)
     sp1.open()
     opener.ends("OPEN")
+
+
+class PanellessLosesBytes(FakeOpener):
+    """ratgdo emulates the wall panel, and a byte of its own does not reach the opener."""
+
+    lost = ""
+
+    def _answer(self, byte: str, now: int) -> None:
+        if byte == self.lost:
+            self.lost = ""
+            return
+        super()._answer(byte, now)
+
+
+@pytest.mark.parametrize("phase", range(0, 750, 50))
+def test_open_behind_a_stop_whose_press_is_lost_opens_the_door_while_emulating(
+    sp1_forced: Door, phase: int
+) -> None:
+    """The second press waits for a slot of the emulated panel."""
+    opener = PanellessLosesBytes(sp1_forced)
+    opener.position, opener.last_direction = HALF, 1
+    sp1_forced.start_wall_panel_search()
+    opener.bus(SETTLED)
+    sp1_forced.close()
+    opener.bus(2000 + phase)
+    set_up(sp1_forced, (opener.state, sp1_forced.state) == ("CLOSING", "CLOSING"))
+    opener.lost = "30"
+    sp1_forced.stop()
+    opener.bus(1000)
+    set_up(sp1_forced, not opener.lost)
+    sp1_forced.open()
+    opener.bus(3 * TRAVEL_MS)
+    assert (opener.state, sp1_forced.state) == ("OPEN", "OPEN"), sp1_forced.trace()
 
 
 @pytest.mark.parametrize("after", [100, 1000, 1900])
