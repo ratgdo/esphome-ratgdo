@@ -58,11 +58,6 @@ template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::se
   }
 }
 
-template<typename Host>
-void DoorEncoder<Host>::set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState)) {
-  this->host_()->manually_operated_state.subscribe(fn);
-}
-
 template<typename Host> bool DoorEncoder<Host>::report_past_end_(DoorState reported) {
   if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     auto &host = *this->host_();
