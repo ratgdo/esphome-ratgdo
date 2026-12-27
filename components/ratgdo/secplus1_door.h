@@ -88,7 +88,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   void set_light(bool on);
   void set_lock(bool locked);
   // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
-  // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
+  // of a sequence. Only a STOP already out keeps its second toggle (stop_if_moving())
   DoorAction cancel_queued_door_commands();
   void drop_sequence();
 
@@ -208,6 +208,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->door_press_queued_ = false;
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
+  // Asks for the door status once the last door press is released, just ahead of a press queued now. The opener may
+  // have turned the door for the beam since its last report, or the door arrived: door_state_changed_() and
+  // press_ruled_out_() then drop that press. Without an answer it goes out
+  void ask_after_release_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
@@ -248,10 +252,26 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.correcting_ = true;
     }
   }
-  // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
-  static void stop_if_opening(Secplus1Door &door, DoorState s) {
-    if (s == DoorState::OPENING) {
-      door.toggle_door_(DoorAction::STOP);
+  // For on_door_state(): the STOP's press set the door moving. Some openers turn a closing door on a STOP, or the
+  // door had reached its end, unreported. Stop it, unless it goes down for the Close behind the STOP
+  static void stop_if_moving(Secplus1Door &door, DoorState s) {
+    if (state_at_end(s)) {
+      // Reported before the opener acted on the press: what the press does is still to come
+      door.on_door_state(stop_if_moving);
+      door.set_door_state_expiry();
+      return;
+    }
+    const bool closes = s == DoorState::CLOSING;
+    if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
+      return;
+    }
+    // Not on the way up: with the beam blocked, that would hold back a Stop the user asked for
+    door.correcting_ |= closes;
+    door.ask_after_release_();
+    door.toggle_door_(DoorAction::STOP);
+    if (closes && door.parent_()->door_pending_ == DoorPending::STOP) {
+      // It can turn the door up again: a new command must not wait for it to stop
+      door.parent_()->clear_pending_();
     }
   }
   // Run action once a report answers the press that is out, or none can any more

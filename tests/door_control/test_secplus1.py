@@ -614,6 +614,16 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38", "38"]
 
 
+def test_0x37_polls_keep_asking_what_a_stop_did_after_an_open_report(sp1: Door) -> None:
+    """The opener can report OPEN before it acts on the Stop's press, which then closes the door."""
+    sp1.panel_0x37().status(0x01).stop()
+    sp1.run(300).status(0x02).run(700)
+    m = sp1.mark()
+    sp1.rx(0x37).status(0x04).run(1200)
+    # The second 38 is asked ahead of the press, which goes out without an answer too
+    assert sp1.sent(m) == ["38", "38", "30", "31"], sp1.trace(m)
+
+
 LIGHT_OFF = 0x00  # answers QUERY_OTHER_STATUS, as LIGHT_ON
 
 
