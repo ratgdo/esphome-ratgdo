@@ -83,9 +83,8 @@ void Secplus2::sync() {
 
 void Secplus2::start_status_watchdog_() {
   this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
-    // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
     const uint32_t now = this->loop_time_();
-    if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
+    if (now - this->last_status_ms_ > STATUS_WATCHDOG_TIMEOUT) {
       ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
       this->query_status();
       this->last_status_ms_ = now;

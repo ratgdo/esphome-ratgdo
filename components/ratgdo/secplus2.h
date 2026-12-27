@@ -55,7 +55,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 #endif
   }
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
-  // Inline: an idle pass makes one driver call for buffered bytes, as main does
+  // Inline: an idle pass makes one driver call for buffered bytes
   void loop() {
     // Mid-message, read_command_() also drops a packet whose rest never came
     const bool rx = this->rx_byte_count_ != 0 || this->uart_.available();
@@ -78,7 +78,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void queue_flushed_() { this->ttc_queue_flushed_(); }
   void other_packet_received_(const Command &cmd) { this->ttc_received_(cmd); }
 
-  void increment_rolling_code_counter_(int delta = 1);
+  void increment_rolling_code_counter_(int delta);
 
   void receive_();
 
