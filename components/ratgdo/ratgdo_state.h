@@ -40,19 +40,14 @@ inline constexpr DoorState way_from(DoorState end) { return way_for(end != DoorS
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
-/// Enum for all states a the light can be in.
 ENUM(LightState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
-/// Enum for all states a the lock can be in.
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))
 
-/// MotionState for all states a the motion can be in.
 ENUM(MotionState, uint8_t, (CLEAR, 0), (DETECTED, 1), (UNKNOWN, 2))
 
-/// Enum for all states a the obstruction can be in.
 ENUM(ObstructionState, uint8_t, (OBSTRUCTED, 0), (CLEAR, 1), (UNKNOWN, 2))
 
-/// Enum for all states a the motor can be in.
 ENUM(MotorState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
 ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
@@ -60,7 +55,6 @@ ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
 /// Whether the opener refused a close since the door last closed.
 ENUM(CloseRefusedState, uint8_t, (NO, 0), (YES, 1))
 
-/// Enum for all states the button can be in.
 ENUM(ButtonState, uint8_t, (PRESSED, 0), (RELEASED, 1), (UNKNOWN, 2))
 
 ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
@@ -80,12 +74,10 @@ PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery conne
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
               "one label for each BatteryState value up to the last");
 
-/// Enum for learn states.
 ENUM(LearnState, uint8_t, (INACTIVE, 0), (ACTIVE, 1), (UNKNOWN, 2))
 
 ENUM(PairedDevice, uint8_t, (ALL, 0), (REMOTE, 1), (KEYPAD, 2), (WALL_CONTROL, 3), (ACCESSORY, 4), (UNKNOWN, 0xff))
 
-// actions
 ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
 
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))

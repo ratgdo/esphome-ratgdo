@@ -682,7 +682,7 @@ template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks()
   host.door_start_position = DOOR_POSITION_UNKNOWN;
   // The encoder's intended direction is not cleared here: this also runs when a move turns
   // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
-  // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
+  // with the move, in move_ended_() or check_encoder_stopped()
 }
 
 }  // namespace esphome::ratgdo
