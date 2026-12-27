@@ -126,7 +126,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     return reported;
   }
   template<typename Door> static void restored_at_boot(Door &, bool) {}
-  // The beam is checked as the press goes out: press_ruled_out_()
+  // The beam is checked as the press goes out: door_press_ruled_out()
   template<typename Door> static constexpr bool own_stop_ruled_out(Door &) { return false; }
   // The STOP was a toggle already: no other press to try
   template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
@@ -175,15 +175,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
   }
-  // The door press is the next byte to go out. True if the blocked beam rules it out, however long it waited: it has
-  // left the queue then
-  bool door_press_ruled_out() {
-    if (!this->press_ruled_out_()) {
-      return false;
-    }
-    this->give_up_press_();
-    return true;
-  }
+  // The door press is the next byte to go out. True if the blocked beam rules it out (beam_rules_out()), however long
+  // it waited: it has left the queue then
+  bool door_press_ruled_out();
   // Every byte ratgdo sends goes out here, so its echo is known as its own
   void send_byte(uint8_t byte) {
     this->own_byte_ = byte;
@@ -231,8 +225,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.toggle_door_(door.press_for_);
     }
   }
-  // Whether the blocked beam rules out the press about to go out (beam_rules_out())
-  inline bool ESPHOME_ALWAYS_INLINE press_ruled_out_();
   // The press sent for action moved the door the other way. From the end opposite to the one asked for
   // it can only have turned around by itself
   bool went_wrong_way_(DoorAction action, DoorState s) const {
