@@ -109,9 +109,12 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
 template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
   auto &host = *this->host_();
   auto tx_cmd = this->settle_front_();
+  if (!tx_cmd) {
+    return;
+  }
   const uint32_t now = millis();
-  if ((now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS && tx_cmd &&
-      !(host.flags_.is_0x37_panel && tx_cmd.value() == CommandType::TOGGLE_LOCK_PRESS) && !host.emulating()) {
+  if ((now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS &&
+      !(host.flags_.is_0x37_panel && *tx_cmd == CommandType::TOGGLE_LOCK_PRESS) && !host.emulating()) {
     this->do_transmit_if_pending_();
   }
 }
