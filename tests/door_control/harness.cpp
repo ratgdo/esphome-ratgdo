@@ -327,10 +327,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Door::sync_pass_;
   // The hooks of Secplus2Transmit and Secplus2Door, as Secplus2 forwards them
   bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
-  void packet_sent_(const secplus2::Command &cmd, uint32_t now) {
-    this->sync_packet_sent_(cmd, now);
-    this->ttc_packet_sent_(cmd);
-  }
+  void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
   void other_packet_received_(const secplus2::Command &cmd) { this->ttc_received_(cmd); }
   using Ttc::sync_ttc;

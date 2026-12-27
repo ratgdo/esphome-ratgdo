@@ -106,11 +106,12 @@ Useful entry points:
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
-| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 commands (door, light, lock, learn, paired devices), when each goes out, the sync, and what the opener's packets say (beam and battery too), split from `Secplus2` for unit tests |
+| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 commands (door, light, lock, learn, paired devices), which door press goes out, the sync, and what the opener's packets say (beam and battery too), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_command{,_queue,_queue_impl}.h` | Security+ 2.0 `Command`, as it goes over the wire, and its types; `CommandQueue`: those waiting to go out, the door's first, and which one a newer one replaces |
 | `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it), whether the door was seen leaving CLOSED, and the status read when the report of a move may be lost; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device; `store_paired_count()` stores a reported one |
+| `components/ratgdo/secplus2_transmit{,_impl}.h` | Security+ 2.0 sending (the command queue, the gap between packets, a press and its release, a busy line), the base of `Secplus2Door`, split off for unit tests |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/ttc_limit_options.{h,cpp}`   | the options of the auto close time select, from `TTC_LIMIT_MINUTES` in `__init__.py`; Security+ 2.0 only |

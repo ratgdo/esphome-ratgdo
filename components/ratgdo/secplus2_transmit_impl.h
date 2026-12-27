@@ -19,7 +19,7 @@ template<typename Host> bool Secplus2Transmit<Host>::fits_(size_t packets) {
 
 template<typename Host> void Secplus2Transmit<Host>::apply_(DoorAction removed) {
   if (removed != DoorAction::UNKNOWN) {
-    this->host_()->ratgdo_->door_command_removed(removed);
+    this->parent_()->door_command_removed(removed);
   }
   this->clear_line_busy_if_idle_();
 }
@@ -65,7 +65,7 @@ template<typename Host> bool Secplus2Transmit<Host>::send_due_(Command &cmd, Doo
   if (cmd.type() == CommandType::DOOR_ACTION) {
     // door_press_due() picks what goes out, or cancels it
     intent = cmd.door_action();
-    const DoorAction due = Host::door_press_due(*this->host_()->ratgdo_, intent);
+    const DoorAction due = Host::door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
       cmd = door_press(due);
       return true;
@@ -88,7 +88,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   // The release keeps the press's code: a sync can move the counter in between
   Command cmd;
   uint32_t code;
-  DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before DoorControl picked what goes out
+  DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before door_press_due()
   if (this->tx_flags_.release_pending) {
     cmd = door_release(this->tx_flags_.press_nibble);
     code = this->press_code_;
@@ -115,12 +115,13 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   } else {
     this->queue_.pop_next();
   }
-  this->host_()->packet_sent_(cmd, now);
+  this->host_()->sync_packet_sent_(cmd);
+  this->host_()->packet_sent_(cmd);
   if (cmd.is_door_press()) {
     this->tx_flags_.release_pending = true;
     this->tx_flags_.press_nibble = cmd.nibble();
     this->press_code_ = code;
-    Host::door_press_sent(*this->host_()->ratgdo_, intent, now);
+    Host::door_press_sent(*this->parent_(), intent, now);
   } else {
     this->host_()->increment_rolling_code_counter_(1);
   }

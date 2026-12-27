@@ -36,6 +36,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // The nibble names the state: 1 on or locked, 0 off or unlocked
   void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
+
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
   // here say why this protocol's answer differs
   // Nothing is left under way to drop
@@ -148,7 +149,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // for a door still closing after a STOP: some openers that ignore the STOP ignore an OPEN too
   // (#58). One that did stop, its report late or lost, opens on the TOGGLE as well, as it closed last
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
-  // A door press transmitted, as door_press_due() gave it: recorded until a report answers it
+  // A door press went out, recorded until a report answers it. action is the one queued, before door_press_due()
   template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
   // Reads the status END_REPORT_WAIT_S after the door should have reached `end` (after_s from now), unless
   // it shows it by then: the report may be lost
@@ -224,20 +225,16 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
     }
   }
   // A packet went out. A sync counts as unanswered only once a sync query did and its answer is overdue
-  inline void ESPHOME_ALWAYS_INLINE sync_packet_sent_(const Command &cmd, uint32_t now) {
+  inline void ESPHOME_ALWAYS_INLINE sync_packet_sent_(const Command &cmd) {
     if (is_sync_probe(cmd) && !this->door_flags_.sync_probe_unanswered) {
       this->door_flags_.sync_probe_unanswered = true;
-      this->sync_probe_ms_.set(now);
+      this->sync_probe_ms_ = this->last_tx_ms_;
     }
   }
 
   static constexpr size_t LEARN_PACKETS = 3;       // two LEARN and the status
   static constexpr size_t CLEAR_ALL_PACKETS = 10;  // four clears, the status and five counts
   static constexpr size_t CLEAR_ONE_PACKETS = 3;   // one clear, the status and its count
-
-  Host *host_() { return static_cast<Host *>(this); }
-  // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
-  auto *parent_() { return this->host_()->ratgdo_; }
 
   // Two bytes of flags
   struct DoorFlags {

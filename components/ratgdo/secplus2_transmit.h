@@ -12,23 +12,28 @@ namespace esphome::ratgdo::secplus2 {
 // The sending of Secplus2, split out for the host tests as Secplus2Door is (CRTP; Secplus2 on the device; definitions
 // in secplus2_transmit_impl.h, compiled once in secplus2.cpp). Commands go out of a CommandQueue one packet per
 // loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd, now) and
-// queue_flushed_(). A door press goes to Secplus2Door's door_press_due() and door_press_sent().
+// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd) and
+// queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
+// door_press_due() in place of packet_due_() for a door press, and door_press_sent() once that went out.
 template<typename Host> class Secplus2Transmit {
  public:
   // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
   static constexpr uint32_t TX_MIN_GAP_MS = 150;
-  // A line busy this long means the opener is gone: warn, as main does, and drop what is queued
-  static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
-  // The press still in the queue
+  // Calls off the press still in the queue and returns it, UNKNOWN for none
   DoorAction cancel_queued_door_commands();
 
  protected:
+  // A line busy this long means the opener is gone: warn, and drop what is queued
+  static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
+
   // The only way a command goes out
   void queue_command_(const Command &cmd);
 
   // Sends the next packet once the gap has passed; false when it sent one or found the line busy
   bool transmit_queued_(uint32_t now);
+  // Whether the next queued packet is still wanted (false: dropped); a door press becomes what door_press_due() picks
+  bool send_due_(Command &cmd, DoorAction &intent);
+  void line_busy_(uint32_t now);
   // loop()'s send: a buffered packet is read first (a press's release goes ahead of it), and the
   // wait counts toward the stuck-line flush. True if the pass may read
   bool send_pass_(uint32_t now, bool rx) {
@@ -43,9 +48,8 @@ template<typename Host> class Secplus2Transmit {
   }
 
   bool has_queued_packet_() const { return !this->queue_.empty() || this->tx_flags_.release_pending; }
+  // A door command queued, or a press's release
   bool door_command_in_flight_() const { return this->queue_.has_door() || this->tx_flags_.release_pending; }
-  // A door command waits: DoorControl's, one queued, or a press's release
-  bool door_busy_() { return this->host_()->ratgdo_->door_command_pending() || this->door_command_in_flight_(); }
   // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
   void apply_(DoorAction removed);
   void clear_line_busy_if_idle_() {
@@ -61,11 +65,8 @@ template<typename Host> class Secplus2Transmit {
   bool fits_(size_t packets);
 
   Host *host_() { return static_cast<Host *>(this); }
-
-  void line_busy_(uint32_t now);
-
-  // Whether the next queued packet is still wanted (false: dropped); a door press gets DoorControl's action
-  bool send_due_(Command &cmd, DoorAction &intent);
+  // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
+  auto *parent_() { return this->host_()->ratgdo_; }
 
   struct TxFlags {
     uint8_t press_nibble : 2;   // the last press's DoorAction, for its release; never UNKNOWN
