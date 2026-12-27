@@ -56,6 +56,7 @@
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
+#include "secplus2_transmit.h"
 #include "secplus2_ttc.h"
 #endif
 
@@ -305,24 +306,27 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
 #elif defined(PROTOCOL_SECPLUSV2)
 // Secplus2 with the members its door commands, command queue and sync use. transmit_packet_()
 // stands in for Secplus2::transmit_packet_(): it fails while the line is busy (a collision, or no
-// opener), and otherwise records the packet with the code Secplus2Door gives it.
+// opener), and otherwise records the packet with the code Secplus2Transmit gives it.
 struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
                       public secplus2::Secplus2Receive<FakeProtocol>,
                       public secplus2::Secplus2Ttc<FakeProtocol> {
   friend class secplus2::Secplus2Door<FakeProtocol>;
+  friend class secplus2::Secplus2Transmit<FakeProtocol>;
   friend class secplus2::Secplus2Receive<FakeProtocol>;
   friend class secplus2::Secplus2Ttc<FakeProtocol>;
   using Door = secplus2::Secplus2Door<FakeProtocol>;
+  using Transmit = secplus2::Secplus2Transmit<FakeProtocol>;
   using Receive = secplus2::Secplus2Receive<FakeProtocol>;
   using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
   using Receive::read_command_;
   using Door::BATTERY_REPORT_LAG_MS;
   using Door::BATTERY_SETTLED_MS;
   using Door::BEAM_STATUS_LAG_MS;
-  using Door::has_queued_packet_;
-  using Door::queue_command_;
+  using Transmit::has_queued_packet_;
+  using Transmit::TX_MIN_GAP_MS;
+  using Transmit::queue_command_;
   using Door::sync_pass_;
-  // Secplus2Door's hooks, as Secplus2 forwards them
+  // The hooks of Secplus2Transmit and Secplus2Door, as Secplus2 forwards them
   bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
   void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
@@ -783,6 +787,7 @@ template class DryContactDoor<FakeProtocol>;
 
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_command_queue_impl.h"
+#include "secplus2_transmit_impl.h"
 #include "secplus2_receive_impl.h"
 #include "secplus2_door_impl.h"
 #include "secplus2_ttc_impl.h"
@@ -790,6 +795,7 @@ template class DryContactDoor<FakeProtocol>;
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;
+template class Secplus2Transmit<FakeProtocol>;
 template class Secplus2Receive<FakeProtocol>;
 template class Secplus2Ttc<FakeProtocol>;
 }  // namespace esphome::ratgdo::secplus2

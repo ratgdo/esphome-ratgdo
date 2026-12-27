@@ -16,6 +16,10 @@ COMPONENT = Path(__file__).resolve().parents[1] / "components" / "ratgdo"
 # Set to 1 to have the builds record which lines the tests run, for gcovr
 COVERAGE_ENV = "RATGDO_COVERAGE"
 
+# The compilers' environment, copied at import. pytest changes os.environ around every test, and on Linux a
+# compiler that a thread starts at that moment with the live one fails with "Bad address"
+ENVIRONMENT = dict(os.environ)
+
 
 def compiler() -> str | None:
     """Return the C++ compiler CXX names, else the first one found, or None without one."""
@@ -66,7 +70,9 @@ def _compile(args: list[str], work: Path, what: str) -> None:
     if cxx is None:
         raise RuntimeError("no C++ compiler")
     cmd = [cxx, "-std=gnu++20", *optimization_flags(), "-fPIC", *args]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=work)
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, check=False, cwd=work, env=ENVIRONMENT
+    )
     if result.returncode:
         raise RuntimeError(f"building {what} failed:\n{result.stderr}")
 
@@ -88,9 +94,18 @@ def build_objects(out: Path, args: list[str], sources: list[Path]) -> list[Path]
 
 
 def build_library(lib: Path, args: list[str]) -> Path:
-    """Compile a shared library. args: its defines, include paths and sources, all paths absolute."""
+    """Build a shared library. args: its defines, include paths, sources and objects, all paths absolute.
+    Each source is compiled on its own, which ccache needs, and one at a time: the tests already build
+    several libraries at once."""
     # Clang writes the coverage notes to the working directory: one of its own for each library
     work = lib.with_suffix(".build")
     work.mkdir()
-    _compile(["-Wall", "-Werror", "-shared", *args, "-o", str(lib)], work, lib.stem)
+    sources = [arg for arg in args if arg.endswith(".cpp")]
+    objects = [arg for arg in args if arg.endswith(".o")]
+    flags = [arg for arg in args if arg not in sources and arg not in objects]
+    for i, source in enumerate(sources):
+        obj = str(work / f"{i}_{Path(source).stem}.o")
+        _compile(["-Wall", "-Werror", *flags, "-c", source, "-o", obj], work, source)
+        objects.append(obj)
+    _compile(["-shared", *objects, "-o", str(lib)], work, lib.stem)
     return lib
