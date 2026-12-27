@@ -105,6 +105,14 @@ def test_an_opening_door_is_no_longer_saved_as_closed(secplus: ctypes.CDLL) -> N
     assert secplus.cover_saved() == OPEN
 
 
+def test_a_door_no_longer_known_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
+    """No opening duration is learned, so the position is still 0."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, CLOSED)
+    secplus.cover_door_state(DOOR_UNKNOWN, CLOSED)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+
+
 def test_a_closing_door_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
     secplus.cover_boot(CLOSED)
     secplus.cover_door_state(DOOR_OPEN, OPEN)

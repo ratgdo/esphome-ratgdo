@@ -45,7 +45,7 @@ void RATGDOCover::on_door_state(DoorState state) {
     this->current_operation = COVER_OPERATION_IDLE;
   }
   // Saved to flash at rest, and as the door starts to open: it can stop partway while ratgdo restarts
-  this->publish_state(!moving || starts_to_open);
+  this->publish_state(state_at_rest(state) || starts_to_open);
 }
 
 CoverTraits RATGDOCover::get_traits() {
