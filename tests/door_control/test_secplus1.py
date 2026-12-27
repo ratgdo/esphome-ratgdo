@@ -22,6 +22,7 @@ from .door import (
     SECPLUS1_STATUS,
     SOFT_STOP_GAPS,
     Door,
+    set_up,
 )
 
 if TYPE_CHECKING:
@@ -52,10 +53,14 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
 @pytest.mark.parametrize("resp", [0x51, 0xB1])
 def test_closed_at_rest_as_001_or_101(sp1: Door, resp: int) -> None:
     """Some openers at rest at CLOSED answer now with low bits 001, now with 101 (#582)."""
+    as_101 = resp | 0x04
+    sp1.status(as_101).status(as_101)
+    set_up(sp1, sp1.state == "CLOSED")
     m = sp1.mark()
-    for _ in range(3):
-        sp1.status(resp).status(resp).status(resp | 0x04).status(resp | 0x04)
-    assert sp1.states(m) == ["CLOSED"]
+    sp1.status(resp).status(resp).status(as_101).status(as_101).status(resp).status(
+        resp
+    )
+    assert sp1.states(m) == []
 
 
 def test_0x11_is_opening_not_closed(sp1: Door) -> None:

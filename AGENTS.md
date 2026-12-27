@@ -143,10 +143,11 @@ Useful entry points:
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
-| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
+| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`; a PR that cannot change the firmware skips the boards |
 | `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
+| `.github/workflows/cancel-closed-pr.yml`        | cancels the runs of a PR that was merged or closed                                 |
 
 ## Framework: ESP-IDF vs Arduino
 

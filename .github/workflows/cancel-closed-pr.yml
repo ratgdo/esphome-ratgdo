@@ -1,0 +1,32 @@
+name: Cancel the runs of a closed PR
+
+# Nobody needs them after the merge, and other pull requests wait for their runners. A job that
+# enters the concurrency group of a run cancels it. This also works for a pull request from a fork,
+# whose token may not cancel runs.
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cancel:
+    name: Cancel ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    strategy:
+      matrix:
+        # The groups of the other workflows for this pull request; test_cancel_closed_pr.py holds
+        # this list to them
+        group:
+          - build-refs/pull/${{ github.event.number }}/merge
+          - coverage-${{ github.event.number }}
+          - firmware-size-refs/pull/${{ github.event.number }}/merge
+          - lint-refs/pull/${{ github.event.number }}/merge
+    concurrency:
+      group: ${{ matrix.group }}
+      cancel-in-progress: true
+    steps:
+      - name: Nothing left to do
+        run: 'true'
