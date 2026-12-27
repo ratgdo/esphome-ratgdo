@@ -30,13 +30,6 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
   friend class Secplus1Transmit<Secplus1>;
 
  public:
-  void setup_pins(InternalGPIOPin *rx_pin, InternalGPIOPin *) {
-#ifndef USE_ESP8266  // the uart: block already set both pins up
-    // RatgdoUART::begin() drives TX low itself
-    rx_pin->setup();
-    rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
-#endif
-  }
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
   void loop();
   void dump_config();

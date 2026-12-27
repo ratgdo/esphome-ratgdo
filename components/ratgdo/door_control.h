@@ -3,6 +3,7 @@
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include <cstdint>
 
@@ -76,8 +77,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void door_command_removed(DoorAction removed);
   void door_action(DoorAction action);
   void door_move_to_position(float position);
-  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
-  DoorState effective_door_state() { return this->effective_state_(); }
+  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING, so
+  // a Stop right after it stops the door)
+  DoorState effective_door_state();
   // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
   bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
@@ -149,11 +151,12 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   bool move_timed_() { return this->host_()->door_start_moving != 0; }
   // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
   void end_timed_move_();
+  // Calls off the STOP of a move to a position. True if one was timed
+  bool cancel_move_stop_() { return this->host_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION); }
   // How long a full move that way takes, in seconds; 0 for unknown
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
   float move_ms_(float delta);
-  DoorState effective_state_();
   // Settle the position estimate where the door is now, and run it on no further
   inline void ESPHOME_ALWAYS_INLINE freeze_estimate_() {
     this->host_()->door_position_update();
