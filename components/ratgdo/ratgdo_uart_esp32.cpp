@@ -85,7 +85,6 @@ void RatgdoUART::begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
   tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
   tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
-  tx_chan_config.flags.invert_out = 0;
   check(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
 
   rmt_copy_encoder_config_t copy_encoder_config = {};
@@ -127,7 +126,6 @@ void RatgdoUART::transmit_secplus2_preamble() {
   symbols[0].level1 = 0;
 
   rmt_transmit_config_t transmit_config = {};
-  transmit_config.loop_count = 0;
   rmt_transmit(this->rmt_chan_handle_, this->rmt_copy_encoder_, symbols, sizeof(symbols), &transmit_config);
   rmt_tx_wait_all_done(this->rmt_chan_handle_, -1);
 

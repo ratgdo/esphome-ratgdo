@@ -4,7 +4,7 @@
 
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
-#include "paired_devices.h"
+#include "hub_secplus2.h"
 #include "ratgdo_state.h"
 #include "secplus2_encoder.h"
 #include "secplus2_transmit.h"

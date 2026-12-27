@@ -47,7 +47,7 @@ concept DoorProtocolContract =
       // moving, and what waits behind a STOP waits for the answer (always false where presses are
       // not matched to their answers)
       { T::press_unanswered(door) } -> std::same_as<bool>;
-      // The door state DoorControl acts on (effective_state_()): the reported one, or where an
+      // The door state DoorControl acts on (effective_door_state()): the reported one, or where an
       // unanswered press sends the door
       { T::door_state_ahead(door) } -> std::same_as<DoorState>;
       // A door state arrived, from the opener or (from_opener false) the encoder count: the state to
