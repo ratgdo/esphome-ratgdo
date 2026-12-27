@@ -18,6 +18,16 @@ enum CoverOperation {
 
 struct CoverRestoreState {
   float position;
+  float tilt;
+};
+
+// The preference the state is saved to
+struct Saved {
+  float position{-1.0f};
+  bool save(const CoverRestoreState *state) {
+    this->position = state->position;
+    return true;
+  }
 };
 
 class CoverTraits {
@@ -38,16 +48,24 @@ class Cover {
  public:
   virtual ~Cover() = default;
   virtual CoverTraits get_traits() = 0;
-  void publish_state(bool) { this->publishes++; }
+  void publish_state(bool save) {
+    this->publishes++;
+    if (save) {
+      this->rtc_.position = this->position;
+    }
+  }
 
   float position{COVER_OPEN};
   CoverOperation current_operation{COVER_OPERATION_IDLE};
   int publishes{0};
   optional<CoverRestoreState> saved;
+  float saved_position() const { return this->rtc_.position; }
 
  protected:
   virtual void control(const CoverCall &call) = 0;
   optional<CoverRestoreState> restore_state_() { return this->saved; }
+
+  Saved rtc_;
 };
 
 }  // namespace esphome::cover

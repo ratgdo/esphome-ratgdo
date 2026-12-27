@@ -3,6 +3,8 @@
 #include "../ratgdo_state.h"
 #include "esphome/core/log.h"
 
+#include <algorithm>
+
 namespace esphome::ratgdo {
 
 using namespace esphome::cover;
@@ -24,8 +26,13 @@ void RATGDOCover::setup() {
   }
 }
 
+// Saved as a door starts to open: a CLOSED still saved from before would count after a restart, though the door may
+// have stopped partway by then
+static constexpr float LEFT_CLOSED = 0.01f;
+
 void RATGDOCover::on_door_state(DoorState state) {
   const bool moving = state_moving(state);
+  const bool starts_to_open = state == DoorState::OPENING && this->current_operation != COVER_OPERATION_OPENING;
   if (state_at_end(state)) {
     this->position = state == DoorState::OPEN ? COVER_OPEN : COVER_CLOSED;
   } else {
@@ -37,6 +44,10 @@ void RATGDOCover::on_door_state(DoorState state) {
     this->current_operation = COVER_OPERATION_IDLE;
   }
   this->publish_state(!moving);  // saved to flash at rest
+  if (starts_to_open) {
+    const CoverRestoreState left{.position = std::max(this->position, LEFT_CLOSED), .tilt = 0.0f};
+    this->rtc_.save(&left);
+  }
 }
 
 CoverTraits RATGDOCover::get_traits() {
