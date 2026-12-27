@@ -88,11 +88,12 @@ Useful entry points:
 | `components/ratgdo/door_encoder{,_impl}.h`      | `DoorEncoder`, the base of `DoorControl`: what the encoder shows of the door (motion, stops, manual operation), the saved calibration, and the questions `DoorControl` asks on every board, with the answers of one without an encoder; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction and step times, and what follows from them (motion, position, how long to wait for a stop, whether ratgdo sent it); held by value in `HubEncoder`. `RATGDOEncoderSettings`: what of it is saved |
 | `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
-| `components/ratgdo/obstruction_input.{h,cpp}`   | `ObstructionInput`: the obstruction sensor's pin, the interrupt that counts its pulses, and when each check is due and whether the sensor has been awake for long enough; held by value in `RATGDOComponent`, which passes each check to `DoorControl`; the unit tests build it against a stand-in pin |
+| `components/ratgdo/obstruction_input.{h,cpp}`   | `ObstructionInput`: the obstruction sensor's pin, the interrupt that counts its pulses and, on dry contact, times the gaps between them, and when each check is due and whether the sensor has been awake for long enough; held by value in `RATGDOComponent`, which passes each check to `DoorControl`; the unit tests build it against a stand-in pin |
 | `components/ratgdo/hub_encoder.h`             | `HubEncoder`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty on a board without an encoder |
 | `components/ratgdo/hub_vehicle.{h,cpp}`         | `HubVehicle`: the vehicle sensors, a base of `RATGDOComponent`: whether a car is within the target distance of the distance sensor, and whether it arrives or leaves; empty, and its `.cpp` left out, without a vehicle sensor configured |
 | `components/ratgdo/hub_secplus2.{h,cpp}`       | `HubSecplus2`: the values only Security+ 2.0 reports (openings, paired devices, learn, auto close, battery, light button, close refused) and what stores them, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty, and its `.cpp` left out, on the other protocols |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
+| `components/ratgdo/hook_bases.h`                | the empty answers to the DoorControl hooks of a feature more than one protocol class does without, in bases a class names |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by both door classes |
 | `components/ratgdo/secplus_encoder{,_impl}.h`   | `SecplusEncoderHooks`: the encoder direction both Security+ versions learn from the opener's reports, nothing on a board without an encoder; the `_impl.h` compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/secplus2_encoder.h`          | `Secplus2Encoder`: what Security+ 2.0 asks the encoder about the closed end, and the answers without one |
@@ -115,7 +116,7 @@ Useful entry points:
 | `components/ratgdo/ttc_limit_options.{h,cpp}`   | the options of the auto close time select, from `TTC_LIMIT_MINUTES` in `__init__.py`; Security+ 2.0 only |
 | `components/ratgdo/dry_contact.{h,cpp}`         | dry-contact (non-Sec+) implementation: its pins, and the sync after boot, from the encoder or the limit switches |
 | `components/ratgdo/dry_contact_door{,_impl}.h`  | dry contact wall button and button pulses, split from `DryContact` for unit tests |
-| `components/ratgdo/beam_breaks{,_impl}.h`       | `BeamBreaks`: the pulse rate learned for dry contact's obstruction sensor, the checks below it that are a beam break, and whether one lasted long enough for the opener to reverse the door; held by value in `DryContactDoor`, its fields are private; the `_impl.h` compiled with it by `dry_contact.cpp` |
+| `components/ratgdo/beam_breaks{,_impl}.h`       | `BeamBreaks`: the pulse rate learned for dry contact's obstruction sensor, the gaps between pulses long enough to be a beam break, and whether the opener reversed the door for one; held by value in `DryContactDoor`, its fields are private; the `_impl.h` compiled with it by `dry_contact.cpp` |
 | `components/ratgdo/short_time.h`                | `ShortTime`: when something happened, in 16 bits of `millis()`, for an age looked at before it wraps after 65 s |
 | `components/ratgdo/dry_contact_presses_impl.h`  | dry contact presses on every board: the press going out, presses a blocked beam rules out, the wall button's press and the opener's reversal; compiled with DoorControl by `door_control.cpp` |
 | `components/ratgdo/dry_contact_switches{,_impl}.h` | `DryContactSwitches`: what dry contact knows of the door without an encoder, from the limit switches (their sensors, the read after boot and which end they last showed are kept here) and the presses sent (multi-press Open and Close, a press that would reverse the door); a base of `DryContactDoor`, its `_impl.h` compiled with DoorControl by `door_control.cpp` |
@@ -124,6 +125,7 @@ Useful entry points:
 | `components/ratgdo/secplus_uart.h`             | `SecplusUart`: the UART driver both Security+ classes hold, and on ESP8266 the `uart:` block it gets; a base of `Secplus1` and `Secplus2` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
+| `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte, with timer1's non-maskable interrupt; compiled only there |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
 | `components/ratgdo/ratgdo_state.h`             | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
 | `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |
@@ -139,9 +141,12 @@ Useful entry points:
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/reconfirm_issues.py`                   | asks whether quiet issues still happen, then closes them (`.github/workflows/reconfirm-issues.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
-| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ the host tests run                        |
+| `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
+| `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
+| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
 
 ## Framework: ESP-IDF vs Arduino
 
@@ -275,7 +280,11 @@ or the `_impl.h` compiled with it) and call it through a hook:
   `DoorControl` passes a value. The contract has no defaults:
   every protocol states its answer.
 - An answer both Security+ protocols share goes in
-  `SecplusSharedHooks` (`secplus_door.h`).
+  `SecplusSharedHooks` (`secplus_door.h`). A group of hooks for
+  one feature that classes of different protocols do without (the
+  wrong-direction correction, press planning) goes in a base in
+  `hook_bases.h`, which each class names. A hook that is empty for a
+  reason of the protocol's own stays in its class.
 - A flag may select code in `DoorControl` with `if constexpr` when
   it is named for a behaviour any protocol could have
   (`REPORTS_STOPS`), not for a protocol, and the code
@@ -287,6 +296,10 @@ or the `_impl.h` compiled with it) and call it through a hook:
 Reuse an existing hook when it already asks the question.
 `RATGDO_USE_CLOSING_DELAY` is a board feature, not a protocol, and
 may still select code there.
+
+ESPHome includes every header in `main.cpp`, so guard a new `_impl.h`
+with `#ifdef RATGDO_IMPL` and include it in only one `.cpp`, below that
+file's `#define RATGDO_IMPL`, and in `tests/door_control/harness.cpp`.
 
 The door encoder is a board feature with a place of its own:
 `DoorEncoder` (`door_encoder.h`, `door_encoder_impl.h`), the base of
@@ -477,8 +490,16 @@ than the last gap reports the end one step early and learns
 the wrong end. Do not dismiss an encoder edge case on the
 grounds that door speed is constant.
 
-CI reports to Codecov which lines of the C++ the tests run. To see it
-for your checkout, build with Clang as CI does; with GCC, covered lines
+CI reports to Codecov which lines of the C++ and the Python the tests
+run. The `codecov/patch` check turns red when a PR changes a line in the
+reports that is missed or only partly covered; it does not block the
+merge. To see the Python report for your checkout:
+
+```bash
+pytest tests/components tests/scripts --cov --cov-report=term-missing
+```
+
+For the C++ report, build with Clang as CI does; with GCC, covered lines
 can show as partial:
 
 ```bash
@@ -486,7 +507,7 @@ CXX=clang++ RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock t
 gcovr --root . --filter components/ratgdo/ --gcov-executable "$(clang++ -print-prog-name=llvm-cov) gcov" --merge-mode-functions separate --merge-lines /tmp/ratgdo-coverage
 ```
 
-The report lists only files a host test builds. The UART drivers and some
+The C++ report lists only files a host test builds. The UART drivers and some
 entities are not among them, so a high percentage says nothing about those.
 A line built for several protocols or boards counts as covered when their
 tests together take its branches; without `--merge-lines` the report shows
@@ -515,11 +536,13 @@ catch it, but you will have wasted a build cycle.
 The repo uses `pre-commit` (see `.pre-commit-config.yaml`):
 
 - **Python**: `ruff` with `--fix`, then `ruff-format`. Config
-  in `pyproject.toml` targets py311 and has an opinionated
-  rule set; do not relax it.
+  in `pyproject.toml` targets py312 and has ESPHome's rules, without
+  the docstring ones; do not relax it.
 - **C++**: `clang-format` with ESPHome's rules (`.clang-format`, an
   unchanged copy of ESPHome's). Do not hand-format C++; let
   clang-format do it.
+- **YAML**: `yamllint` with ESPHome's rules (`.yamllint`). Only its
+  errors fail; its warnings are about comments and are fine.
 - Plus `trailing-whitespace`, `end-of-file-fixer`,
   `check-added-large-files`.
 
@@ -548,6 +571,23 @@ and constants `UPPER_CASE`.
 
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.
+
+### pylint, ty and ESPHome's rules
+
+These need ESPHome installed, so `lint.yml` runs them instead of
+pre-commit:
+
+```bash
+pylint components/ratgdo scripts toggle_env.py
+ty check components scripts toggle_env.py
+python3 scripts/esphome_lint.py
+```
+
+The last one downloads the installed version of ESPHome and runs its
+`script/ci-custom.py` on the component. Of the headers, only the
+`_impl.h` files and the two with log macros may log. For code that is
+meant to be that way, ESPHome's rules take `// NOLINT` (`# NOLINT` in
+Python).
 
 ## Web Installer and `static/`
 

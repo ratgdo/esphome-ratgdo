@@ -30,14 +30,13 @@ import argparse
 import asyncio
 import contextlib
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import time
 
-from _api import RunFailed, connect, end_line, execute, log_text
+from _api import NO_GOODBYE, RunFailed, connect, end_line, execute, log_text
 from aioesphomeapi import (
     APIConnectionError,
     BinarySensorInfo,
@@ -828,6 +827,7 @@ class Dev:
         self.svc = {}
         self.st = {}
         self.connected = False
+        self.said_goodbye = False  # the device closed the last connection itself
         self.closing = False  # set before this script's own disconnect
         self.reopening = None
         # False while ratgdo's Log level select is known not to be Verbose
@@ -867,8 +867,8 @@ class Dev:
         self.log_ok = self.st.get("sel:Log level") == "Verbose"
         return self.log_ok
 
-    async def on_stop(self, _expected: bool) -> None:
-        self.connected = False
+    async def on_stop(self, expected: bool) -> None:
+        self.connected, self.said_goodbye = False, expected
         # this script's own restart moved the window at its press: the boot's serial states come after
         if self.tag == "A" and not self.closing:
             self.run.state_since = len(self.run.events)
@@ -887,7 +887,7 @@ class Dev:
             try:
                 await self.open(timeout=5)
             # connect() gives up with SystemExit; that must not end the run from a task
-            except (Exception, SystemExit) as err:
+            except (Exception, SystemExit) as err:  # noqa: BLE001 - any failure is retried
                 self.run.ev(self.tag, "API", f"reconnect failed: {err!r}")
                 if time.time() >= end:
                     self.run.mark(
@@ -916,8 +916,8 @@ class Dev:
             self.run.ev(self.tag, "API", "reconnected")
             return
 
-    async def restart(self) -> None:
-        """Press Restart and connect again once the device is back."""
+    async def restart(self) -> bool:
+        """Press Restart and connect again once the device is back; whether it closed the connection itself."""
         await self.require_connected("button Restart")
         if self.tag == "A":
             # no reply to an earlier query may reach the restarting board
@@ -933,10 +933,13 @@ class Dev:
                 await self.reopening
         # until verbose() below, Log level states are the reboot's (log_level_dropped)
         self.run.ev(self.tag, "API", "restarting, reconnecting")
+        self.said_goodbye = False
         self.c.button_command(self.ent["btn:Restart"].key)
         if self.tag == "A":
             self.run.state_since = len(self.run.events)
         await asyncio.sleep(3)
+        # read before this script's own disconnect, which looks the same
+        said_goodbye = self.said_goodbye
         with contextlib.suppress(Exception):
             await self.c.disconnect()
         self.connected = False
@@ -952,6 +955,7 @@ class Dev:
             raise SetupError(
                 f"{self.tag}: Log level did not go to Verbose after Restart"
             )
+        return said_goodbye
 
     async def wait_connected(self, timeout: float = 60) -> bool:
         end = time.time() + timeout
@@ -1016,7 +1020,8 @@ class Dev:
 class Run:
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        self.f = open(args.out, "a", buffering=1)  # noqa: SIM115 - open for the whole run
+        # Open for the whole run
+        self.f = Path(args.out).open("a", buffering=1, encoding="utf-8")  # noqa: SIM115
         self.events = []
         self.a = Dev(self, "A", args.dut, args.key)
         # the DUT is a pre-#802 control: its saves carry no direction bits
@@ -1068,7 +1073,7 @@ class Run:
         if not path.exists():
             return
         try:
-            d = json.loads(path.read_text())
+            d = json.loads(path.read_text(encoding="utf-8"))
             closed_end, closed_dir = d["closed_end"], d["closed_dir"]
             cal = d.get("cal")
             self.partial_cal = bool(d.get("partial_cal"))
@@ -1130,7 +1135,8 @@ class Run:
                     "cal": self.cal,
                     "partial_cal": self.partial_cal,
                 }
-            )
+            ),
+            encoding="utf-8",
         )
 
     def mark(self, text: str) -> int:
@@ -1840,7 +1846,11 @@ class Run:
             ingest(final=True)
             if proc.returncode == 0:
                 self.ev("A", "SERIAL", "capture ended")  # for lost_replies.py
-        lines = cap.read_text(errors="replace").splitlines() if cap.exists() else []
+        lines = (
+            cap.read_text(encoding="utf-8", errors="replace").splitlines()
+            if cap.exists()
+            else []
+        )
         return proc.returncode, lines
 
     async def boot_case(
@@ -2054,7 +2064,8 @@ class Run:
                         f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})"
                     )
             else:
-                await self.a.restart()
+                if not await self.a.restart():
+                    raise SetupError(NO_GOODBYE)
                 await asyncio.sleep(40)
         elif case == "closed":
             m = self.mark("CASE closed")
@@ -2178,8 +2189,10 @@ def main() -> None:
     v.add_argument("--last", action="store_true", help="the case's last run in OUT")
     args = parser.parse_args()
     if args.command == "view":
-        lines = Path(args.out).read_text(errors="replace").splitlines()
-        print(f"#### {os.path.basename(args.out)} {args.case}")
+        lines = (
+            Path(args.out).read_text(encoding="utf-8", errors="replace").splitlines()
+        )
+        print(f"#### {Path(args.out).name} {args.case}")
         print("\n".join(case_timeline(lines, args.case, args.last)))
         return
     if bool(args.serial_port) != bool(args.capture):

@@ -7,7 +7,15 @@ import ctypes
 
 import pytest
 
-from .door import END_STEPS, STOPPED_WAIT_MAX_MS, Door, EndStep, enum_name, pressed
+from .door import (
+    ENC_SAVED_DIRECTION_KNOWN,
+    END_STEPS,
+    STOPPED_WAIT_MAX_MS,
+    Door,
+    EndStep,
+    enum_name,
+    pressed,
+)
 
 ANSWER_MS = 2000
 # DoorPending
@@ -148,6 +156,22 @@ def test_the_hub_takes_the_steps_from_the_pins(
 def test_a_report_is_shown_while_no_one_moves_the_door(door: Door, state: str) -> None:
     assert not dropped(door, state)
     assert not dropped(door, state)
+
+
+@boards(OPENER_REPORTS)
+@pytest.mark.parametrize("case", END_STEPS)
+def test_the_encoder_shows_the_door_until_the_opener_first_reports(
+    door: Door, case: EndStep
+) -> None:
+    """After a restart Security+ loads the calibration but shows no state from it. With no report
+    to compare it with, the move is not a manual one."""
+    lower_end = 1 | ENC_SAVED_DIRECTION_KNOWN
+    door.lib.dc_load_calibration(door.h, 0, 100, case.at, lower_end, 1)
+    door.reverse(case.reverse)
+    assert door.state == "UNKNOWN"
+    door.soft_stop_steps(100, case.away).wait(STOPPED_WAIT_MAX_MS)
+    assert door.states() == [case.leaving, case.other]
+    assert not door.manually_operated
 
 
 @boards(OPENER_REPORTS)
@@ -657,3 +681,12 @@ def test_a_short_push_by_hand_is_shown_once_the_door_stops(
     door.steps(4, case.away, 150).wait(12_000)
     assert door.states(m) == ["STOPPED"], door.trace(m)
     assert door.manually_operated, door.trace(m)
+
+
+@boards(OPENER_REPORTS)
+def test_a_wobble_at_rest_is_no_push_by_hand(door: Door) -> None:
+    """The opener has the door at an end that the count has a few steps away."""
+    door.calibrated(at=5).received("CLOSED")
+    m = door.mark()
+    door.steps(1, +1).wait(12_000)
+    assert not door.manually_operated, door.trace(m)

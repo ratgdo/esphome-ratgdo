@@ -7,7 +7,7 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOOutput : public RATGDOClient, public Component {
+class RATGDOOutput final : public RATGDOClient, public Component {
  public:
   void setup() override;
   // The beeper's items in the hub's vehicle_arriving and door_action_delayed functions

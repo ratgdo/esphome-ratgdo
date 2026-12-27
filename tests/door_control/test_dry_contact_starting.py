@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
+from .door import SOFT_STOP_GAPS, Door, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -248,6 +248,63 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
     dc.wait(12_000)
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("command", "way", "end"),
+    [("close", +1, "OPEN"), ("open", -1, "CLOSED")],
+    ids=["close", "open"],
+)
+def test_a_remote_move_after_a_missed_press_is_not_corrected(
+    dc: Door, command: str, way: int, end: str
+) -> None:
+    """The door never moved after the press: what moves it later is not that press."""
+    dc.calibrated(at=50)
+    getattr(dc, command)().wait(2100)
+    set_up(dc, len(dc.actions()) == 1 and dc.state == "STOPPED")
+    m = dc.mark()
+    dc.soft_stop_steps(50, way).wait(12_000)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.state == end, dc.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("command", "way", "again"),
+    [("close", -1, "CLOSE"), ("open", +1, "OPEN")],
+    ids=["close", "open"],
+)
+def test_a_door_that_starts_late_and_then_turns_is_still_corrected(
+    dc: Door, command: str, way: int, again: str
+) -> None:
+    """Its first step comes before the press counts as missed: the press was answered."""
+    dc.calibrated(at=50)
+    getattr(dc, command)().wait(1800)
+    m = dc.mark()
+    dc.steps(1, way, 300).steps(8, -way, 300).wait(12_000)
+    assert dc.actions(m) == ["STOP", again], dc.trace(m)
+
+
+def test_a_remote_move_after_a_missed_correction_is_not_corrected(dc: Door) -> None:
+    """The opener takes the correction's STOP and misses the press after it."""
+    dc.calibrated(at=50)
+    dc.close().wait(300).steps(8, +1, 150).wait(12_000)
+    set_up(dc, dc.actions() == ["TOGGLE", "STOP", "CLOSE"])
+    m = dc.mark()
+    dc.soft_stop_steps(42, +1).wait(12_000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_a_close_held_back_since_the_wait_for_an_earlier_press_is_corrected(
+    dc_delay: Door,
+) -> None:
+    """The wall button took over from the Open, whose 2 s end while the Close is held back."""
+    dc_delay.calibrated(at=50).closing_delay(3)
+    dc_delay.wall_button(False).wait(60).wall_button(False)
+    dc_delay.open().wait(700).wall_button(False).wall_button(True).wait(60)
+    dc_delay.wall_button(True).wait(200).wall_button(False).wait(60).wall_button(False)
+    m = dc_delay.wait(100).mark()
+    dc_delay.close().wait(3300).steps(8, +1, 300).wait(12_000)
+    assert dc_delay.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc_delay.trace(m)
 
 
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
@@ -620,7 +677,6 @@ def test_same_command_while_its_corrections_retry_starts_the_door_sends_nothing(
     assert opener.position == end, dc.trace(opener.mark)
 
 
-@known_bug("the Open only stops the door")
 @pytest.mark.parametrize("open_after_ms", [1500, 6000])
 @pytest.mark.parametrize("first", ["toggle", "close"])
 def test_open_stops_a_closing_door_and_then_opens_it(
@@ -642,14 +698,7 @@ def test_open_stops_a_closing_door_and_then_opens_it(
     ("first", "way", "then", "presses"),
     [
         pytest.param("close", -1, "open", ["CLOSE", "OPEN"], id="open"),
-        pytest.param(
-            "open",
-            +1,
-            "close",
-            ["OPEN", "STOP"],
-            id="close",
-            marks=known_bug("the Close waits on and starts the stopped door again"),
-        ),
+        pytest.param("open", +1, "close", ["OPEN", "STOP"], id="close"),
     ],
 )
 def test_a_door_the_press_turned_is_not_started_again_once_a_remote_stops_it(
@@ -680,7 +729,6 @@ def test_stop_after_an_open_that_stopped_a_closing_door_calls_off_the_opening(
     assert dc.state == "STOPPED", dc.trace(opener.mark)
 
 
-@known_bug("the corrected move runs to the end")
 @pytest.mark.parametrize("start_ms", [70, 250, 400])
 @pytest.mark.parametrize(
     ("at", "last_direction", "target"), [(47, +1, 80), (60, -1, 30)], ids=["up", "down"]

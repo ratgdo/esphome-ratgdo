@@ -18,22 +18,12 @@ def test_a_hub_without_entities_asks_the_opener(
     assert firmware.fw_sent(ctypes.create_string_buffer(256), 256) > 0
 
 
-@pytest.mark.parametrize(
-    ("mistake", "reported"),
-    [
-        ("subscribe_to_unobserved", "has no room for a subscriber"),
-        ("subscribe_twice", "already has a subscriber"),
-    ],
-)
-def test_a_wrong_subscription_is_reported(
-    firmware: ctypes.CDLL,
-    capfd: pytest.CaptureFixture[str],
-    mistake: str,
-    reported: str,
+def test_a_subscriber_for_a_value_no_entity_shows_is_reported(
+    firmware: ctypes.CDLL, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    getattr(firmware, mistake)()
+    firmware.subscribe_to_unobserved()
     firmware.fw_run(100)
-    assert reported in capfd.readouterr().out
+    assert "has no room for a subscriber" in capfd.readouterr().out
 
 
 def test_a_restart_before_the_setup_leaves_the_line_alone(

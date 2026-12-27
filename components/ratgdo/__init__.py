@@ -5,8 +5,10 @@ from pathlib import Path
 from esphome import automation, git, pins
 import esphome.codegen as cg
 from esphome.components import binary_sensor, sensor, uart
+from esphome.components.const import CONF_ENABLE_OTA_DOWNGRADE_PROTECTION
 import esphome.config_validation as cv
 from esphome.const import (
+    CONF_ADVANCED,
     CONF_ALLOW_OTHER_USES,
     CONF_DISTANCE,
     CONF_ESPHOME,
@@ -26,6 +28,7 @@ from esphome.const import (
     CONF_TYPE,
     CONF_UART_ID,
     CONF_VERSION,
+    KEY_ESP32,
 )
 from esphome.core import CORE, core_data_accessor
 from esphome.coroutine import CoroPriority, coroutine_with_priority
@@ -78,6 +81,9 @@ OPTIONAL_OBSERVABLES = (
     "battery_state",
     "door_action_delayed",
     "manually_operated_state",
+    "opening_duration",
+    "closing_duration",
+    "rolling_code_counter",
     "distance",
     "vehicle_detected_state",
     "vehicle_arriving_state",
@@ -158,22 +164,22 @@ def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]
 
 
 @coroutine_with_priority(CoroPriority.FINAL)
-async def _emit_subscriber_defines():
+async def _emit_subscriber_defines() -> None:
     """Emit which observables have a subscriber, once all children registered."""
     observed = _observed()
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in observed))
 
 
-CONF_OUTPUT_GDO = "output_gdo_pin"
+CONF_OUTPUT_GDO_PIN = "output_gdo_pin"
 DEFAULT_OUTPUT_GDO = (
     "D4"  # D4 red control terminal / GarageDoorOpener (UART1 TX) pin is D4 on D1 Mini
 )
-CONF_INPUT_GDO = "input_gdo_pin"
+CONF_INPUT_GDO_PIN = "input_gdo_pin"
 DEFAULT_INPUT_GDO = (
     "D2"  # D2 red control terminal / GarageDoorOpener (UART1 RX) pin is D2 on D1 Mini
 )
-CONF_INPUT_OBST = "input_obst_pin"
+CONF_INPUT_OBST_PIN = "input_obst_pin"
 DEFAULT_INPUT_OBST = "D7"  # D7 black obstruction sensor terminal
 
 
@@ -197,7 +203,7 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
             "without a pull-up, like the ESP8266 boards; to keep the old behaviour set "
             "inverted: true and mode: INPUT_PULLUP, or set inverted: false to keep the "
             "new one and silence this (see Troubleshooting in the README)",
-            CONF_INPUT_OBST,
+            CONF_INPUT_OBST_PIN,
             value[CONF_NUMBER],
         )
         return value
@@ -206,7 +212,7 @@ def validate_input_obst_pin(value: str | int | ConfigType) -> ConfigType:
         "%s: GPIO4 on a v3.2 board needs mode: INPUT_PULLUP and inverted: true; "
         "applying them, set them in your config (see Troubleshooting in the README). "
         "On another board, set inverted: false to keep the pin as it is",
-        CONF_INPUT_OBST,
+        CONF_INPUT_OBST_PIN,
     )
     value[CONF_INVERTED] = True
     value[CONF_MODE][CONF_PULLUP] = True
@@ -229,14 +235,14 @@ def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
         return config
     config = config.copy()
     sleep_low = cv.boolean(config.pop(CONF_OBST_SLEEP_LOW))
-    pin = config.get(CONF_INPUT_OBST, DEFAULT_INPUT_OBST)
+    pin = config.get(CONF_INPUT_OBST_PIN, DEFAULT_INPUT_OBST)
     if pin is None:  # no obstruction sensor, nothing to apply
         return config
     if isinstance(pin, dict) and (CONF_INVERTED in pin or CONF_MODE in pin):
         _LOGGER.warning(
             "%s is ignored because %s sets mode or inverted; remove it",
             CONF_OBST_SLEEP_LOW,
-            CONF_INPUT_OBST,
+            CONF_INPUT_OBST_PIN,
         )
         return config
     pin = dict(pin) if isinstance(pin, dict) else {CONF_NUMBER: pin}
@@ -245,14 +251,14 @@ def translate_obst_sleep_low(config: ConfigType) -> ConfigType:
     if CORE.is_esp32 and not sleep_low:
         pin[CONF_MODE] = "INPUT_PULLUP"
         applied += ", mode: INPUT_PULLUP"
-    config[CONF_INPUT_OBST] = pin
+    config[CONF_INPUT_OBST_PIN] = pin
     _LOGGER.warning(
         "%s is deprecated and works until the end of 2027; applied it as %s on "
         "%s. Set that on %s and remove %s (see Troubleshooting in the README)",
         CONF_OBST_SLEEP_LOW,
         applied,
-        CONF_INPUT_OBST,
-        CONF_INPUT_OBST,
+        CONF_INPUT_OBST_PIN,
+        CONF_INPUT_OBST_PIN,
         CONF_OBST_SLEEP_LOW,
     )
     return config
@@ -278,6 +284,11 @@ _PROTOCOL_SOURCE_FILES = {
 }
 
 
+def releases_line_in_hang() -> bool:
+    """Whether the board gets LineRelease: a Security+ 1.0 opener can take a held line as its wall button."""
+    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] == PROTOCOL_SECPLUSV1
+
+
 def FILTER_SOURCE_FILES() -> list[str]:
     """Exclude protocol and platform sources not used by this build."""
     selected = CORE.config[DOMAIN][CONF_PROTOCOL]
@@ -289,6 +300,8 @@ def FILTER_SOURCE_FILES() -> list[str]:
     ]
     if not CORE.is_esp32 or selected not in _UART_SETTINGS:
         excluded.append("ratgdo_uart_esp32.cpp")
+    if not releases_line_in_hang():
+        excluded.append("line_release_esp8266.cpp")
     if not has_encoder():
         excluded.append("encoder_input.cpp")
     if not has_vehicle_sensors():
@@ -353,7 +366,7 @@ def translate_force_emulate(config: ConfigType) -> ConfigType:
     return config
 
 
-def validate_protocol(config):
+def validate_protocol(config: ConfigType) -> ConfigType:
     has_open = CONF_DRY_CONTACT_OPEN_SENSOR in config
     has_close = CONF_DRY_CONTACT_CLOSE_SENSOR in config
     with_encoder = CONF_ENCODER_SENSOR in config
@@ -400,15 +413,15 @@ def validate_protocol(config):
     return config
 
 
-# Baud rate and parity of each serial protocol: the ESP32 driver gets them as defines, and an ESP8266's
-# uart: block has to have them
+# Baud rate and parity of each serial protocol: the ESP32 driver and LineRelease get them as defines, and an
+# ESP8266's uart: block has to have them
 _UART_SETTINGS = {
     PROTOCOL_SECPLUSV1: (1200, "EVEN"),
     PROTOCOL_SECPLUSV2: (9600, "NONE"),
 }
 
 
-def validate_uart(config):
+def validate_uart(config: ConfigType) -> ConfigType:
     """On ESP8266 the serial protocols run on ESPHome's software UART from a uart: block."""
     if not CORE.is_esp8266 or config[CONF_PROTOCOL] not in _UART_SETTINGS:
         if CONF_UART_ID in config:
@@ -424,7 +437,7 @@ def validate_uart(config):
     if CONF_UART_ID not in config:
         config[CONF_UART_ID] = cv.use_id(uart.UARTComponent)(None)
     # The uart: block holds the same pins; ratgdo keeps them for the preamble and shutdown
-    for key in (CONF_INPUT_GDO, CONF_OUTPUT_GDO):
+    for key in (CONF_INPUT_GDO_PIN, CONF_OUTPUT_GDO_PIN):
         config[key][CONF_ALLOW_OTHER_USES] = True
     return config
 
@@ -453,21 +466,21 @@ def set_project_version(repo: Path) -> None:
     lack: for on_update and for the ESP32's OTA downgrade protection.
     """
     full_config = fv.full_config.get()
-    project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)
-    framework = full_config.get("esp32", {}).get(CONF_FRAMEWORK, {})
+    project = full_config.get(CONF_ESPHOME, {}).get(CONF_PROJECT)  # ty: ignore[missing-attribute]
+    framework = full_config.get(KEY_ESP32, {}).get(CONF_FRAMEWORK, {})  # ty: ignore[missing-attribute]
     if (
         not project
         or not project[CONF_NAME].startswith("ratgdo.")
         or project[CONF_VERSION] not in BOARD_VERSIONS
         or CONF_ON_UPDATE in project
-        or framework.get("advanced", {}).get("enable_ota_downgrade_protection")
+        or framework.get(CONF_ADVANCED, {}).get(CONF_ENABLE_OTA_DOWNGRADE_PROTECTION)
     ):
         return
     if commit := source_commit(repo):
         project[CONF_VERSION] = commit
 
 
-def _final_validate(config):
+def _final_validate(config: ConfigType) -> None:
     set_project_version(Path(__file__).resolve().parents[2])
     if CONF_UART_ID not in config:
         return
@@ -485,8 +498,8 @@ def _final_validate(config):
     # Collision detection and shutdown use ratgdo's own GDO pins, so the UART must sit on them
     uart_config = fv.get_declaring_config(config[CONF_UART_ID])
     for uart_key, gdo_key in (
-        (CONF_TX_PIN, CONF_OUTPUT_GDO),
-        (CONF_RX_PIN, CONF_INPUT_GDO),
+        (CONF_TX_PIN, CONF_OUTPUT_GDO_PIN),
+        (CONF_RX_PIN, CONF_INPUT_GDO_PIN),
     ):
         pin = uart_config[uart_key]
         if pin[CONF_NUMBER] != config[gdo_key][CONF_NUMBER] or not pin[CONF_INVERTED]:
@@ -507,12 +520,12 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(RATGDO),
             cv.Optional(
-                CONF_OUTPUT_GDO, default=DEFAULT_OUTPUT_GDO
+                CONF_OUTPUT_GDO_PIN, default=DEFAULT_OUTPUT_GDO
             ): pins.gpio_output_pin_schema,
             cv.Optional(
-                CONF_INPUT_GDO, default=DEFAULT_INPUT_GDO
+                CONF_INPUT_GDO_PIN, default=DEFAULT_INPUT_GDO
             ): pins.gpio_input_pin_schema,
-            cv.Optional(CONF_INPUT_OBST, default=DEFAULT_INPUT_OBST): cv.Any(
+            cv.Optional(CONF_INPUT_OBST_PIN, default=DEFAULT_INPUT_OBST): cv.Any(
                 cv.none, validate_input_obst_pin
             ),
             cv.Optional(CONF_DISCRETE_OPEN_PIN): pins.gpio_output_pin_schema,
@@ -609,7 +622,9 @@ ENTITY_DUMP = cg.HubFunction(
 DUMP_TAG = ENTITY_DUMP.param("log_tag")
 
 
-def add_entity_dump(hub, log_fn, label: str, var) -> None:
+def add_entity_dump(
+    hub: cg.MockObj, log_fn: cg.MockObj, label: str, var: cg.MockObj
+) -> None:
     """Print an entity's config from the hub's dump_config() with ESPHome's log_<platform>() helper."""
     ENTITY_DUMP.add(
         hub,
@@ -634,17 +649,17 @@ RATGDO_CLIENT_SCHEMA = cv.Schema(
 )
 
 
-async def register_ratgdo_child(var, config):
+async def register_ratgdo_child(var: cg.MockObj, config: ConfigType) -> cg.MockObj:
     """Point a child at its hub and return the hub."""
     return await cg.add_variable(var.set_parent, config[CONF_RATGDO_ID])
 
 
-async def to_code(config):
+async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
-    await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO])
-    await cg.add_pin(var.set_input_gdo_pin, config[CONF_INPUT_GDO])
-    await cg.add_pin(var.set_input_obst_pin, config[CONF_INPUT_OBST])
+    await cg.add_pin(var.set_output_gdo_pin, config[CONF_OUTPUT_GDO_PIN])
+    await cg.add_pin(var.set_input_gdo_pin, config[CONF_INPUT_GDO_PIN])
+    await cg.add_pin(var.set_input_obst_pin, config[CONF_INPUT_OBST_PIN])
     await cg.add_variable(
         var.set_dry_contact_open_sensor, config.get(CONF_DRY_CONTACT_OPEN_SENSOR)
     )
@@ -653,11 +668,11 @@ async def to_code(config):
     )
     if has_encoder():
         cg.add_define("RATGDO_USE_ENCODER")
-        pins = [
+        encoder_pins = [
             await cg.gpio_pin_expression(config[pin])
             for pin in (CONF_ENCODER_PIN_A, CONF_ENCODER_PIN_B)
         ]
-        cg.add(var.setup_encoder_pins(*pins))
+        cg.add(var.setup_encoder_pins(*encoder_pins))
     # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
     await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
 
@@ -683,12 +698,18 @@ async def to_code(config):
     else:
         cg.add_library(
             name="secplus",
-            repository="https://github.com/ratgdo/secplus#f98c3220356c27717a25102c0b35815ebbd26ccc",
+            repository="https://github.com/ratgdo/secplus#dbf83626dd3c26b892d4ff6d3b2fc752c38be4ea",
             version=None,
         )
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
+
+    if releases_line_in_hang():
+        from esphome.components.esp8266.const import use_timer1
+
+        use_timer1("ratgdo")
+        cg.add_define("RATGDO_USE_LINE_RELEASE")
 
     if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
         baud_rate, parity = settings

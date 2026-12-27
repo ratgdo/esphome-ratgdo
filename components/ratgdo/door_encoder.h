@@ -69,8 +69,8 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
 
  protected:
   // From the hub's loop(): the steps the pins counted
-  void encoder_loop_() {
-    const int16_t steps = this->host_()->encoder_input_.take_steps();
+  void encoder_loop_(uint32_t now) {
+    const int16_t steps = this->host_()->encoder_input_.take_steps(now);
     if (steps != 0) {
       this->on_encoder_update(this->host_()->encoder_.count() + steps);
     }
@@ -86,8 +86,10 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline bool ESPHOME_ALWAYS_INLINE report_past_end_(DoorState reported);
   // A door state arrived: records it, and ends the wait for motion and the mark that the door is moved
   // by hand, unless it repeats an old state at rest that the encoder does not show. Returns whether
-  // to drop it: that mark still stands
+  // to drop it: that mark still stands. Where the encoder is the only source, it only ends the wait
   inline bool ESPHOME_ALWAYS_INLINE report_received_(DoorState door_state);
+  // Whether motion from rest has lasted long enough to show; the first call starts the wait
+  inline bool ESPHOME_ALWAYS_INLINE motion_lasted_();
   // For a door state taken at now
   inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
   // The count gives the door's position: none is estimated from the time a move takes
@@ -132,7 +134,7 @@ inline constexpr bool ENCODER_FITTED = false;
 // may not end in _
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  protected:
-  constexpr void encoder_loop_() const {}
+  constexpr void encoder_loop_(uint32_t) const {}
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }
   constexpr MoveTimes move_times_(uint32_t now) const { return {now, now}; }

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import contextlib
 from types import SimpleNamespace
 
 import drive  # the path comes from conftest.py
@@ -148,6 +149,7 @@ def run_plan(
     position_check=False,
 ):
     async def fake_connect(host, key, timeout=60, on_stop=None):
+        client.on_stop = on_stop
         return client
 
     monkeypatch.setattr(drive, "connect", fake_connect)
@@ -294,6 +296,125 @@ def test_restart_runs_the_checks_first(monkeypatch):
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "open,restart"))
     assert "press restart" not in client.sent
+
+
+@pytest.mark.parametrize(
+    ("expected", "end"),
+    [(True, "END restarted"), (False, "no proof of a restart")],
+)
+def test_only_a_device_that_says_goodbye_restarted(monkeypatch, capsys, expected, end):
+    """A lost link ends the connection too."""
+    client = FakeClient()
+    client.button_command = lambda _key: asyncio.ensure_future(client.on_stop(expected))
+    with contextlib.suppress(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "restart"))
+    assert end in capsys.readouterr().out.splitlines()[-1]
+
+
+def travel_client(counts):
+    """Each press of a travel button reports the next list of encoder values."""
+    client = FakeClient(entities=[*ENTITIES, "enc_fwd", "enc_back"])
+
+    def press(key):
+        client.sent.append(f"press {client.entities[key].object_id}")
+        for value in counts.pop(0):
+            client.on_state(SimpleNamespace(key=1, state=value))
+
+    client.button_command = press
+    return client
+
+
+@pytest.mark.parametrize(
+    ("plan", "counts", "missed"),
+    [
+        ("fwd", [[]], "fwd"),
+        ("fwd,up", [[]], "fwd"),
+        ("fwd,reset", [[], [0.0]], "fwd"),
+        ("fwd,press=encoder_calibration_reset", [[], [0.0]], "fwd"),
+        ("fwd,press=enc_back", [[-118.0], []], "press=enc_back"),
+        ("fwd,back", [[-118.0], []], "back"),
+        ("fwd,back", [[], [-118.0]], "fwd"),
+    ],
+)
+def test_a_fake_travel_that_the_encoder_never_counted_is_incomplete(
+    monkeypatch, capsys, plan, counts, missed
+):
+    client = travel_client(counts)
+    client.entities.append(
+        SimpleNamespace(
+            object_id=drive.ENTITY["reset"], key=len(client.entities), options=[]
+        )
+    )
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, plan))
+    assert f"counted no step of the fake travel {missed}\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("travel", ["back", "press=enc_back"])
+def test_a_fake_travel_is_no_answer_to_an_ignored_close(monkeypatch, travel):
+    """The travel moves the cover by itself."""
+    client = travel_client([[-118.0]])
+    client.moves, client.start = False, 1.0
+    press = client.button_command
+
+    def travel_moves_the_cover(key):
+        press(key)
+        closing = SimpleNamespace(name="IS_CLOSING")
+        client.on_state(SimpleNamespace(key=0, position=0.9, current_operation=closing))
+
+    client.button_command = travel_moves_the_cover
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, f"close,{travel}"))
+
+
+def test_fake_travels_that_count_pass(monkeypatch):
+    client = travel_client([[-118.0], [-117.0]])
+    asyncio.run(run_plan(monkeypatch, client, "fwd,back"))
+
+
+@pytest.mark.parametrize(
+    ("before", "plan", "noted"),
+    [
+        ([], "fwd", False),
+        ([], "reset,fwd", True),
+        ([], "up,fwd", True),
+        ([-116.0], "wait=1,fwd", True),
+    ],
+)
+def test_a_fake_travel_sent_while_the_count_moves_is_noted(
+    monkeypatch, capsys, before, plan, noted
+):
+    """A late report of the step before counts for the travel."""
+    client = travel_client([[0.0], [-118.0]] if "reset" in plan else [[-118.0]])
+    client.entities.append(
+        SimpleNamespace(
+            object_id=drive.ENTITY["reset"], key=len(client.entities), options=[]
+        )
+    )
+    subscribe = client.subscribe_logs
+
+    def report_before(cb, log_level=None):
+        subscribe(cb, log_level)
+        for value in before:
+            client.on_state(SimpleNamespace(key=1, state=value))
+
+    client.subscribe_logs = report_before
+    asyncio.run(run_plan(monkeypatch, client, plan))
+    assert ("fake travel not proven: fwd;" in capsys.readouterr().out) is noted
+
+
+def test_the_first_encoder_report_is_no_fake_travel(monkeypatch, capsys):
+    client = travel_client([[-117.0]])
+    subscribe = client.subscribe_states
+
+    def without_encoder(cb):
+        subscribe(lambda s: cb(s) if s.key != 1 else None)
+        client.on_state = cb
+
+    client.subscribe_states = without_encoder
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "fwd"))
+    assert "counted no step" in capsys.readouterr().out
 
 
 def test_no_starting_state_sends_nothing(monkeypatch):
@@ -879,7 +1000,12 @@ def test_a_move_still_going_at_the_end_is_judged_by_the_time_of_the_check(
 def test_a_travel_of_the_fake_encoder_alone_is_incomplete(monkeypatch, capsys):
     """A calibration: no door command, and nothing to judge."""
     client = FakeClient(entities=[*ENTITIES, "enc_fwd"])
-    client.button_command = lambda _key: client.cover_command(0, position=0.0)
+
+    def travel(_key):
+        client.cover_command(0, position=0.0)
+        client.on_state(SimpleNamespace(key=1, state=-237.0))
+
+    client.button_command = travel
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "fwd", position_check=True))
     assert "judged in no move" in capsys.readouterr().out

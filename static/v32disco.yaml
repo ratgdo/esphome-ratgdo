@@ -175,13 +175,13 @@ sensor:
     attenuation: auto
     update_interval: 60s
     filters:
-    - calibrate_linear:
-        - 1.16 -> 5
-        - 2.783 -> 12
-    # uncomment to convert voltage scale to a % for lead acid batteries
-    #     - 2.43 -> 0   # 10.5v = 0%
-    #     - 2.98 -> 100 # 12.85 = 100%
-    # - clamp:
-    #     min_value: 0
-    #     max_value: 100
+      - calibrate_linear:
+          - 1.16 -> 5
+          - 2.783 -> 12
+      # uncomment to convert voltage scale to a % for lead acid batteries
+      #     - 2.43 -> 0   # 10.5v = 0%
+      #     - 2.98 -> 100 # 12.85 = 100%
+      # - clamp:
+      #     min_value: 0
+      #     max_value: 100
     # unit_of_measurement: "%"

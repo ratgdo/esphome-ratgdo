@@ -3,9 +3,11 @@ import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
 from esphome.const import CONF_TYPE
+from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHEMA,
+    ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
@@ -27,36 +29,21 @@ CLIENT_ID_MAX = (
 )  # a float holds all of them exactly
 ROLLING_CODE_MAX = 0xFFFFFFF  # 28 bits, ROLLING_CODE_MASK in secplus2.h
 
-# Each type's enum value and range as (min, max, step)
-NUMBER_TYPES = {
-    "client_id": (
-        NumberType.RATGDO_CLIENT_ID,
-        CLIENT_ID_BASE,
-        CLIENT_ID_MAX,
-        CLIENT_ID_STEP,
-    ),
-    "rolling_code_counter": (
-        NumberType.RATGDO_ROLLING_CODE_COUNTER,
-        0,
-        ROLLING_CODE_MAX,
-        1,
-    ),
-    "opening_duration": (NumberType.RATGDO_OPENING_DURATION, 0.0, 180.0, 0.1),
-    "closing_duration": (NumberType.RATGDO_CLOSING_DURATION, 0.0, 180.0, 0.1),
-    "closing_delay": (NumberType.RATGDO_CLOSING_DELAY, 0.0, 60.0, 1),
-    "target_distance_measurement": (
-        NumberType.RATGDO_TARGET_DISTANCE_MEASUREMENT,
-        5,
-        3500,
-        1,
-    ),
+# Each type's range as (min, max, step)
+NUMBER_RANGES = {
+    "client_id": (CLIENT_ID_BASE, CLIENT_ID_MAX, CLIENT_ID_STEP),
+    "rolling_code_counter": (0, ROLLING_CODE_MAX, 1),
+    "opening_duration": (0.0, 180.0, 0.1),
+    "closing_duration": (0.0, 180.0, 0.1),
+    "closing_delay": (0.0, 60.0, 1),
+    "target_distance_measurement": (5, 3500, 1),
 }
-TYPES = {name: entry[0] for name, entry in NUMBER_TYPES.items()}
+TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")  # ty: ignore[unknown-argument]
 
 # Types the hub feeds back, each through one generated function passed to the hub's
 # set_<type>_publisher(); the others only set the hub
 PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(value_type, "value")])
+    key: ObservingPublisher(key, value_type, "value")
     for key, value_type in (
         ("rolling_code_counter", cg.uint32),
         ("opening_duration", cg.float_),
@@ -86,8 +73,8 @@ FINAL_VALIDATE_SCHEMA = cv.All(
 )
 
 
-async def to_code(config):
-    _, min_value, max_value, step = NUMBER_TYPES[config[CONF_TYPE]]
+async def to_code(config: ConfigType) -> None:
+    min_value, max_value, step = NUMBER_RANGES[config[CONF_TYPE]]
     var = await number.new_number(
         config, min_value=min_value, max_value=max_value, step=step
     )

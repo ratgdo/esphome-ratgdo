@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -67,7 +68,13 @@ ratgdo:
         id: sync_failed
         state: true
 {more}light:
-  - {{platform: ratgdo, name: Light, restore_mode: ALWAYS_ON}}
+  - platform: ratgdo
+    name: Light
+    restore_mode: ALWAYS_ON
+    on_turn_on:
+      - binary_sensor.template.publish: {{id: light_went_off, state: false}}
+    on_turn_off:
+      - binary_sensor.template.publish: {{id: light_went_off, state: true}}
 lock:
   - {{platform: ratgdo, name: Lock}}
 button:
@@ -78,6 +85,7 @@ binary_sensor:
   - platform: template
     id: sync_failed
     name: Sync failed
+  - {{platform: template, id: light_went_off, name: Light went off}}
   - {{platform: ratgdo, type: motion, name: Motion}}
   - {{platform: ratgdo, type: obstruction, name: Obstruction}}
   - {{platform: ratgdo, type: button, name: Button}}
@@ -236,6 +244,16 @@ def boot(
             yield firmware
         finally:
             _ctypes.dlclose(firmware._handle)
+
+
+def replace_saved(saved: Path, old: float, new: float) -> None:
+    """Change a number an earlier start saved to the folder saved."""
+    (prefs,) = saved.glob("*.prefs")
+    data = prefs.read_bytes()
+    before, after = struct.pack("<f", old), struct.pack("<f", new)
+    if data.count(before) != 1:
+        raise RuntimeError(f"{old} is saved {data.count(before)} times")
+    prefs.write_bytes(data.replace(before, after))
 
 
 MINUTE_MS = 60_000

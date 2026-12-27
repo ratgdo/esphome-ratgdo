@@ -58,5 +58,5 @@ switch:
     id: party_mode
     name: "Party Mode"
     on_turn_on:
-    - delay: 250ms
-    - switch.turn_off: party_mode
+      - delay: 250ms
+      - switch.turn_off: party_mode

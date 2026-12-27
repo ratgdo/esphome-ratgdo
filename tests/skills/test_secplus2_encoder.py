@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from pathlib import Path
 import re
 
 import pytest
@@ -1131,8 +1132,8 @@ def test_a_saved_boot_case_trusts_only_the_restored_calibration(
 
 
 class FakeClient:
-    def __init__(self, dev, drop_on_press=False):
-        self.dev, self.drop_on_press = dev, drop_on_press
+    def __init__(self, dev, drop_on_press=False, goodbye=True):
+        self.dev, self.drop_on_press, self.goodbye = dev, drop_on_press, goodbye
         self.pressed = []
         self.disconnected = False
 
@@ -1140,13 +1141,20 @@ class FakeClient:
         self.pressed.append((key, self.dev.closing))
         if self.drop_on_press:
             # the device drops the connection as it restarts, before restart() goes on
-            asyncio.get_running_loop().create_task(self.dev.on_stop(False))
+            asyncio.get_running_loop().create_task(self.dev.on_stop(self.goodbye))
 
     async def disconnect(self):
         self.disconnected = True
+        await self.dev.on_stop(True)
 
 
-def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("drops", "goodbye", "proven"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+def test_restart_marks_its_own_drop_before_pressing(
+    tmp_path, monkeypatch, drops, goodbye, proven
+):
     run = new_run(tmp_path)
     dev = run.a
     opens = []
@@ -1166,14 +1174,15 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
         return True
 
     async def main():
-        old = FakeClient(dev, drop_on_press=True)
+        old = FakeClient(dev, drops, goodbye)
         dev.c, dev.connected = old, True
+        dev.said_goodbye = True  # of an earlier restart
         dev.ent["btn:Restart"] = argparse.Namespace(key=9)
         # a reopen task left over from an earlier drop must not race restart's own open()
         stale = asyncio.get_running_loop().create_task(asyncio.sleep(3600))
         dev.reopening = stale
-        await dev.restart()
-        return old, stale
+        said_goodbye = await dev.restart()
+        return old, stale, said_goodbye
 
     real_sleep = asyncio.sleep
     monkeypatch.setattr(run.b, "action", fake_action)
@@ -1184,13 +1193,14 @@ def test_restart_marks_its_own_drop_before_pressing(tmp_path, monkeypatch):
         await real_sleep(0)
 
     monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
-    old, stale = asyncio.run(main())
+    old, stale, said_goodbye = asyncio.run(main())
     run.f.close()
     assert fake_calls == [("ratgdo_reset", [])]
     assert old.pressed == [(9, True)]
     assert old.disconnected
     assert stale.cancelled()
     assert opens == [60]
+    assert said_goodbye is proven  # its own disconnect is no goodbye of the device
     assert not dev.closing
     assert not any("connection lost" in e[3] for e in run.events)
 
@@ -1261,8 +1271,10 @@ def test_reopen_retries_when_the_select_fails_on_a_new_drop(tmp_path, monkeypatc
         ("B", "[E][fake_secplus2:350]: model: OPEN plan dropped (event queue full)"),
         (
             "B",
-            "[E][fake_secplus2:496]: play: door nibble not 1-5 at offset 7 in "
-            "'1500:3,900:7'; spec rejected, nothing scheduled",
+            (
+                "[E][fake_secplus2:496]: play: door nibble not 1-5 at offset 7 in "
+                "'1500:3,900:7'; spec rejected, nothing scheduled"
+            ),
         ),
         ("B", "[E][fake_secplus2:359]: model: play plan dropped (event queue full)"),
         ("B", "[W][fake_secplus2:207]: event 1 (a=2) held back 512 ms by a busy line"),
@@ -1751,11 +1763,13 @@ def test_boot_lines_keep_their_place_in_time(tmp_path, monkeypatch):
         return procs[-1]
 
     async def restart():
-        with open(procs[0].cap, "w") as f:
-            f.write("[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part")
+        Path(procs[0].cap).write_text(
+            "[10:00:00][D][ratgdo:165]: Door state=STOPPED\n[10:00:00]part",
+            encoding="utf-8",
+        )
         await real_sleep(0.05)
         run.ev("A", "API", "reconnected")
-        with open(procs[0].cap, "a") as f:
+        with Path(procs[0].cap).open("a", encoding="utf-8") as f:
             f.write("ial Encoder line\n")
         procs[0].returncode = 0
 
@@ -1787,7 +1801,8 @@ BOOT_LOG = [
 @pytest.mark.parametrize(
     ("port", "capture", "verdicts"),
     [
-        (None, None, []),
+        (None, True, []),
+        (None, False, ["INVALID"]),
         ("/dev/null", (0, BOOT_LOG), []),
         ("/dev/null", (1, BOOT_LOG), ["INVALID"]),
         ("/dev/null", (0, BOOT_LOG[1:]), ["INVALID"]),
@@ -1809,6 +1824,7 @@ def test_the_restart_case_records_its_boot(
 
     async def restart():
         calls.append("restart")
+        return capture
 
     async def sleep(seconds):
         calls.append(seconds)
@@ -1818,7 +1834,8 @@ def test_the_restart_case_records_its_boot(
     monkeypatch.setattr(drv.asyncio, "sleep", sleep)
     asyncio.run(run.run_case("restart"))
     run.f.close()
-    assert calls == (["capture restart"] if port else ["restart", 40])
+    waited = [40] if capture is True else []
+    assert calls == (["capture restart"] if port else ["restart", *waited])
     assert [word for _, word in run.verdicts] == verdicts
 
 

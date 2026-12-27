@@ -30,5 +30,6 @@ Path(needs).write_text(
                 library.repository for library in CORE.platformio_libraries.values()
             ],
         }
-    )
+    ),
+    encoding="utf-8",
 )

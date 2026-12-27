@@ -4,6 +4,7 @@
 
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
+#include "hook_bases.h"
 #include "ratgdo_state.h"
 #include "scheduler_ids.h"
 
@@ -19,8 +20,9 @@ namespace esphome::ratgdo::dry_contact {
 // and between them only the presses sent say where the door goes, as nothing shows what a press does.
 // DryContactEncoder (dry_contact_encoder.h) has the same functions for a board with one. A base of
 // DryContactDoor, whose DoorControl hooks the public functions are. The definitions are in
-// dry_contact_switches_impl.h, compiled with DoorControl's by door_control.cpp
-class DryContactSwitches {
+// dry_contact_switches_impl.h, compiled with DoorControl's by door_control.cpp.
+// No encoder shows a door that goes the wrong way: NoWrongWayCorrection
+class DryContactSwitches : public NoWrongWayCorrection {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
   // Limit switches report only the ends
@@ -56,12 +58,6 @@ class DryContactSwitches {
   // The one button starts a door at rest: the opener missed the press, reversed the door before its
   // limit switch released, or the door has arrived
   template<typename Door> static bool stop_starts_door(Door &door) { return state_at_end(*door.door_state); }
-  // No encoder shows a door that goes the wrong way
-  template<typename Door> static void direction_intended(Door &, int8_t) {}
-  template<typename Door> static void correction_dir_set(Door &, DoorPending) {}
-  template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
-  template<typename Door> static void correction_called_off(Door &) {}
-  template<typename Door> static void correct_direction(Door &, DoorState) {}
   template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
@@ -70,6 +66,9 @@ class DryContactSwitches {
     door.protocol_.leaving_ = false;
     if (state == DoorState::STOPPED && state_moving(from)) {
       door.protocol_.stopped_from_ = from;
+    }
+    if (state_at_end(state)) {
+      door.protocol_.beam_.end_reached();
     }
   }
   // The limit switch at END, set before setup() runs
@@ -85,14 +84,14 @@ class DryContactSwitches {
   // No longer once a press that stops it has gone out (press_going_out() froze the estimate), though it
   // reads CLOSING until that settles: the press also halts a reversal
   template<typename Door> static bool is_closing(Door &door) {
-    return *door.door_state == DoorState::CLOSING && door.door_start_moving != 0;
+    return *door.door_state == DoorState::CLOSING && door.move_timed_();
   }
   template<typename Door> static bool came_down(Door &door) {
     return door.protocol_.stopped_from_ == DoorState::CLOSING;
   }
-  // While the beam break that reported the reversal holds (reversal_begins())
+  // While the beam break taken as the opener's reversal lasts (reversal_begins()), until the door is at an end
   template<typename Door> static bool may_still_close(Door &door, DoorState motion) {
-    return motion == DoorState::OPENING && door.protocol_.beam_.held();
+    return motion == DoorState::OPENING && door.protocol_.beam_.reversal_inferred();
   }
   // By the limit switches: the state can be STOPPED while a switch is still on. Not while a press has just
   // sent the door away from the limit it still shows: an Open then turns or stops the closing door. The other
@@ -135,9 +134,10 @@ class DryContactSwitches {
   // The limit switches; the config requires both
   binary_sensor::BinarySensor *open_sensor_{nullptr};
   binary_sensor::BinarySensor *close_sensor_{nullptr};
-  // Keep these to 4 bytes: BeamBreaks follows, aligned to 4, so fewer save nothing
-  // The direction a STOP ended: the next press reverses it
-  DoorState stopped_from_ : 4 {DoorState::UNKNOWN};
+  // Keep these to 2 bytes: DryContactDoor's two fill the word, and BeamBreaks after them is aligned to 4
+  // The direction a STOP ended: the next press reverses it. 6 bits: with the two flags they fill the byte,
+  // so the constructor stores it without reading it first
+  DoorState stopped_from_ : 6 {DoorState::UNKNOWN};
   // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
   // planned configuration switch makes it settable
   bool stop_reverses_while_closing_ : 1 {false};

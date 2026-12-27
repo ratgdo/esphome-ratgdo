@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import inspect
+from pathlib import Path
 import re
 import time
 
@@ -26,6 +27,8 @@ PERMANENT = (
     InvalidEncryptionKeyAPIError,
     RequiresEncryptionAPIError,
 )
+# A device that restarts closes its connections first; a lost link does not
+NO_GOODBYE = "the device did not close the connection after the restart press: no proof of a restart"
 # Home Assistant cover commands by verb
 COVER = {"open": {"position": 1.0}, "close": {"position": 0.0}, "stop": {"stop": True}}
 
@@ -55,6 +58,30 @@ async def connect(
             error = err
             await asyncio.sleep(1)
     raise SystemExit(f"could not connect to {host}: {error!r}")
+
+
+class Link:
+    """How one connection of connect() ended, with its on_stop; each connection needs a new one."""
+
+    def __init__(self) -> None:
+        # True when the device closed the connection itself
+        self.ended: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+    async def on_stop(self, goodbye: bool) -> None:
+        if not self.ended.done():
+            self.ended.set_result(goodbye)
+
+    async def restart(self, client: APIClient, key: int) -> None:
+        """Press the Restart button; SystemExit unless the device then closes this connection."""
+        client.button_command(key)
+        try:
+            goodbye = await asyncio.wait_for(asyncio.shield(self.ended), 30)
+        except TimeoutError:
+            raise SystemExit(
+                "the device never dropped the connection after the restart press"
+            ) from None
+        if not goodbye:
+            raise SystemExit(NO_GOODBYE)
 
 
 def log_text(msg) -> str:
@@ -112,7 +139,11 @@ def stamp() -> str:
 @contextlib.contextmanager
 def timeline(path):
     """The run's ev(): prints a line with its time and appends it to path, if given; closes with end_line()."""
-    with open(path, "a") if path else contextlib.nullcontext() as out:
+    with (
+        Path(path).open("a", encoding="utf-8")
+        if path
+        else contextlib.nullcontext() as out
+    ):
 
         def ev(msg: str) -> None:
             line = f"{stamp()} {msg}"

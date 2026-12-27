@@ -1,9 +1,8 @@
 #pragma once
 
-// Secplus2Ttc's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG and the Host
+// Secplus2Ttc's definitions, compiled once, by secplus2.cpp, which supplies TAG and the Host
 
-#ifdef RATGDO_SECPLUS2_TTC_IMPL
+#ifdef RATGDO_IMPL
 
 #include "esphome/core/helpers.h"
 #include "secplus2_ttc.h"
@@ -81,7 +80,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
   } else if (*ratgdo->motor_state == MotorState::ON) {
     // Only adds to the rest: not every opener sends MOTOR_ON
     why = LOG_STR("the motor is running");
-  } else if (state == TtcState::TTC_ENABLED_HOLDING) {
+  } else if (ttc_is_holding(state)) {
     why = LOG_STR("release the hold first");  // a limit sent while holding releases the hold
   } else if (state != TtcState::TTC_ENABLED_READY && !ttc_is_disabled(state)) {
     why = LOG_STR("TTC state is ");
@@ -175,7 +174,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_packet_sent_(const Command &
     this->ttc_flags_.limit_query_queued = false;
   }
   if (cmd.type() == CommandType::TTC_GET_STATE) {
-    this->ttc_query_sent_ms_ = this->host_()->last_tx_ms_;  // the opener passes it on
+    this->ttc_query_sent_ms_ = this->host_()->loop_time_();  // the opener passes it on
     if (this->ttc_flags_.phase == TtcPhase::QUERYING) {
       // loop() reads before it sends, so any TTC_STATE from now on answers this query
       this->ttc_flags_.phase = TtcPhase::AWAITING_STATE;
@@ -394,4 +393,4 @@ template<typename Host> void Secplus2Ttc<Host>::schedule_counting_check_() {
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_TTC_IMPL
+#endif  // RATGDO_IMPL

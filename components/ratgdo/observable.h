@@ -2,13 +2,13 @@
 
 namespace esphome::ratgdo {
 
-void log_multiple_subscribers();
 void log_no_room();
 // Calls publish(observable) from the main loop, once for all the changes of a loop iteration
 void publish_deferred(const void *observable, void (*publish)(const void *));
 
-// A value with one subscriber, a plain function called from the main loop
-template<typename T, bool Observed = true> class SingleObservable {
+// A value with one subscriber, a plain function called from the main loop. Generated code sets it before
+// setup() runs (ObservingPublisher in __init__.py), so it is never null here
+template<typename T, bool Observed> class SingleObservable {
  public:
   SingleObservable(const T &value) : value_(value) {}
 
@@ -22,20 +22,13 @@ template<typename T, bool Observed = true> class SingleObservable {
 
   T const &operator*() const { return this->value_; }
 
-  void subscribe(void (*fn)(T)) {
-    if (this->fn_ != nullptr) {
-      log_multiple_subscribers();
-    }
-    this->fn_ = fn;
-  }
+  void subscribe(void (*fn)(T)) { this->fn_ = fn; }
 
   void notify() const {
-    if (this->fn_ != nullptr) {
-      publish_deferred(this, [](const void *observable) {
-        const auto *self = static_cast<const SingleObservable *>(observable);
-        self->fn_(self->value_);
-      });
-    }
+    publish_deferred(this, [](const void *observable) {
+      const auto *self = static_cast<const SingleObservable *>(observable);
+      self->fn_(self->value_);
+    });
   }
 
  private:

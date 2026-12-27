@@ -28,7 +28,8 @@ def main(root: Path, release: str) -> None:
     if not boards:
         raise ValueError(f"no board YAMLs in {root}")
     for board in boards:
-        board.write_text(set_release_version(board.read_text(), release))
+        text = board.read_text(encoding="utf-8")
+        board.write_text(set_release_version(text, release), encoding="utf-8")
         print(f"{board.name}: release {release}")
 
 

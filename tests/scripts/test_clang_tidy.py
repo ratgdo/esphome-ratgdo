@@ -15,7 +15,7 @@ COVER = "src/esphome/components/ratgdo/cover/ratgdo_cover.cpp"
 
 
 def fake_tool(path: Path, body: str) -> None:
-    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
+    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n", encoding="utf-8")
     path.chmod(0o755)
 
 
@@ -77,6 +77,12 @@ def test_findings_name_the_files_of_the_repository() -> None:
 def test_a_board_that_is_not_compiled(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="compile the board first"):
         find_compile_commands(tmp_path)
+
+
+def test_a_build_without_the_component(build: Path) -> None:
+    (build / "build/compile_commands.json").write_text("[]")
+    with pytest.raises(SystemExit, match="has no ratgdo sources"):
+        main()
 
 
 def test_a_clean_build_passes(build: Path, capsys: pytest.CaptureFixture[str]) -> None:

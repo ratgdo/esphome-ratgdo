@@ -76,10 +76,11 @@ def bench(monkeypatch, tmp_path, capsys):
             chain.main()
         return stop.value.code, capsys.readouterr().out
 
-    def build(**configs):
+    def build(*options, **configs):
         for name, says in configs.items():
             (tmp_path / f"{name}.yaml").write_text(says)
-        return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
+        paths = [str(tmp_path / f"{name}.yaml") for name in configs]
+        return run("build", *paths, *options)
 
     run.build = build
     run.chain = lambda *steps, end="ROWS DONE", wait="0.1", mac=MAC: run(
@@ -339,6 +340,32 @@ def test_a_second_step_of_an_image_keeps_the_first_capture(bench):
     assert (bench.path / "out/image-2.txt").exists()
 
 
+def test_an_image_that_cannot_log_the_judged_line_is_not_flashed(bench):
+    code, out = bench.build(
+        "--has", "image of", "--has", "beam", beam="good", no="good"
+    )
+    assert code == 1
+    assert "build beam: ok" in out
+    assert "build no: the image does not hold ['beam']" in out
+    assert bench.chain("beam:1", "no:1")[0] == 1
+    assert flashed(bench) == ["beam"]
+
+
+def test_an_update_is_skipped_when_the_step_under_it_failed(bench):
+    bench.build(main="good", broken="bad", pr="good")
+    (bench.path / "out/pr.txt").write_text("an older run")
+    code, out = bench.chain("broken:1", "over:pr:1", "over:pr:1")
+    assert code == 1
+    assert "step pr FAILED: skipped, broken before it failed" in out
+    assert "step pr-2 FAILED: skipped, pr before it failed" in out
+    assert not (bench.path / "out/pr.txt").exists()
+    assert flashed(bench) == []
+    assert bench.chain("main:1", "over:pr:1")[0] == 0
+    assert flashed(bench) == ["main", "pr"]
+    assert not any("erase" in call for call in esptool_calls(bench))
+    assert "no step before it" in bench.chain("over:pr:1")[0]
+
+
 def test_a_timed_out_command_leaves_no_worker(tmp_path):
     log = tmp_path / "log"
     # A shell starts well within the second, also on a busy machine
@@ -353,7 +380,7 @@ def test_a_timed_out_command_leaves_no_worker(tmp_path):
 
 def test_a_command_that_ended_unnoticed_is_no_error(tmp_path):
     """Nothing has waited for it yet, so its group is still there, with no process left to stop."""
-    with open(tmp_path / "log", "wb") as out, chain.started(["true"], out) as process:
+    with (tmp_path / "log").open("wb") as out, chain.started(["true"], out) as process:
         time.sleep(0.5)
     assert process.returncode == 0
 
@@ -397,7 +424,7 @@ def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
         " print('ready', flush=True); time.sleep(60)"
     )
     log = tmp_path / "log"
-    with open(log, "wb") as out, chain.started([sys.executable, "-c", code], out) as p:
+    with log.open("wb") as out, chain.started([sys.executable, "-c", code], out) as p:
         while "ready" not in log.read_text():
             time.sleep(0.01)
     assert p.returncode == -signal.SIGKILL

@@ -1,13 +1,12 @@
 #pragma once
 
-// DryContactDoor's code DoorControl calls, on every board: the press going out, the presses a blocked beam
-// rules out, the wall button and the opener's own reversal for an obstruction. What differs with an encoder
-// is asked of DryContactSource (dry_contact_switches.h, dry_contact_encoder.h). Compiled once, with DoorControl's
-// definitions, by door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard
-// keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the press belongs to (the tests' FakeHost),
-// reached as DryContactDoor is its friend.
+// DryContactDoor's code DoorControl calls, on every board: the press going out, the presses a blocked beam rules out,
+// the wall button and the opener's own reversal for an obstruction. What differs with an encoder is asked of
+// DryContactSource (dry_contact_switches.h, dry_contact_encoder.h). Compiled once, with DoorControl's definitions, by
+// door_control.cpp, which supplies TAG. Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached
+// as DryContactDoor is its friend.
 
-#ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
+#ifdef RATGDO_IMPL
 
 #include "beam_rule.h"
 #include "dry_contact_door.h"
@@ -47,12 +46,12 @@ template<typename Host> template<typename Door> void DryContactDoor<Host>::wall_
 
 // A command waiting for a stop or to run again, a press waiting for the one before it, a move's STOP
 // or a wrong-way correction would halt the reversal: all are called off. The press that holds the
-// line still releases. Starts the beam break hold (BeamBreaks::hold())
+// line still releases
 template<typename Host> template<typename Door> void DryContactDoor<Host>::opener_reversed(Door &door) {
   door.clear_pending_();
   door.supersede_unsent_();
   door.cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
-  door.protocol_.beam_.hold();
+  door.protocol_.beam_.set_reversed();
   reversal_begins(door);
 }
 
@@ -64,8 +63,7 @@ ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door &door, bool ob
     beam.break_over();
     return ObstructionState::CLEAR;
   }
-  // Counted first: a break that began at rest is not the reversal of the next close
-  if (beam.count_reversal() && is_closing(door)) {
+  if (beam.infer_reversal(is_closing(door))) {
     ESP_LOGD(TAG, "Beam reversal inferred (estimated beam interruption: %u ms)",
              static_cast<unsigned>(beam.estimated_loss_ms()));
     opener_reversed(door);
@@ -75,4 +73,4 @@ ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door &door, bool ob
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_PRESSES_IMPL
+#endif  // RATGDO_IMPL

@@ -21,8 +21,8 @@ void DryContact::sync() { sync_door(*this->ratgdo_); }
 
 }  // namespace esphome::ratgdo::dry_contact
 
-// DryContact's door action and wall button handling (dry_contact_door.h) and BeamBreaks; they use TAG above
-#define RATGDO_DRY_CONTACT_DOOR_IMPL
+#define RATGDO_IMPL
+// DryContact's door action and wall button handling (dry_contact_door.h), which use TAG above, and BeamBreaks
 #include "dry_contact_door_impl.h"
 
 namespace esphome::ratgdo::dry_contact {
