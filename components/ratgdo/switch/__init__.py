@@ -14,7 +14,7 @@ from .. import (
     ObservingPublisher,
     VehicleArrivingState,
     add_entity_dump,
-    configured_types,
+    filter_source_files_from_types,
     has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
@@ -28,15 +28,9 @@ SwitchType = ratgdo_ns.enum("SwitchType")
 
 CONF_REVERSE_ENCODER = "reverse_encoder"
 TYPES = SwitchType.options(CONF_LED, CONF_REVERSE_ENCODER, prefix="RATGDO_")  # ty: ignore[unknown-argument]
-
-
-def FILTER_SOURCE_FILES() -> list[str]:
-    """RATGDOSwitch's source only when a switch of that class is configured."""
-    if configured_types("switch") & {CONF_LED, CONF_REVERSE_ENCODER}:
-        return []
-    return ["ratgdo_switch.cpp"]
-
-
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "switch", {"ratgdo_switch.cpp": TYPES}
+)
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"

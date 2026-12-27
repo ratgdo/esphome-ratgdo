@@ -1,4 +1,4 @@
-"""Tests for the sources each build compiles: other protocols' and unused TTC files are left out."""
+"""Tests for the sources each build compiles: those its config does not use are left out."""
 
 from collections.abc import Callable
 
@@ -101,52 +101,30 @@ def test_text_sensor_builds_close_at_only_when_configured(
 
 
 @pytest.mark.parametrize(
-    ("types", "excluded"),
+    ("platform", "source_filter", "types", "excluded"),
     [
-        pytest.param(["log_level"], ["ratgdo_select.cpp"], id="log-level-only"),
-        pytest.param(["log_level", "ttc_limit"], [], id="ttc-limit"),
-    ],
-)
-def test_select_builds_the_auto_close_time_only_when_configured(
-    types: list[str], excluded: list[str]
-) -> None:
-    CORE.config = {"select": [{"platform": "ratgdo", "type": t} for t in types]}
-    assert select_filter() == excluded
-
-
-@pytest.mark.parametrize(
-    ("types", "excluded"),
-    [
-        pytest.param(
+        ("select", select_filter, ["log_level"], ["ratgdo_select.cpp"]),
+        ("select", select_filter, ["log_level", "ttc_limit"], []),
+        (
+            "sensor",
+            sensor_filter,
             ["openings"],
             ["ratgdo_distance_sensor.cpp", "ratgdo_encoder_sensor.cpp"],
-            id="neither",
         ),
-        pytest.param(["distance"], ["ratgdo_encoder_sensor.cpp"], id="distance"),
-        pytest.param(["encoder"], ["ratgdo_distance_sensor.cpp"], id="encoder"),
-        pytest.param(["distance", "encoder"], [], id="both"),
+        ("sensor", sensor_filter, ["distance"], ["ratgdo_encoder_sensor.cpp"]),
+        ("sensor", sensor_filter, ["encoder"], ["ratgdo_distance_sensor.cpp"]),
+        ("sensor", sensor_filter, ["distance", "encoder"], []),
+        ("switch", switch_filter, [], ["ratgdo_switch.cpp"]),
+        ("switch", switch_filter, ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"]),
+        ("switch", switch_filter, ["learn", "led"], []),
+        ("switch", switch_filter, ["reverse_encoder"], []),
     ],
 )
-def test_sensor_builds_only_the_configured_classes(
-    types: list[str], excluded: list[str]
+def test_platform_builds_only_the_sources_of_its_types(
+    platform: str,
+    source_filter: Callable[[], list[str]],
+    types: list[str],
+    excluded: list[str],
 ) -> None:
-    CORE.config = {"sensor": [{"platform": "ratgdo", "type": t} for t in types]}
-    assert sensor_filter() == excluded
-
-
-@pytest.mark.parametrize(
-    ("types", "excluded"),
-    [
-        pytest.param([], ["ratgdo_switch.cpp"], id="none"),
-        pytest.param(
-            ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"], id="plain-switches"
-        ),
-        pytest.param(["learn", "led"], [], id="led"),
-        pytest.param(["reverse_encoder"], [], id="reverse-encoder"),
-    ],
-)
-def test_switch_builds_its_class_only_when_configured(
-    types: list[str], excluded: list[str]
-) -> None:
-    CORE.config = {"switch": [{"platform": "ratgdo", "type": t} for t in types]}
-    assert switch_filter() == excluded
+    CORE.config = {platform: [{"platform": "ratgdo", "type": t} for t in types]}
+    assert source_filter() == excluded

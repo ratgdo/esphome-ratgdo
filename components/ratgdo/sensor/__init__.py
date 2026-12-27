@@ -20,7 +20,7 @@ from .. import (
     ObservingPublisher,
     RATGDOEncoderSensor,
     add_entity_dump,
-    configured_types,
+    filter_source_files_from_types,
     ratgdo_ns,
     register_ratgdo_child,
     type_requirements,
@@ -38,17 +38,14 @@ RATGDODistanceSensor = ratgdo_ns.class_(
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
-# The sources of the types with a class of their own
-_SOURCE_FILES = {
-    CONF_DISTANCE: "ratgdo_distance_sensor.cpp",
-    CONF_ENCODER: "ratgdo_encoder_sensor.cpp",
-}
-
-
-def FILTER_SOURCE_FILES() -> list[str]:
-    """Exclude the sources of sensors that are not configured."""
-    types = configured_types("sensor")
-    return [source for type_, source in _SOURCE_FILES.items() if type_ not in types]
+# The types with a class of their own
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "sensor",
+    {
+        "ratgdo_distance_sensor.cpp": {CONF_DISTANCE},
+        "ratgdo_encoder_sensor.cpp": {CONF_ENCODER},
+    },
+)
 
 
 def _count(value: str, value_type: cg.MockObj = cg.uint8) -> ObservingPublisher:

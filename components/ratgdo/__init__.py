@@ -1,4 +1,5 @@
 from collections.abc import Callable, Container
+from functools import partial
 import logging
 from pathlib import Path
 
@@ -309,6 +310,22 @@ def configured_types(domain: str) -> set[str]:
     }
 
 
+def filter_source_files_from_types(
+    domain: str, files: dict[str, Container[str]]
+) -> Callable[[], list[str]]:
+    """Return a platform's FILTER_SOURCE_FILES: each file is built only for the types it names."""
+
+    def filter_source_files() -> list[str]:
+        types = configured_types(domain)
+        return [
+            file
+            for file, used_by in files.items()
+            if not any(type_ in used_by for type_ in types)
+        ]
+
+    return filter_source_files
+
+
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
 CONF_DRY_CONTACT_CLOSE_SENSOR = "dry_contact_close_sensor"
 CONF_ENCODER_PIN_A = "encoder_pin_a"
@@ -558,24 +575,20 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
         raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
 
 
-def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+def _validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
 
 
 def single_secplus_entity(platform: str) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator for a platform with one ratgdo entity, which needs Security+."""
-
-    def validate_hub(config: ConfigType) -> None:
-        validate_hub_is_secplus(config, platform)
-
     return cv.All(
         fv.unique_platform_key(
             domain=platform,
             platform=DOMAIN,
             message=f"Only one RATGDO {platform} is allowed",
         ),
-        validate_hub,
+        partial(_validate_hub_is_secplus, entity=platform),
     )
 
 
@@ -597,7 +610,7 @@ def type_requirements(
         type_ = config[CONF_TYPE]
         entity = f"{type_} {platform.replace('_', ' ')}"
         if type_ in secplus:
-            validate_hub_is_secplus(config, entity)
+            _validate_hub_is_secplus(config, entity)
         if type_ in secplusv2:
             _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
         if type_ in encoder:
