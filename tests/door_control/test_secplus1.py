@@ -372,7 +372,9 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     sp1.position(0.9).run(300)  # both start as the STOP goes out
     assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
-    sp1.run(3000)
+    sp1.run(6000)  # the STOP can be pressed a second time, with waits of its own
+    assert not sp1.timer_pending("door_control_expiry")
+    assert not sp1.timer_pending("door_state_expiry")
     m = sp1.mark()
     sp1.opener("OPENING").run(3000)
     assert sp1.toggles(m) == 0, sp1.trace(m)
