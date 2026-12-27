@@ -144,7 +144,7 @@ Useful entry points:
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
-| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`; a PR that cannot change the firmware skips the boards |
+| `.github/workflows/build.yml`                   | runs pytest and `esphome config` for every board, then builds every board YAML via `ratgdo/esphome-build-action`; a PR leaves out the `main_only` boards, and all of them when it cannot change the firmware |
 | `.github/actions/ccache/action.yml`              | keeps the compiled objects of the board builds and of the tests between CI runs; only main saves them |
 | `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
@@ -531,8 +531,9 @@ esphome config <board>.yaml
 
 against every board YAML your change can affect. The CI
 matrix in `.github/workflows/build.yml` enumerates all the
-shipped boards; if you broke a YAML you did not test, CI will
-catch it, but you will have wasted a build cycle.
+shipped boards. A PR checks the configuration of them all, but
+does not build those marked `main_only`: an error that only
+their build finds shows on main, where it blocks the release.
 
 ## Pre-commit and formatting
 
@@ -622,7 +623,8 @@ or rename one, change the file, the symlink and the matrix in
   the C++ side is sized from it.
 - Do not add a new top-level YAML without its file in `static/`
   and its entry in the `firmware` matrix (see _Web Installer and
-  `static/`_ above).
+  `static/`_ above). Mark it `main_only` there when the PR's other
+  jobs already compile its kind of board.
 - Do not commit build artefacts: `__pycache__/`, `.pio/`,
   `.esphome/`, compiled `*.bin`, or anything ESPHome generates
   into `.esphome/build/`.
