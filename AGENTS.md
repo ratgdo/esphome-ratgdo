@@ -143,7 +143,7 @@ Useful entry points:
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
-| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ the host tests run                        |
+| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run              |
 
 ## Framework: ESP-IDF vs Arduino
 
@@ -487,10 +487,16 @@ than the last gap reports the end one step early and learns
 the wrong end. Do not dismiss an encoder edge case on the
 grounds that door speed is constant.
 
-CI reports to Codecov which lines of the C++ the tests run. The
-`codecov/patch` check turns red when a PR changes a line in that report
-that is missed or only partly covered; it does not block the merge. To
-see the report for your checkout, build with Clang as CI does; with GCC, covered lines
+CI reports to Codecov which lines of the C++ and the Python the tests
+run. The `codecov/patch` check turns red when a PR changes a line in the
+reports that is missed or only partly covered; it does not block the
+merge. To see the Python report for your checkout:
+
+```bash
+pytest tests/components tests/scripts --cov --cov-report=term-missing
+```
+
+For the C++ report, build with Clang as CI does; with GCC, covered lines
 can show as partial:
 
 ```bash
@@ -498,7 +504,7 @@ CXX=clang++ RATGDO_COVERAGE=1 pytest tests/door_control tests/cover tests/lock t
 gcovr --root . --filter components/ratgdo/ --gcov-executable "$(clang++ -print-prog-name=llvm-cov) gcov" --merge-mode-functions separate --merge-lines /tmp/ratgdo-coverage
 ```
 
-The report lists only files a host test builds. The UART drivers and some
+The C++ report lists only files a host test builds. The UART drivers and some
 entities are not among them, so a high percentage says nothing about those.
 A line built for several protocols or boards counts as covered when their
 tests together take its branches; without `--merge-lines` the report shows

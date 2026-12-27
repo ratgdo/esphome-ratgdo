@@ -61,6 +61,17 @@ force-sort-within-sections = true
 combine-as-imports = true
 split-on-trailing-comma = false
 
+[tool.coverage.run]
+# Not the folders one by one: the report would then name the files without theirs
+source = ["."]
+omit = ["tests/*", ".*/*", "venv/*", "toggle_env.py"]
+relative_files = true
+
+[tool.coverage.report]
+# components/ has no __init__.py: without this a file in it that no test imports is left out
+include_namespace_packages = true
+exclude_also = ['if __name__ == .__main__.:']
+
 [tool.gcovr]
 # These macros hold an if of their own (log level, unknown value, assumed state), so a line that ran
 # showed as partial. The line itself still counts. A choice in their arguments is hidden too, so

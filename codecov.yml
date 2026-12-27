@@ -1,4 +1,4 @@
-# The patch check turns red when a changed line in the C++ report is not fully covered, but is not
+# The patch check turns red when a changed line in the reports is not fully covered, but is not
 # required to merge. The project's total is only shown
 coverage:
   status:
