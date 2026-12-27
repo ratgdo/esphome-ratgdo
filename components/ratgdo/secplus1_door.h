@@ -204,11 +204,11 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
   // One more press for a STOP. Just ahead of it goes a query of the door status, once the last press is released. If
-  // the door has stopped or arrived since its last report, door_state_changed_() drops the press. Without an answer it
-  // goes out.
-  // The press is ratgdo's own: with the beam blocked it is not sent to a door that opens, which can be at the top,
-  // unreported, where it would close it. Not with a command behind the STOP: beam_rules_out() holds that back already,
-  // and door_state_changed_() would drop the command if someone stops the door first
+  // the door has stopped or arrived since its last report, door_state_changed_() drops the press, but not with a
+  // command behind the STOP: it goes out for that one. Without an answer it goes out too. The press is ratgdo's own:
+  // with the beam blocked it is not sent to a door that opens, which can be at the top, unreported, where it would
+  // close it. Not with a command behind the STOP: beam_rules_out() holds that back already, and door_state_changed_()
+  // would drop the command if someone stops the door first
   void stop_again_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
