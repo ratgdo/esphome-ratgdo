@@ -88,9 +88,18 @@ def build_objects(out: Path, args: list[str], sources: list[Path]) -> list[Path]
 
 
 def build_library(lib: Path, args: list[str]) -> Path:
-    """Compile a shared library. args: its defines, include paths and sources, all paths absolute."""
+    """Build a shared library. args: its defines, include paths, sources and objects, all paths absolute.
+    Each source is compiled on its own, which ccache needs, and one at a time: the tests already build
+    several libraries at once."""
     # Clang writes the coverage notes to the working directory: one of its own for each library
     work = lib.with_suffix(".build")
     work.mkdir()
-    _compile(["-Wall", "-Werror", "-shared", *args, "-o", str(lib)], work, lib.stem)
+    sources = [arg for arg in args if arg.endswith(".cpp")]
+    objects = [arg for arg in args if arg.endswith(".o")]
+    flags = [arg for arg in args if arg not in sources and arg not in objects]
+    for i, source in enumerate(sources):
+        obj = str(work / f"{i}_{Path(source).stem}.o")
+        _compile(["-Wall", "-Werror", *flags, "-c", source, "-o", obj], work, source)
+        objects.append(obj)
+    _compile(["-shared", *objects, "-o", str(lib)], work, lib.stem)
     return lib
