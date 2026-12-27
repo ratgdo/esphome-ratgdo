@@ -51,6 +51,7 @@ def test_a_pull_request_builds_no_board_that_clang_tidy_compiles() -> None:
 
 def test_only_a_pull_request_leaves_boards_out() -> None:
     """A release needs them all."""
-    assert MATRIX["exclude"].startswith(
-        "${{ fromJSON(github.event_name == 'pull_request' && "
+    assert MATRIX["exclude"] == (
+        "${{ fromJSON(github.event_name == 'pull_request'"
+        """ && '[{"firmware":{"main_only":true}}]' || '[]') }}"""
     )
