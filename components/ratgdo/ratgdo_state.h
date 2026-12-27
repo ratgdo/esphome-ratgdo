@@ -198,7 +198,7 @@ inline float ttc_seconds_float(uint16_t seconds) {
 
 // The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
 inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
-  return ttc_is_active(state) && (seconds != 0 || state == TtcState::TTC_ENABLED_COUNTING);
+  return state == TtcState::TTC_ENABLED_COUNTING || (seconds != 0 && ttc_is_active(state));
 }
 
 // The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)
