@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   measure:
-    name: Measure C++ coverage
+    name: Measure coverage
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source code
@@ -56,7 +56,12 @@ jobs:
           CXX: clang++
         run: python -m pytest tests/door_control tests/cover tests/lock tests/hub -q --basetemp="$RUNNER_TEMP/tests"
 
-      - name: Write the report
+      - name: Run the tests of the Python code
+        run: |
+          python -m pytest tests/components tests/scripts -q \
+            --cov --cov-report=term --cov-report=xml:coverage-python.xml
+
+      - name: Write the C++ report
         # --merge-lines: a line built several times (protocols, boards, templates) counts once, with the
         # branches all of them took together. --fail-under-line: fails an empty report
         # The report also lists lines under each function, one build of it at a time, and not for the same
@@ -71,11 +76,13 @@ jobs:
           gcovr --root . --cobertura-add-tracefile coverage-functions.xml --fail-under-line 1 \
             --cobertura coverage-cpp.xml
 
-      - name: Keep the report
+      - name: Keep the reports
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coverage-cpp
-          path: coverage-cpp.xml
+          name: coverage
+          path: |
+            coverage-cpp.xml
+            coverage-python.xml
 
   # Apart from the tests: only this job may ask GitHub for the token Codecov checks
   upload:
@@ -91,16 +98,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download the report
+      - name: Download the reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: coverage-cpp
+          name: coverage
 
       - name: Upload to Codecov
+        # Both in one upload: Codecov would set its checks after the first of two
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
-          files: coverage-cpp.xml
-          flags: cpp
+          files: coverage-cpp.xml,coverage-python.xml
           disable_search: true
           use_oidc: true  # the action leaves it out for a fork, which gets no token and needs none
           fail_ci_if_error: ${{ github.event_name == 'push' }}

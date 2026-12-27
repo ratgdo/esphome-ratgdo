@@ -79,6 +79,12 @@ def test_a_board_that_is_not_compiled(tmp_path: Path) -> None:
         find_compile_commands(tmp_path)
 
 
+def test_a_build_without_the_component(build: Path) -> None:
+    (build / "build/compile_commands.json").write_text("[]")
+    with pytest.raises(SystemExit, match="has no ratgdo sources"):
+        main()
+
+
 def test_a_clean_build_passes(build: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fake_tool(build.parent / "tools/clang-tidy", "")
     assert main() == 0
