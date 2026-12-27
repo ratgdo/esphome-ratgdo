@@ -1057,14 +1057,14 @@ def test_open_behind_a_stop_wins_with_an_opener_that_acts_late(
 
 
 @known_bug(LOST_STOP)
-def test_stop_whose_second_press_turned_the_door_up_stops_it_with_the_beam_blocked(
+def test_door_the_second_press_of_a_stop_turned_up_opens_with_the_beam_blocked(
     sp1: Door,
 ) -> None:
-    """The first press is lost. The user asked for the Stop, so the beam does not hold it back."""
+    """The first press is lost."""
     opener = _closing(sp1.obstruction_sensor(), LosesBytesReversing)
     sp1.pin(True)
     sp1.stop()
-    opener.ends("STOPPED")
+    opener.ends("OPEN")
 
 
 def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
@@ -1112,8 +1112,13 @@ def test_command_after_a_stop_that_sent_the_door_down_wins(
     opener.ends(wanted)
 
 
-def test_stop_that_turned_the_door_up_stops_it_with_the_beam_blocked(sp1: Door) -> None:
-    """The beam is blocked before the Stop's second press: the user asked for the Stop."""
+STOPS_ON_THE_WAY_UP = "a Stop's second press goes to a door that opens for the beam"
+
+
+@known_bug(STOPS_ON_THE_WAY_UP)
+def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
+    """The beam is blocked before the Stop's second press, which could close the door once it is
+    open."""
     opener = ReversingOpener(sp1.obstruction_sensor())
     sp1.close()
     opener.run(3000)
@@ -1121,8 +1126,48 @@ def test_stop_that_turned_the_door_up_stops_it_with_the_beam_blocked(sp1: Door) 
     opener.run(100)
     opener.expect("OPENING", "CLOSING", presses=2)
     sp1.pin(True)
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+@known_bug("the Stop's second press closes the open door with the beam blocked")
+@pytest.mark.parametrize("closed_for", [1000, 1500, 2500])
+def test_stop_near_the_top_does_not_close_the_door_the_opener_turned_for_the_beam(
+    sp1: Door, closed_for: int
+) -> None:
+    """The Stop's press is lost, and the opener turns the door for the beam. It is at the top before
+    the panel's next poll shows that."""
+    opener = LosesBytes(sp1.obstruction_sensor(), position=FULL)
+    opener.poll_ms = 750
+    sp1.close()
+    opener.run(closed_for)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.lost = "30"
+    sp1.stop()
+    opener.run(50)
+    sp1.pin(True)
+    opener.reverse()
+    opener.run(900)
+    opener.expect("OPENING", "OPENING", presses=2)
+    opener.position, opener.direction = FULL, 0
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+@pytest.mark.parametrize("model", [ToggleOpener, ReversingOpener])
+def test_stop_pressed_again_stops_the_door_that_opens_with_the_beam_blocked(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    """The opener turned the door for the beam. The user sees it open and asks for the Stop."""
+    opener = model(sp1.obstruction_sensor())
+    sp1.close()
+    opener.run(3000)
+    sp1.pin(True)
+    opener.reverse()
+    opener.run(1000)
+    opener.expect("OPENING", "OPENING", presses=1)
+    sp1.stop()
     opener.ends("STOPPED")
-    assert opener.presses == 3, sp1.trace(opener.mark)
 
 
 def test_stop_whose_press_waits_while_the_door_closes_leaves_it_closed(
