@@ -29,8 +29,11 @@ void HubSecplus2::received(const Openings openings) {
 
 void HubSecplus2::received(const PairedDeviceCount pdc) {
   ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
-
-  store_paired_count(*this, pdc);
+  for_each_paired_count(*this, [&pdc](PairedDevice kind, auto &count) {
+    if (kind == pdc.kind) {
+      count = pdc.count;
+    }
+  });
 }
 
 // The TTC state sensor follows the opener's TTC_STATE broadcasts
