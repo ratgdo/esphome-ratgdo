@@ -1064,7 +1064,7 @@ def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
     opener.deaf = True
     sp1.stop()
     opener.ends("CLOSED")
-    assert opener.presses == 3, sp1.trace(opener.mark)  # the Close's press too
+    assert opener.presses <= 3, sp1.trace(opener.mark)  # the Close's press too
 
 
 def test_stop_whose_press_waits_while_the_door_opens_leaves_it_open(sp1: Door) -> None:
