@@ -27,10 +27,12 @@ class FakeClient:
         entities=("door", "restart"),
         drop_on_subscribe=False,
         drop_on_restart=True,
+        goodbye=True,
     ):
         self.entities = [entity(n, i) for i, n in enumerate(entities)]
         self.drop_on_subscribe = drop_on_subscribe
         self.drop_on_restart = drop_on_restart
+        self.goodbye = goodbye
         self.on_stop = None
         self.config_line = b"[C][ratgdo:184]: Setting up RATGDO..."
 
@@ -42,7 +44,7 @@ class FakeClient:
 
     def button_command(self, key):
         if self.drop_on_restart:
-            asyncio.ensure_future(self.on_stop(True))
+            asyncio.ensure_future(self.on_stop(self.goodbye))
 
     def subscribe_states(self, cb):
         cb(SimpleNamespace(key=0, state=True))
@@ -70,6 +72,8 @@ def no_waits(monkeypatch):
 
 def run(monkeypatch, tmp_path, client, restart=False):
     async def fake_connect(host, key, timeout=60, on_stop=None):
+        # a second connection must not share the first one's end
+        assert client.on_stop is None or client.on_stop.__self__ is not on_stop.__self__
         client.on_stop = on_stop
         return client
 
@@ -110,6 +114,11 @@ def test_drop_mid_capture_fails(monkeypatch, tmp_path):
 def test_restart_that_never_drops_fails(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="never dropped"):
         run(monkeypatch, tmp_path, FakeClient(drop_on_restart=False), restart=True)
+
+
+def test_a_lost_link_after_the_press_is_no_restart(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit, match="no proof of a restart"):
+        run(monkeypatch, tmp_path, FakeClient(goodbye=False), restart=True)
 
 
 def test_capture_without_the_ratgdo_dump_fails(monkeypatch, tmp_path):
