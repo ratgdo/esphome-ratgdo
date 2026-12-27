@@ -44,24 +44,23 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandTy
   }
 }
 
-template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_() {
+template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_(uint32_t now) {
   // The emulation's slot timer can run before loop() has settled the front
-  auto cmd = this->settle_front_();
+  auto cmd = this->settle_front_(now);
   if (!cmd) {
     return false;
   }
   this->pending_tx_.pop();
-  this->host_()->on_send(cmd.value());
+  this->host_()->on_send(cmd.value(), now);
   // A press sets it and its release clears it: settle_front_() lets no second press out in between
   this->held_ ^= held_bit(cmd.value());
-  this->enqueue_command_pair_(cmd.value());
+  this->enqueue_command_pair_(cmd.value(), now);
   this->host_()->send_byte(static_cast<uint8_t>(cmd.value()));
   return true;
 }
 
-template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(CommandType cmd) {
+template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(CommandType cmd, uint32_t now) {
   auto &host = *this->host_();
-  auto now = millis();
   CommandType release;
   uint32_t delay;
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
@@ -87,11 +86,11 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
   host.enqueue_transmit_(release, now + delay);
 }
 
-template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_() {
+template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_(uint32_t now) {
   // More than one press can have to wait
   while (!this->pending_tx_.empty()) {
     const auto [cmd, time] = this->pending_tx_.front();
-    if (!due_by(time, millis())) {
+    if (!due_by(time, now)) {
       break;
     }
     if (cmd == CommandType::TOGGLE_DOOR_PRESS && this->host_()->door_press_ruled_out()) {
@@ -101,21 +100,17 @@ template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_fro
       return cmd;
     }
     this->pending_tx_.pop();
-    this->enqueue_transmit_(cmd, millis() + PRESS_RETRY_MS);
+    this->enqueue_transmit_(cmd, now + PRESS_RETRY_MS);
   }
   return {};
 }
 
-template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_() {
+template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_(uint32_t now) {
   auto &host = *this->host_();
-  auto tx_cmd = this->settle_front_();
-  if (!tx_cmd) {
-    return;
-  }
-  const uint32_t now = millis();
-  if ((now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS &&
+  auto tx_cmd = this->settle_front_(now);
+  if (tx_cmd && (now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS &&
       !(host.flags_.is_0x37_panel && *tx_cmd == CommandType::TOGGLE_LOCK_PRESS) && !host.emulating()) {
-    this->do_transmit_if_pending_();
+    this->do_transmit_if_pending_(now);
   }
 }
 
