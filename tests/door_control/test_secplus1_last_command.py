@@ -896,12 +896,53 @@ def test_door_someone_stops_after_a_stop_turned_it_stays_stopped(sp1: Door) -> N
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
+@pytest.mark.parametrize("after", [0, 300, 600, 900, 1200, 2000, 3000, 4000])
 @open_or_close
 def test_command_after_a_stop_that_sent_the_door_down_wins(
+    sp1: Door, model, last, wanted: str, after: int
+) -> None:
+    opener = _stopped_at_the_top(sp1, model)
+    opener.run(after)
+    last(sp1)
+    opener.ends(wanted)
+
+
+def test_stop_that_turned_the_door_up_stops_it_with_the_beam_blocked(sp1: Door) -> None:
+    """The beam is blocked before the Stop's second press: the user asked for the Stop."""
+    opener = ReversingOpener(sp1.obstruction_sensor())
+    sp1.close()
+    opener.run(3000)
+    sp1.stop()
+    opener.run(100)
+    opener.expect("OPENING", "CLOSING", presses=2)
+    sp1.pin(True)
+    opener.ends("STOPPED")
+    assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+def test_stop_whose_press_waits_while_the_door_closes_leaves_it_closed(
+    sp1: Door,
+) -> None:
+    """The press could only open it again."""
+    opener = ToggleOpener(sp1)
+    sp1.close()
+    opener.run(3000)
+    sp1.stop()
+    opener.position, opener.direction = 0, 0
+    opener.run(2 * POLL_MS, busy=True)
+    opener.ends("CLOSED")
+    assert opener.presses == 1, sp1.trace(opener.mark)
+
+
+@open_or_close
+def test_command_behind_a_stop_that_waits_while_the_door_opens_wins(
     sp1: Door, last, wanted: str
 ) -> None:
-    opener = _stopped_at_the_top(sp1)
+    opener = _opening(sp1)
+    sp1.stop()
     last(sp1)
+    opener.position, opener.direction = FULL, 0
+    opener.run(2 * POLL_MS, busy=True)
     opener.ends(wanted)
 
 

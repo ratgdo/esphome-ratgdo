@@ -275,6 +275,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     // Not on the way up: with the beam blocked, that would hold back a Stop the user asked for
     door.correcting_ |= closes;
     door.toggle_door_(DoorAction::STOP);
+    if (closes && door.parent_()->door_pending_ == DoorPending::STOP) {
+      // It can turn the door up again: a new command must not wait for it to stop
+      door.parent_()->clear_pending_();
+    }
   }
   // Run action once a report answers the press that is out, or none can any more
   void wait_for_answer_(DoorAction action);
