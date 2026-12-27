@@ -49,15 +49,20 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
     assert sp1.states(m) == ["OPENING"]
 
 
-def test_closed_at_rest_0x51(sp1: Door) -> None:
-    """Some openers report 0x51 for closed at rest (#582)."""
-    sp1.status(0x51).status(0x51)
-    assert sp1.state == "CLOSED"
+@pytest.mark.parametrize(("most", "some"), [(0x51, 0x55), (0xB1, 0xB5)])
+def test_a_closed_door_that_mostly_reports_001_stays_closed(
+    sp1: Door, most: int, some: int
+) -> None:
+    """Two openers at rest at CLOSED answer about 93% of the polls with 0x51 or 0xB1 (#582)."""
+    m = sp1.mark()
+    for _ in range(3):
+        sp1.status(most).status(most).status(some).status(some)
+    assert sp1.states(m) == ["CLOSED"]
 
 
 def test_0x11_is_opening_not_closed(sp1: Door) -> None:
     """Bit 4 alone does not mean closed at rest: an open the opener reports as 0x11 for the whole
-    travel shows OPENING, not CLOSED then OPEN (#730). Only 0x51 is closed at rest (#582).
+    travel shows OPENING, not CLOSED then OPEN (#730). Only 0x51 and 0xB1 are closed at rest (#582).
     """
     sp1.opener("CLOSED")
     m = sp1.mark()
@@ -421,7 +426,7 @@ def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
 )
 def test_status_low_bits_set_the_state(sp1: Door, resp: int, state: str) -> None:
     """#171: the low three bits of a QUERY_DOOR_STATUS response are the door state; the upper bits
-    are ignored (except 0x51, closed at rest)."""
+    are ignored (except 0x51 and 0xB1, closed at rest)."""
     sp1.status(resp).status(resp)
     assert sp1.state == state, sp1.trace()
 
