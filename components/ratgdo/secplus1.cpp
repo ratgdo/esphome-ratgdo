@@ -35,8 +35,10 @@ void Secplus1::loop() {
   if (rx_cmd) {
     this->handle_command_(rx_cmd.value());
   }
-  this->transmit_if_due_();
-  this->timed_loop();
+  // After the bytes are read: an age counted up to an older time would wrap
+  const uint32_t now = millis();
+  this->transmit_if_due_(now);
+  this->timed_loop(now);
 }
 
 void Secplus1::dump_config() {
