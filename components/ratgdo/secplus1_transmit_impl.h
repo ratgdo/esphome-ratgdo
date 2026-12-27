@@ -44,23 +44,18 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandTy
   }
 }
 
-template<typename Host> void Secplus1Transmit<Host>::send_front_(CommandType cmd, uint32_t now) {
-  this->pending_tx_.pop();
-  this->host_()->on_send(cmd, now);
-  // A press sets it and its release clears it: settle_front_() lets no second press out in between
-  this->held_ ^= held_bit(cmd);
-  this->enqueue_command_pair_(cmd, now);
-  this->host_()->send_byte(static_cast<uint8_t>(cmd));
-}
-
-template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_() {
-  // The slot timer can run before loop() has settled the front
-  const uint32_t now = millis();
+template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_(uint32_t now) {
+  // The emulation's slot timer can run before loop() has settled the front
   auto cmd = this->settle_front_(now);
   if (!cmd) {
     return false;
   }
-  this->send_front_(*cmd, now);
+  this->pending_tx_.pop();
+  this->host_()->on_send(cmd.value(), now);
+  // A press sets it and its release clears it: settle_front_() lets no second press out in between
+  this->held_ ^= held_bit(cmd.value());
+  this->enqueue_command_pair_(cmd.value(), now);
+  this->host_()->send_byte(static_cast<uint8_t>(cmd.value()));
   return true;
 }
 
@@ -115,7 +110,7 @@ template<typename Host> void Secplus1Transmit<Host>::transmit_if_due_(uint32_t n
   auto tx_cmd = this->settle_front_(now);
   if (tx_cmd && (now - this->last_tx_) > TX_GAP_MS && (now - host.last_rx_) > RX_QUIET_MS &&
       !(host.flags_.is_0x37_panel && *tx_cmd == CommandType::TOGGLE_LOCK_PRESS) && !host.emulating()) {
-    this->send_front_(*tx_cmd, now);
+    this->do_transmit_if_pending_(now);
   }
 }
 

@@ -81,10 +81,7 @@ template<typename Host> class Secplus1Transmit {
   void enqueue_transmit_(CommandType cmd, uint32_t time);
   // A press not sent yet is called off
   void remove_transmit_(CommandType press) { this->pending_tx_.remove(press); }
-  // For a slot of the emulated panel. False if no byte is due
-  bool do_transmit_if_pending_();
-  // cmd, which settle_front_() returned, goes out
-  void send_front_(CommandType cmd, uint32_t now);
+  bool do_transmit_if_pending_(uint32_t now);
   // cmd's bit in held_, set while a door or lock press is out and its release is not: the opener
   // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and
   // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)

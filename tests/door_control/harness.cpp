@@ -1179,8 +1179,9 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
     if (busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
-    h->protocol_.transmit_if_due_(esphome::millis());
-    h->protocol_.timed_loop(esphome::millis());
+    const uint32_t now = esphome::millis();
+    h->protocol_.transmit_if_due_(now);
+    h->protocol_.timed_loop(now);
     h->advance(1);
   }
 }
