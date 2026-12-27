@@ -6,8 +6,8 @@ The wall control keeps asking the opener for its state, and the opener answers. 
 
 - [The wires](#the-wires)
 - [The messages](#the-messages)
-- [Buttons](#buttons)
 - [Questions and answers](#questions-and-answers)
+- [Buttons](#buttons)
 - [Wall controls](#wall-controls)
 - [Example](#example)
 - [Not settled yet](#not-settled-yet)
@@ -24,38 +24,10 @@ The wall control keeps asking the opener for its state, and the opener answers. 
 
 There are two kinds:
 
-- **A button** is one byte, and the opener doesn't answer it.
 - **A question** is one byte, and the opener answers with one byte. The answer starts almost immediately, so both together take about 20 ms.
+- **A button** is one byte, and the opener doesn't answer it.
 
 Nothing is scrambled, and there is no rolling code or sender's ID. The only check for damage is the parity bit, so wrong bytes do get through. Wait for the same answer twice before believing it.
-
-## Buttons
-
-| Button | Pressed | Released |
-| --- | --- | --- |
-| Door | `0x30` | `0x31` |
-| Light | `0x32` | `0x33` |
-| Lock out remotes | `0x34` | `0x35` |
-
-A digital wall control sends these by itself when someone presses a button. Plain push buttons and remotes send no message on the wires, so what they do only shows up in the opener's next answers.
-
-Every press needs its release before the next press. Otherwise the opener can take two presses for one long one.
-
-**Door:** what a press does depends on the door:
-
-| Door | What a press does |
-| --- | --- |
-| Closed | Opens it |
-| Open | Closes it |
-| Opening | Stops it |
-| Closing | Stops it or sends it back up, depending on the opener |
-| Stopped partway | Usually sends it the other way from its last move |
-
-**Light:** send the release at least twice, as wall controls do. After a single one, some openers [change the light back](https://github.com/ratgdo/esphome-ratgdo/pull/647) 1 to 2 seconds later.
-
-**Lock:** each press changes it, so check the state first.
-
-**Motion:** there is no message for it. A wall control that sees motion presses the light button, so the two look the same.
 
 ## Questions and answers
 
@@ -100,6 +72,34 @@ After a short break, one opener kept answering `0x04` [for about 10 seconds](htt
 | `0x08` | Remotes are **not** locked out |
 
 With the remotes allowed, recorded answers are `0x58` with the light off and `0x5C` with it on. After a press, the answer can show the old state for about a second.
+
+## Buttons
+
+| Button | Pressed | Released |
+| --- | --- | --- |
+| Door | `0x30` | `0x31` |
+| Light | `0x32` | `0x33` |
+| Lock out remotes | `0x34` | `0x35` |
+
+A digital wall control sends these by itself when someone presses a button. Plain push buttons and remotes send no message on the wires, so what they do only shows up in the opener's next answers.
+
+Every press needs its release before the next press. Otherwise the opener can take two presses for one long one.
+
+**Door:** what a press does depends on the door:
+
+| Door | What a press does |
+| --- | --- |
+| Closed | Opens it |
+| Open | Closes it |
+| Opening | Stops it |
+| Closing | Stops it or sends it back up, depending on the opener |
+| Stopped partway | Usually sends it the other way from its last move |
+
+**Light:** send the release at least twice, as wall controls do. After a single one, some openers [change the light back](https://github.com/ratgdo/esphome-ratgdo/pull/647) 1 to 2 seconds later.
+
+**Lock:** each press changes it, so check the state first.
+
+**Motion:** there is no message for it. A wall control that sees motion presses the light button, so the two look the same.
 
 ## Wall controls
 
