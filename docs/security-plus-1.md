@@ -50,7 +50,7 @@ The last three bits of the answer to `0x38` are the door:
 | `101` (5) | Closed | `0x55` |
 | `110` (6) | Stopped while it was opening | `0x06` |
 
-The difference between the two stopped answers fits every recording so far, but those come from only a few openers.
+The difference between the two stopped answers fits every recording that shows which way the door was moving, but those come from only a few openers.
 
 What the other bits mean isn't known, and they can change from one move to the next on the same opener.
 
