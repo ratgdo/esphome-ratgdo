@@ -129,7 +129,7 @@ Some openers ignore a close when no obstruction sensors are connected, and some 
 | `0x084` | The beam changed | From opener | `byte2`: `0x08` when it breaks, `0x01` once it has been broken for about 4 seconds, both (`0x09`) if it breaks again then, 0 when it clears |
 | `0x085` | Follows `0x084` | From opener | `byte2`: `0x20` if the opener refused to close because the beam was blocked. It stays set until the door has closed |
 
-Some openers send 0 in `0x084` both when the beam breaks and when it clears.
+When the opener refuses a close, it can send `0x084` with 0 while the beam is still blocked, followed by `0x08` and `0x01` again. Some openers send 0 in `0x084` both when the beam breaks and when it clears.
 
 ### Backup battery
 
@@ -183,7 +183,7 @@ While it counts down, the opener sends the time left about once a minute.
 
 When the beam is blocked for about 4 seconds, `0x0d` or `0x0e` comes together with the `0x084` that has `byte2` `0x01`. A normal state follows when the beam clears: `0x02` or `0x0c` with auto close on, `0x09` with it off. gdolib reads `0x0e` as a blocked beam and `0x09` as a clear one, which only works while auto close is off.
 
-The opener sends `0x0a0` itself when the countdown starts, and again about 10 seconds before it ends, to check that a wall control is there. If nothing answers with `0x0a1` and `byte1` `0x01`, it turns auto close off.
+The opener sends `0x0a0` itself when the countdown starts, and may send it again about 10 seconds before it ends, to check that a wall control is there. Answer each one with `0x0a1` and `byte1` `0x01`. If none is answered, it turns auto close off when the countdown ends and doesn't close the door.
 
 ### Paired devices
 
