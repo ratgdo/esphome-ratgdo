@@ -27,7 +27,10 @@ template<typename Door> void SecplusEncoderHooks<true>::learn_direction(Door &do
   if (wrong_way) {
     door.turn_direction_around_();
   }
-  decltype(door.protocol_)::encoder_direction_learned(door, wrong_way);
+  if (wrong_way || !door.encoder_.direction_known()) {
+    door.encoder_.set_direction_known();
+    door.encoder_save_();
+  }
 }
 
 template<typename Door> void SecplusEncoderHooks<true>::encoder_direction_reported(Door &door, DoorState state) {

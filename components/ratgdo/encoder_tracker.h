@@ -13,7 +13,7 @@ namespace esphome::ratgdo {
 // int16_t is sufficient: typical travel is 12-18 pulses so even with decades
 // of floating-bound drift the values stay well within ±32767.
 struct __attribute__((packed)) RATGDOEncoderSettings {
-  // min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ 2.0 learned (dry contact
+  // min_calibrated: bit 0 the end, bits 1 and 2 the direction Security+ learned (dry contact
   // boards restore theirs from the Encoder Reverse switch). A calibration saved before had 0 or 1
   // there: the direction unknown
   static constexpr uint8_t CALIBRATED = 1 << 0;
@@ -230,7 +230,7 @@ class EncoderTracker {
     s.max = this->max_;
     s.last = this->last_;
     s.min_calibrated = this->min_cal_;
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
     if (this->dir_known_) {
       s.min_calibrated |=
           RATGDOEncoderSettings::DIRECTION_KNOWN | (this->reverse_ ? RATGDOEncoderSettings::REVERSE : 0);
@@ -245,7 +245,7 @@ class EncoderTracker {
     this->last_ = saved.last;
     this->min_cal_ = (saved.min_calibrated & RATGDOEncoderSettings::CALIBRATED) != 0;
     this->max_cal_ = (saved.max_calibrated & RATGDOEncoderSettings::CALIBRATED) != 0;
-#ifdef PROTOCOL_SECPLUSV2
+#if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
     this->dir_known_ = (saved.min_calibrated & RATGDOEncoderSettings::DIRECTION_KNOWN) != 0;
     this->reverse_ = (saved.min_calibrated & RATGDOEncoderSettings::REVERSE) != 0;
 #endif
@@ -334,8 +334,6 @@ class EncoderTracker {
   // The opener reports a move, and the steps the count has gone since, up or down
   void move_reported() { this->report_count_ = this->last_; }
   int steps_since_report() const { return this->last_ - this->report_count_; }
-#endif
-#ifdef PROTOCOL_SECPLUSV2
   bool direction_known() const { return this->dir_known_; }
   void set_direction_known() { this->dir_known_ = true; }
 #endif
@@ -373,11 +371,9 @@ class EncoderTracker {
   bool max_cal_ : 1 {false};
   bool first_update_ : 1 {true};  // the saved count is not checked yet
   bool position_stop_pending_ : 1 {false};
-#ifdef PROTOCOL_SECPLUSV2
-  bool dir_known_ : 1 {false};  // reverse_ learned from a move, now or before the boot
-#endif
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-  bool dir_new_ : 1 {false};  // travel_dir_ was latched since the opener's last report
+  bool dir_known_ : 1 {false};  // reverse_ learned from a move, now or before the boot
+  bool dir_new_ : 1 {false};    // travel_dir_ was latched since the opener's last report
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   bool starting_ : 1 {false};  // press_starts(). Here it fills the bit left before the two-bit fields
