@@ -126,7 +126,7 @@ Useful entry points:
 | `components/ratgdo/secplus_uart.h`             | `SecplusUart`: the UART driver both Security+ classes hold, and on ESP8266 the `uart:` block it gets; a base of `Secplus1` and `Secplus2` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
-| `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte, with timer1's non-maskable interrupt; compiled only there |
+| `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte or during a dry contact press, with timer1's non-maskable interrupt; compiled only there |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
 | `components/ratgdo/ratgdo_state.h`             | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
 | `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |

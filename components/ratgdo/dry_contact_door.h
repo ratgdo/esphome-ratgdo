@@ -15,6 +15,8 @@ namespace esphome::ratgdo::dry_contact {
 
 // How long door_action() holds an output: a press of the single button, or of the open or close input
 static constexpr uint32_t PRESS_MS = 500;
+// When LineRelease ends a press if the chip hangs. One the main loop ends late is still a press, so it can be cut off
+static constexpr uint32_t RELEASE_AFTER_MS = PRESS_MS + 150;
 // How long the outputs stay released after a press before the next one: an opener counts a rise as
 // a new press only after the line has been low a while (a Genie CM7600IC missed one after 50 ms,
 // and counted it after 100 ms)

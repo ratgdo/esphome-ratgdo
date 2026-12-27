@@ -196,6 +196,22 @@ def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> 
     ], dry.trace(m)
 
 
+def test_a_hang_releases_the_outputs_only_during_a_press(dry: Door) -> None:
+    """On an ESP8266 the timer that releases the outputs in a hang runs from the press to its release,
+    and again for the press that waited.
+    """
+    stopped_mid_close(dry)
+    assert not dry.line_release_armed
+    dry.close().wait(300).stop()
+    assert dry.line_release_armed
+    dry.wait(PRESS_MS - 300)
+    assert not dry.line_release_armed
+    dry.wait(PRESS_RELEASE_MS)
+    assert dry.line_release_armed
+    dry.wait(PRESS_MS)
+    assert not dry.line_release_armed
+
+
 def test_three_commands_in_one_press_send_only_the_last(dry: Door) -> None:
     """The last press wins: a Toggle while a Stop waits for the Close's press replaces the Stop,
     so the opener sees the Close and the Toggle, not the whole sequence.
