@@ -108,8 +108,6 @@ class RATGDOComponent : public Component,
   SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
 
-  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
-  float full_move_start{-1};
   SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED> opening_duration{0};
   SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED> closing_duration{0};
 
@@ -119,7 +117,7 @@ class RATGDOComponent : public Component,
 
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
-  uint32_t door_start_moving{0};
+  uint32_t door_start_moving{0};  // when the move under way began; 0 when none is timed (move_timed_())
   float door_start_position{DOOR_POSITION_UNKNOWN};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
@@ -261,6 +259,7 @@ class RATGDOComponent : public Component,
   struct {
     bool obstruction_sensor_detected : 1;
     bool move_to_position : 1;  // door_pending_position_'s move waits to go out (door_sent_())
+    bool full_move : 1;  // the move under way was seen leaving an end; at rest, the next one's start will be seen
 #ifdef PROTOCOL_DRYCONTACT
     bool wall_button_pending : 1;    // a read different from button_state is being debounced
     bool wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
