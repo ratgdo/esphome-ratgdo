@@ -1,0 +1,77 @@
+name: Firmware size
+
+# Builds a few boards with and without the pull request. "Firmware size comment" starts when this
+# one ends and posts the sizes, because a fork's own run cannot comment.
+
+on:
+  pull_request:
+    paths:
+      - 'components/**'
+      - '*.yaml'
+      - .github/workflows/firmware-size.yml
+
+concurrency:
+  group: firmware-size-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    name: Size of ${{ matrix.board }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Each protocol, the encoder and both chips
+        board:
+          - v25iboard
+          - v25iboard_enc
+          - v25iboard_secplusv1
+          - v25iboard_drycontact
+          - v32board
+    steps:
+      - name: Checkout the merge of the pull request and its base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # the merge and its parents, the first of them the base
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/requirements*.txt'
+
+      - name: Install dependencies
+        run: uv pip install --system -r requirements-test.txt
+
+      - name: Build the base, then the pull request
+        # In one folder with one ESPHome, so only the pull request can change the size; the second
+        # build compiles only what differs
+        env:
+          BOARD: ${{ matrix.board }}
+          ESPHOME_IDF_DEFAULT_TARGETS: esp32 # leaves out the RISC-V compiler
+        run: |
+          mkdir sizes
+          measure() {
+            git checkout --quiet --force "$2"
+            python3 scripts/update_refs_for_ci.py
+            esphome compile "$BOARD.yaml" | tee build.log
+            # The lines firmware_size_comment.py reads
+            grep -E '^(RAM|Flash): .*\(used [0-9]+ bytes from [0-9]+ bytes\)$' build.log > "sizes/$1.txt"
+          }
+          measure base HEAD^1
+          measure pull "$GITHUB_SHA"
+
+      - name: Keep the sizes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.board }}
+          path: sizes/
+          retention-days: 1  # read once, by the comment
