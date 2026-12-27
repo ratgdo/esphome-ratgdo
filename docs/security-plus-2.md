@@ -186,6 +186,8 @@ The opener sends `0x0a0` itself when the countdown starts, and again about 10 se
 
 The numbers in `0x30d` are one lower than in `0x307`, so 0 erases the remotes. No command is known that erases everything at once.
 
+The count of wall controls may include other devices on the wires, such as a ratgdo. One opener with a single known wall control and a ratgdo reports 2, but this isn't proven, and [other reports](https://github.com/ratgdo/esphome-ratgdo/issues/266) don't all fit it.
+
 ## Example
 
 Someone presses open on the wall control, and the opener reports that the door is opening. The IDs and rolling codes are made up.
@@ -217,6 +219,5 @@ Reading `data` in the first one from left to right: `01` is `byte2`, `01` is `by
 - **`0x391`, `0x392` and `0x393`:** these have been seen, but what they do isn't known. ratgdo calls the last two a ping and its reply; secplus calls them part of learning.
 - **Other bits in a status:** `byte1` `0x20`, and `byte2` `0x04` and `0x10`, aren't known.
 - **The release of a door press:** some European openers ignore door commands. One idea is that they want a new rolling code for the release, see [#703](https://github.com/ratgdo/esphome-ratgdo/issues/703).
-- **Paired wall controls:** the count may include other devices on the wires, such as a ratgdo.
 
 The sources are in the [overview](README.md#sources).
