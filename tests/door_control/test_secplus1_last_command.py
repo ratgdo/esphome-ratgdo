@@ -17,6 +17,7 @@ from .test_secplus1_open_then_close import (
     BUS_STEP,
     POLL_MS,
     TRAVEL_MS,
+    HeldPressOpener,
     ReversingOpener,
     ToggleOpener,
 )
@@ -885,6 +886,121 @@ def test_stop_at_the_bottom_stops_an_opener_that_reports_closed_before_it_acts(
     sp1.stop()
     opener.ends("STOPPED")
     assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+class LosesBytes(HeldPressOpener):
+    """A byte of the wall panel garbles one of ratgdo's, so the opener drops it. Without its release a
+    press is still held, and the opener does not see the next one."""
+
+    lost = ""  # the next such byte does not reach the opener
+
+    def _answer(self, byte: str, now: int) -> None:
+        if byte == self.lost:
+            self.lost = ""
+            return
+        super()._answer(byte, now)
+
+
+class LosesBytesReversing(LosesBytes, ReversingOpener):
+    pass
+
+
+@pytest.fixture(params=[LosesBytes, LosesBytesReversing], ids=["stops", "reverses"])
+def loses_bytes(request: pytest.FixtureRequest) -> type[LosesBytes]:
+    return request.param
+
+
+def _closing(sp1: Door, model: type[LosesBytes]) -> LosesBytes:
+    """The door has closed from half way for some seconds, and the opener misses the next press."""
+    opener = model(sp1, last_direction=1)
+    sp1.close()
+    opener.run(2000)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.lost = "30"
+    return opener
+
+
+LOST_STOP = "the door closes after a Stop whose press was lost"
+
+
+@known_bug(LOST_STOP)
+@pytest.mark.parametrize(
+    "panel", [lambda door: door, Door.panel_0x37], ids=["other", "0x37"]
+)
+def test_stop_whose_press_is_lost_stops_the_closing_door(
+    sp1: Door, loses_bytes: type[LosesBytes], panel
+) -> None:
+    opener = _closing(panel(sp1), loses_bytes)
+    sp1.stop()
+    opener.ends("STOPPED")
+
+
+@known_bug(LOST_STOP)
+def test_stop_of_a_position_move_whose_press_is_lost_stops_the_closing_door(
+    sp1: Door, loses_bytes: type[LosesBytes]
+) -> None:
+    opener = loses_bytes(sp1.durations(12, 12), last_direction=-1, position=FULL)
+    sp1.position(0.6)
+    opener.run(1000)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.lost = "30"
+    opener.ends("STOPPED")
+
+
+@known_bug(LOST_STOP)
+@pytest.mark.parametrize(
+    ("model", "wanted"),
+    [(LosesBytes, "STOPPED"), (LosesBytesReversing, "OPEN")],
+    ids=["stops", "reverses"],
+)
+def test_stop_at_the_top_whose_release_is_lost_does_not_close_the_door(
+    sp1: Door, model: type[LosesBytes], wanted: str
+) -> None:
+    """The Stop's first press sends the door down, and the opener takes the second as the same press."""
+    opener = _opening(sp1, model)
+    opener.position, opener.direction = FULL, 0
+    opener.lost = "31"
+    sp1.stop()
+    opener.ends(wanted)
+
+
+@known_bug("the door closes, as the Open behind the Stop is dropped")
+def test_open_behind_a_stop_whose_press_is_lost_opens_the_door(
+    sp1: Door, loses_bytes: type[LosesBytes]
+) -> None:
+    opener = _closing(sp1, loses_bytes)
+    sp1.stop()
+    sp1.open()
+    opener.ends("OPEN")
+
+
+def test_close_behind_a_stop_whose_press_is_lost_closes_the_door(
+    sp1: Door, loses_bytes: type[LosesBytes]
+) -> None:
+    opener = _closing(sp1, loses_bytes)
+    sp1.stop()
+    sp1.close()
+    opener.ends("CLOSED")
+
+
+@pytest.mark.parametrize("after", [500, 1000, 1500])
+def test_door_someone_stops_after_a_lost_stop_stays_stopped(
+    sp1: Door, after: int
+) -> None:
+    opener = _closing(sp1, LosesBytes)
+    sp1.stop()
+    opener.run(after)
+    opener.wall_press()
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
+    opener = _closing(sp1, LosesBytes)
+    opener.deaf = True
+    sp1.stop()
+    opener.ends("CLOSED")
+    assert opener.presses <= 3, sp1.trace(opener.mark)  # the Close's press too
 
 
 def test_stop_whose_press_waits_while_the_door_opens_leaves_it_open(sp1: Door) -> None:
