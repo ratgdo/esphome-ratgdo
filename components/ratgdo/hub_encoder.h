@@ -13,14 +13,19 @@
 
 namespace esphome::ratgdo {
 
-// The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
-// a board without one
-template<bool FITTED> class HubEncoder {};
+// The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). A board without one
+// estimates the position from the time a move takes, and keeps only where the move began
+template<bool FITTED> class HubEncoder {
+ public:
+  float door_start_position{DOOR_POSITION_UNKNOWN};
+};
 
 // What DoorEncoder keeps in the hub: a member in DoorEncoder or DoorControl costs flash in every call, as their
 // this pointer is then no longer the component's
 template<> class HubEncoder<true> {
  public:
+  // The count gives the position: none is estimated, and this takes no RAM
+  static constexpr float door_start_position = DOOR_POSITION_UNKNOWN;  // NOLINT(readability-identifier-naming)
   // From the generated code, before any component's setup(): the steps wait for the hub's loop()
   void setup_encoder_pins(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b) { this->encoder_input_.setup(pin_a, pin_b); }
   // Dry contact: the Encoder Reverse switch, at boot and when it is switched. After the latter

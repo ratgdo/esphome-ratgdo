@@ -114,7 +114,6 @@ class RATGDOComponent : public Component,
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
   uint32_t door_start_moving{0};  // when the move under way began; 0 when none is timed (move_timed_())
-  float door_start_position{DOOR_POSITION_UNKNOWN};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }

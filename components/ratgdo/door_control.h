@@ -9,9 +9,6 @@
 
 namespace esphome::ratgdo {
 
-// door_position and door_start_position before anything is known
-const float DOOR_POSITION_UNKNOWN = -1.0;
-
 // The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
 // the calls into it are resolved at compile time: RATGDOComponent on the device. The state still

@@ -103,7 +103,7 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
     this->freeze_estimate_();
   }
   host.door_start_moving = began_ms;
-  if (!this->position_measured_()) {
+  if constexpr (!DoorControl::position_measured()) {
     host.door_start_position = host.door_position;
     if (this->duration_(to == DoorState::OPENING) != 0) {
       host.schedule_door_position_sync();
@@ -629,7 +629,7 @@ template<typename Host> void DoorControl<Host>::schedule_door_position_sync() {
 
 template<typename Host> bool DoorControl<Host>::door_position_update() {
   auto &host = *this->host_();
-  if (this->position_measured_()) {
+  if (DoorControl::position_measured()) {
     return false;
   }
   const DoorState door_state = *host.door_state;
@@ -674,7 +674,7 @@ template<typename Host> void DoorControl<Host>::end_timed_move_() {
   ESP_LOGD(TAG, "Cancelling position callbacks");
   host.cancel_move_stop_();
   host.door_start_moving = 0;
-  if (!this->position_measured_()) {
+  if constexpr (!DoorControl::position_measured()) {
     host.cancel_interval(INTERVAL_POSITION_SYNC);
     host.door_start_position = DOOR_POSITION_UNKNOWN;
   }

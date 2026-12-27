@@ -536,7 +536,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   float door_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
-  float door_start_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<MotorState, false> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
   SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
@@ -672,7 +671,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // What DoorControl asks DoorEncoder, for test_door_encoder.py
   using DoorEncoder<FakeHost>::report_received_;
   using DoorEncoder<FakeHost>::move_times_;
-  using DoorEncoder<FakeHost>::position_measured_;
+  using DoorEncoder<FakeHost>::position_measured;
   using DoorEncoder<FakeHost>::stop_wait_ms_;
   using DoorEncoder<FakeHost>::press_sent_;
   using DoorEncoder<FakeHost>::position_stop_sent_;
@@ -929,7 +928,7 @@ const char *dc_events() {
 int de_report_received(FakeHost *h, int state) { return h->report_received_(static_cast<DoorState>(state)); }
 uint32_t de_move_began(FakeHost *h, uint32_t now) { return h->move_times_(now).began_ms; }
 uint32_t de_move_arrived(FakeHost *h, uint32_t now) { return h->move_times_(now).arrived_ms; }
-int de_position_measured(FakeHost *h) { return h->position_measured_(); }
+int de_position_measured(FakeHost *h) { return h->position_measured(); }
 uint32_t de_stop_wait_ms(FakeHost *h, uint32_t answer_ms) { return h->stop_wait_ms_(answer_ms); }
 void de_press_sent(FakeHost *h, int action) { h->press_sent_(static_cast<esphome::ratgdo::DoorAction>(action)); }
 void de_position_stop_sent(FakeHost *h) { h->position_stop_sent_(); }

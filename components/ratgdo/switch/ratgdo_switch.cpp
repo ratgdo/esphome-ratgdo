@@ -16,7 +16,7 @@ static_assert(REVERSE_ENCODER_KEY == 0xc6159a5c);
 void RATGDOSwitch::dump_config() {
   LOG_SWITCH("", "RATGDO Switch", this);
 #ifdef RATGDO_USE_ENCODER
-  if (this->switch_type_ == SwitchType::RATGDO_REVERSE_ENCODER) {
+  if (this->pin_ == nullptr) {
     ESP_LOGCONFIG(TAG, "  Type: Reverse Encoder");
     return;
   }
@@ -26,7 +26,7 @@ void RATGDOSwitch::dump_config() {
 
 void RATGDOSwitch::setup() {
 #ifdef RATGDO_USE_ENCODER
-  if (this->switch_type_ == SwitchType::RATGDO_REVERSE_ENCODER) {
+  if (this->pin_ == nullptr) {
     this->pref_ = global_preferences->make_preference<bool>(REVERSE_ENCODER_KEY);
     bool stored = false;
     if (!this->pref_.load(&stored)) {
@@ -43,7 +43,7 @@ void RATGDOSwitch::setup() {
 
 void RATGDOSwitch::write_state(bool state) {
 #ifdef RATGDO_USE_ENCODER
-  if (this->switch_type_ == SwitchType::RATGDO_REVERSE_ENCODER) {
+  if (this->pin_ == nullptr) {
     if (!this->pref_.save(&state)) {
       ESP_LOGW(TAG, "Failed to save reverse_encoder preference.");
       return;

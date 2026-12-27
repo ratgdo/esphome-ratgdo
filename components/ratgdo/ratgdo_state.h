@@ -21,6 +21,9 @@
 
 namespace esphome::ratgdo {
 
+// door_position and door_start_position before anything is known
+const float DOOR_POSITION_UNKNOWN = -1.0;
+
 ENUM(DoorState, uint8_t, (UNKNOWN, 0), (OPEN, 1), (CLOSED, 2), (STOPPED, 3), (OPENING, 4), (CLOSING, 5))
 // A door at an end or on its way there
 inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
