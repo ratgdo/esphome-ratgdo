@@ -3,8 +3,6 @@
 #include "../ratgdo_state.h"
 #include "esphome/core/log.h"
 
-#include <algorithm>
-
 namespace esphome::ratgdo {
 
 using namespace esphome::cover;
@@ -37,8 +35,8 @@ void RATGDOCover::on_door_state(DoorState state) {
     this->position = state == DoorState::OPEN ? COVER_OPEN : COVER_CLOSED;
   } else {
     this->position = this->parent_->door_position;
-    if (state != DoorState::UNKNOWN) {
-      this->position = std::max(this->position, LEFT_CLOSED);
+    if (state != DoorState::UNKNOWN && this->position < LEFT_CLOSED) {
+      this->position = LEFT_CLOSED;
     }
   }
   if (moving) {
