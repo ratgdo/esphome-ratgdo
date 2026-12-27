@@ -38,7 +38,7 @@ NUMBER_RANGES = {
     "closing_delay": (0.0, 60.0, 1),
     "target_distance_measurement": (5, 3500, 1),
 }
-TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")
+TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")  # ty: ignore[unknown-argument]
 
 # Types the hub feeds back, each through one generated function passed to the hub's
 # set_<type>_publisher(); the others only set the hub
