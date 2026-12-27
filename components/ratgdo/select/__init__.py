@@ -21,6 +21,7 @@ from .. import (
     TTC_STATE_PUBLISHER,
     add_entity_dump,
     configured_types,
+    filter_source_files_from_types,
     ratgdo_ns,
     type_requirements,
     unique_type_validator,
@@ -40,9 +41,9 @@ TTC_LIMIT_OPTIONS = [
 publish_ttc_limit_option = ratgdo_ns.publish_ttc_limit_option
 
 
-def FILTER_SOURCE_FILES() -> list[str]:
-    """The auto close time select's source only when that select is configured."""
-    return [] if CONF_TTC_LIMIT in configured_types("select") else ["ratgdo_select.cpp"]
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "select", {"ratgdo_select.cpp": {CONF_TTC_LIMIT}}
+)
 
 
 def get_log_level_options() -> list[str]:
