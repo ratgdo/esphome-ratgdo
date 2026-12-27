@@ -46,13 +46,11 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void received(ObstructionState obstruction_state);
   // A beam pin reading; a clear one (pulses) shows the sensor is wired
   void pin_obstruction(bool obstructed);
-  // One obstruction check from ObstructionInput::loop() at now: pulses counted over elapsed_ms, awake when
+  // One obstruction check from ObstructionInput::loop(): pulses counted over elapsed_ms, awake when
   // the sensor has not read asleep for the last ASLEEP_SETTLE_MS, and line_high reads the line when
   // no pulse came. gap_us as in ObstructionInput. Returns whether the sensor read asleep
   template<typename ReadLine>
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
-                         ReadLine &&line_high) {
-    protocol_t<Host>::obstruction_checked(*this->host_(), now);
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, ReadLine &&line_high) {
     bool asleep = false;
     if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake)) {
       this->pin_obstruction(true);

@@ -136,14 +136,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
   // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
-  // The opener's answer ages out once its polls stop
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
-    // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    auto &protocol = door.protocol_;
-    if (protocol.flags_.obstruction_opener && protocol.obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
-      protocol.drop_opener_obstruction();
-    }
-  }
   template<typename Door>
   static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door &door, bool obstructed);
 
@@ -167,10 +159,14 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // A command from the transmit queue goes out
   void on_send(CommandType cmd);
   // From loop()
-  void button_loop() {
+  void timed_loop() {
     const uint32_t now = millis();
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
+    // The opener's answer ages out once its polls stop. Its age wraps in 16 bits only after 65 s
+    if (this->flags_.obstruction_opener && this->obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
+      this->drop_opener_obstruction();
+    }
   }
   // The door press is the next byte to go out. True if the blocked beam rules it out (beam_rules_out()), however long
   // it waited: it has left the queue then

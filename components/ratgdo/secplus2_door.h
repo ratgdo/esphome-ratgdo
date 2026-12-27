@@ -90,7 +90,6 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // The pin counts alone once detected: shown as it is, and none ages out
-  template<typename Door> static void obstruction_checked(Door &, uint32_t) {}
   template<typename Door> static ObstructionState pin_obstruction_state(Door &, bool obstructed) {
     return obstruction_for(obstructed);
   }

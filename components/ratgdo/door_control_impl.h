@@ -195,9 +195,7 @@ template<typename Host> void DoorControl<Host>::clear_pending_() {
 
 template<typename Host> void DoorControl<Host>::drop_move_() {
   auto &host = *this->host_();
-  if (!protocol_t<Host>::toggle_pending(host)) {
-    this->clear_pending_();
-  }
+  protocol_t<Host>::toggle_pending(host);
   host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
   protocol_t<Host>::direction_intended(host, 0);  // nothing left to correct
 }

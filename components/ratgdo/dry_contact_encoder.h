@@ -61,7 +61,7 @@ class DryContactEncoder : public NoPressPlanning {
   static bool __attribute__((noinline)) correction_goes_way(Door &door, DoorPending next, DoorAction cancelled);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correction_called_off(Door &door);
   template<typename Door> static inline void ESPHOME_ALWAYS_INLINE correct_direction(Door &door);
-  template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
+  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   template<typename Door> static void door_state_changing(Door &door, DoorState, uint32_t) {
     door.encoder_.clear_starting();
   }

@@ -129,7 +129,6 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   }
   // The pin is the only source: shown as it is, and none ages out. A sensor that trips while the door
   // closes makes the opener reverse it
-  template<typename Door> static void obstruction_checked(Door &, uint32_t) {}
   template<typename Door> static ObstructionState pin_obstruction_state(Door &door, bool obstructed);
   // A press went out, at once or once the one before it released: what it does to the door is
   // recorded and its timers start now, so one called off unsent leaves nothing to undo

@@ -948,15 +948,14 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake,
                          const std::function<bool()> &line_high) {
     this->made = true;
     this->out[0] = pulses;
     this->out[1] = elapsed_ms;
     this->out[2] = awake;
     this->out[3] = line_high();
-    this->out[4] = now;
-    this->out[5] = gap_us;
+    this->out[4] = gap_us;
     return this->asleep;
   }
 };
@@ -1113,8 +1112,10 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 // One obstruction check, as ObstructionInput::loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
-  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
-                              [line_high]() { return line_high != 0; });
+#ifdef PROTOCOL_SECPLUSV1
+  h->protocol_.timed_loop();  // which loop() runs more often than the check
+#endif
+  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
@@ -1172,7 +1173,7 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
     h->protocol_.transmit_if_due_();
-    h->protocol_.button_loop();
+    h->protocol_.timed_loop();
     h->advance(1);
   }
 }
