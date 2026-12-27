@@ -4,7 +4,7 @@ follows the order preferences are made in.
 set_encoder_sensor() and setup_encoder_sensor() each make a preference for it, and only the second is
 saved to. The real functions run against stubs/esphome/core/preferences.h, which loads as ESPHome
 2026.12 does (from the preference's own place) or as 2027.1.0 does (looks for the value everywhere,
-and moves it to that place). a Security+ build saves the encoder's direction too.
+and moves it to that place). A Security+ build saves the encoder's direction too.
 """
 
 from __future__ import annotations
