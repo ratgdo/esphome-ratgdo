@@ -400,6 +400,19 @@ def test_saved_wrong_direction_is_put_right_and_saved(
     assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
 
 
+def test_direction_an_old_calibration_lacks_is_saved_once(
+    door: Door, wiring: Wiring
+) -> None:
+    """A calibration saved before the direction was: the first reported move teaches and saves
+    it, and the next one, the other way, saves nothing."""
+    door.load(0, 100, wiring.at(0), True, True).received("CLOSED").wait(1000)
+    m = door.mark()
+    door.steps(2, wiring.up, 150).received("OPENING").steps(20, wiring.up, 150)
+    assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
+    door.steps(5, -wiring.up, 150).received("CLOSING").steps(5, -wiring.up, 150)
+    assert len(door.since(m, "save")) == 1, door.trace(m)
+
+
 def test_first_move_after_a_restart_shows_the_right_position(
     door: Door, wiring: Wiring
 ) -> None:

@@ -11,7 +11,7 @@ import ctypes
 
 import pytest
 
-from .door import Door, saved_calibration
+from .door import Door, saved_calibration, set_up
 
 UP = pytest.mark.parametrize("up", [+1, -1], ids=["normal", "reversed"])
 SECPLUS = pytest.mark.parametrize("variant", ["secplus1_enc", "secplus2_enc"])
@@ -66,7 +66,7 @@ def _secplus_full_moves_then_partway(d: Door, up: int) -> None:
     d.received("CLOSED").wait(AT_REST_MS)
     d.received("OPENING").wait(300).steps(STOPPED_AT, up, 150).received("STOPPED")
     d.wait(AT_REST_MS)
-    assert (d.state, d.door_position) == ("STOPPED", 0.42), d.trace()
+    set_up(d, (d.state, d.door_position) == ("STOPPED", 0.42))
 
 
 @UP
