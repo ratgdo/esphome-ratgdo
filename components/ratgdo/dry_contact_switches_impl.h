@@ -41,7 +41,7 @@ template<typename Door> void DryContactSwitches::limit_reported(Door &door, Door
   // The switch can release after the press that stopped the door went out. That report has just started a
   // position estimate, which is ended here
   if (door.door_command_pending() && door.protocol_.waiting_ != DoorAction::STOP) {
-    door.cancel_position_sync_callbacks();
+    door.end_timed_move_();
   }
 }
 
@@ -99,8 +99,8 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
         door.clear_pending_();
       }
       door.set_resolved_door_state(after);
-      if (await_limit) {                        // the open limit's switch has not released yet, and may never do
-        door.cancel_position_sync_callbacks();  // the position is still 100%: nothing to count
+      if (await_limit) {         // the open limit's switch has not released yet, and may never do
+        door.end_timed_move_();  // the position is still 100%: nothing to count
         door.protocol_.at_limit_ = DoorState::UNKNOWN;  // a late release is no new close
       }
     } else {
