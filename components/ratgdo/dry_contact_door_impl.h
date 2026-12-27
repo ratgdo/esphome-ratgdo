@@ -1,14 +1,12 @@
 #pragma once
 
-// Definitions for DryContactDoor (dry_contact_door.h). dry_contact.cpp defines
-// RATGDO_DRY_CONTACT_DOOR_IMPL and includes this once; the guard keeps it out of the main.cpp
-// ESPHome generates, which includes every header in the component. The including file supplies TAG
-// and the ESP_LOG macros. Host supplies ratgdo_ (door_state, received(),
-// door_command_removed(), set_timeout(), and for the wall button button_state, log_ignored_(),
-// input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and wall_button_ms_, and
-// for the presses output_gdo_pin_), discrete_open_pin_ and discrete_close_pin_ (digital_write()).
+// Definitions for DryContactDoor (dry_contact_door.h). Compiled once, by dry_contact.cpp, which supplies TAG and the
+// ESP_LOG macros.
+// Host supplies ratgdo_ (door_state, received(), door_command_removed(), set_timeout(), and for the wall button
+// button_state, log_ignored_(), input_gdo_pin_, flags_.wall_button_pending, flags_.wall_button_held_over and
+// wall_button_ms_, and for the presses output_gdo_pin_), discrete_open_pin_ and discrete_close_pin_ (digital_write()).
 
-#ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "beam_breaks_impl.h"
 #include "dry_contact_door.h"
@@ -150,4 +148,4 @@ template<typename Host> void DryContactDoor<Host>::write_outputs_(DoorAction act
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_DOOR_IMPL
+#endif  // RATGDO_IMPL

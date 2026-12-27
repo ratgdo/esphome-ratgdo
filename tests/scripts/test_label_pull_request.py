@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -170,3 +171,17 @@ def test_bots_pass_without_a_label(github) -> None:
     label_pull_request.main("someone:fix")
     assert github.calls == []
     assert github.status["state"] == "success"
+
+
+def test_api_asks_gh_about_this_repository(monkeypatch) -> None:
+    commands = []
+
+    def run(command: tuple[str, ...], **_: object) -> subprocess.CompletedProcess:
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 0, "[]")
+
+    monkeypatch.setattr(label_pull_request.subprocess, "run", run)
+    assert label_pull_request.api("pulls", "--paginate") == "[]"
+    assert commands == [
+        ("gh", "api", "repos/ratgdo/esphome-ratgdo/pulls", "--paginate")
+    ]

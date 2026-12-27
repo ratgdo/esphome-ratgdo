@@ -1,13 +1,12 @@
 #pragma once
 
-// DryContactDoor's code DoorControl calls, on every board: the press going out, the presses a blocked beam
-// rules out, the wall button and the opener's own reversal for an obstruction. What differs with an encoder
-// is asked of DryContactSource (dry_contact_switches.h, dry_contact_encoder.h). Compiled once, with DoorControl's
-// definitions, by door_control.cpp, which defines RATGDO_DRY_CONTACT_PRESSES_IMPL and supplies TAG (the guard
-// keeps them out of ESPHome's main.cpp). Door is the RATGDOComponent the press belongs to (the tests' FakeHost),
-// reached as DryContactDoor is its friend.
+// DryContactDoor's code DoorControl calls, on every board: the press going out, the presses a blocked beam rules out,
+// the wall button and the opener's own reversal for an obstruction. What differs with an encoder is asked of
+// DryContactSource (dry_contact_switches.h, dry_contact_encoder.h). Compiled once, with DoorControl's definitions, by
+// door_control.cpp, which supplies TAG. Door is the RATGDOComponent the press belongs to (the tests' FakeHost), reached
+// as DryContactDoor is its friend.
 
-#ifdef RATGDO_DRY_CONTACT_PRESSES_IMPL
+#ifdef RATGDO_IMPL
 
 #include "beam_rule.h"
 #include "dry_contact_door.h"
@@ -74,4 +73,4 @@ ObstructionState DryContactDoor<Host>::pin_obstruction_state(Door &door, bool ob
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_PRESSES_IMPL
+#endif  // RATGDO_IMPL

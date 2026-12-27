@@ -1,9 +1,8 @@
 #pragma once
 
-// Secplus2Door's definitions, included once by secplus2.cpp (the guard keeps them out of ESPHome's
-// main.cpp), which supplies TAG and the Host
+// Secplus2Door's definitions, compiled once, by secplus2.cpp, which supplies TAG and the Host
 
-#ifdef RATGDO_SECPLUS2_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "esphome/core/helpers.h"
 #include "secplus2_door.h"
@@ -33,7 +32,7 @@ template<typename Host> void Secplus2Door<Host>::motor_on_received_() {
 template<typename Host> void Secplus2Door<Host>::read_status_in_(uint32_t delay_ms) {
   auto *ratgdo = this->parent_();
   ratgdo->set_timeout(scheduler_ids::TIMEOUT_DOOR_CONFIRM_STATE, delay_ms, [ratgdo] {
-    ratgdo->full_move_start = 0;  // a move the answer shows began earlier: too short to learn from
+    ratgdo->move_start_missed();  // the answer may show it
     ratgdo->query_status();
   });
 }
@@ -172,7 +171,7 @@ template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
 }
 
 template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) {
-  if (now - this->last_tx_ms_ < TX_MIN_GAP_MS) {
+  if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
     return true;
   }
   // The release keeps the press's code: a sync can move the counter in between
@@ -199,7 +198,7 @@ template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) 
     }
     return false;
   }
-  this->last_tx_ms_ = now;
+  this->last_tx_ms_.set(now);
   this->door_flags_.line_busy = false;
   if (probe && !this->door_flags_.sync_probe_unanswered) {
     // A sync counts as unanswered only once a sync query went out and its answer is overdue
@@ -371,4 +370,4 @@ template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAct
 
 }  // namespace esphome::ratgdo::secplus2
 
-#endif  // RATGDO_SECPLUS2_DOOR_IMPL
+#endif  // RATGDO_IMPL

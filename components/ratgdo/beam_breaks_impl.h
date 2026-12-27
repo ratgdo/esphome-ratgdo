@@ -2,7 +2,7 @@
 
 // Definitions for BeamBreaks (beam_breaks.h), included once, by dry_contact_door_impl.h
 
-#ifdef RATGDO_DRY_CONTACT_DOOR_IMPL
+#ifdef RATGDO_IMPL
 
 #include "beam_breaks.h"
 #include "ratgdo_state.h"
@@ -53,4 +53,4 @@ inline bool BeamBreaks::check_gap_(uint32_t gap_us) {
 
 }  // namespace esphome::ratgdo::dry_contact
 
-#endif  // RATGDO_DRY_CONTACT_DOOR_IMPL
+#endif  // RATGDO_IMPL

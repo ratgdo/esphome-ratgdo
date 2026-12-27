@@ -23,7 +23,8 @@ The device log is subscribed at DEBUG and lines matching --filter are printed, a
 change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
 start a plan with loglevel=Verbose when the pulses matter. The last line of a run that passed its checks is
 "END door=(position, operation) enc=N", or "END restarted (connection dropped)" for a plan that ends with
-restart. A run that failed a check or was cut off ends with "END incomplete: ..." and a non-zero exit.
+restart, once the device closed the connection itself: a lost link proves no restart. A run that failed a check or was
+cut off ends with "END incomplete: ..." and a non-zero exit.
 Keep a raw serial capture as well: a filter that misses a line hides it here.
 
 The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
@@ -37,6 +38,8 @@ A position that runs back during a move, or that only jumps at its end, ends the
 (move_check.py), for example with A and B of an encoder swapped. So does a run that moves the door with no move
 that could be judged: a plan that calibrates, moves by fwd or back, or by less than 0.2 of the travel needs
 --no-position-check, which turns both off. A NOTE counts the moves that were not judged.
+A fake travel must change the count. Put a wait= before it, so that the steps of the command before it are
+over; without one a NOTE calls the travel not proven.
 """
 
 import argparse
@@ -47,6 +50,7 @@ import re
 import time
 
 from _api import (
+    Link,
     RunFailed,
     connect,
     door_command,
@@ -89,6 +93,14 @@ ENTITY = {
 STEP_VERBS = {"dn", "up"}
 # Verbs that change the encoder count other than by single steps
 ENCODER_VERBS = {*BURSTS, "rev", "reset"}
+# Verbs that move the count themselves
+COUNT_VERBS = {*BURSTS, *STEP_VERBS, "reset"}
+# A count that moved this recently may still be moving. After a fake travel longer: the last steps of a
+# soft stop are up to 2.6 s apart (templates/fake_encoder.h)
+COUNT_QUIET_S = 1.5
+TRAVEL_QUIET_S = 3.0
+# press= of one of these is read as its verb, so every check sees the same step
+COUNT_BUTTONS = {ENTITY[verb]: verb for verb in (*BURSTS, "reset")}
 # Verbs that can set the door moving; a plan that fails after one sends Stop
 DOOR_VERBS = {"open", "close", "pos", "toggle"}
 # Buttons that pulse the door; press= of any other button is not a door command
@@ -146,6 +158,8 @@ def parse_plan(plan: str) -> list[Step]:
             raise SystemExit(
                 "restart must be the last token: the connection ends with it"
             )
+        if verb == "press" and value in COUNT_BUTTONS:
+            verb, value = COUNT_BUTTONS[value], ""
         steps.append(Step(int(gap) if gap else 0, verb, value, count, action))
     return steps
 
@@ -157,15 +171,15 @@ async def run(args: argparse.Namespace) -> None:
 
 
 async def drive_plan(args: argparse.Namespace, ev) -> None:
-    dropped = asyncio.Event()
+    link = Link()
     restarting = False
 
     closing = False  # set before this script's own disconnect; a device reboot also reports expected=True
 
-    async def on_stop(_expected: bool) -> None:
+    async def on_stop(expected: bool) -> None:
         if closing:
             return
-        dropped.set()
+        await link.on_stop(expected)
         if not restarting:
             ev("DISCONNECTED (unexpected)")
 
@@ -218,6 +232,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
     action_verbs: list[str] = []  # the action each of those lines names, in order
+    # Each fake travel's own encoder changes, up to the next verb that moves the count
+    travels: list[dict] = []
+    count_busy = [0.0]  # when the count last changed or a verb that moves it was sent
     door_ops: list[
         str
     ] = []  # the cover's operation after each of those changes, in order
@@ -255,8 +272,13 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         # opener) straight from the old direction: a Stop is safe again
                         track.update(moved=True, stop=None, reversal=False, want=None)
             state[obj] = value
-            if obj == "encoder" and "encoder_start" not in state:
-                state["encoder_start"] = value
+            if obj == "encoder":
+                # The first report only says where the count stands
+                if "encoder_start" in state:
+                    count_busy[0] = time.time()
+                    if travels and travels[-1]["open"]:
+                        travels[-1]["changes"] += 1
+                state.setdefault("encoder_start", value)
             saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
 
@@ -405,7 +427,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         for _ in range(24):
             await asyncio.sleep(0.25)
         operation = state.get("door", (0, "IDLE"))[1]
-        if dropped.is_set():
+        if link.ended.done():
             ev(
                 "WARNING: the connection dropped while watching the Stop; the door state is unknown; check it"
             )
@@ -460,6 +482,15 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"CHECK {shown()}")
+        if still := [t["text"] for t in travels if not t["changes"]]:
+            raise RunFailed(
+                f"the encoder counted no step of the fake travel {', '.join(still)}"
+            )
+        if early := [t["text"] for t in travels if t["early"]]:
+            ev(
+                f"NOTE fake travel not proven: {', '.join(early)}; the count was still moving when it"
+                " was sent, so its steps can belong to the command before it (put a wait= between them)"
+            )
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
                 "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
@@ -522,7 +553,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         for step in args.steps:
             if step.gap_ms:
                 await asyncio.sleep(step.gap_ms / 1000)
-            if dropped.is_set():
+            if link.ended.done():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
             operation = state.get("door", (0, "IDLE"))[1]
@@ -567,6 +598,16 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         "end_acts": None,
                     }
                 )
+            if travels and verb in COUNT_VERBS:
+                travels[-1]["open"] = False
+            if verb in BURSTS:
+                quiet = TRAVEL_QUIET_S if travels else COUNT_QUIET_S
+                early = time.time() - count_busy[0] < quiet
+                travels.append(
+                    {"text": step.text, "changes": 0, "open": True, "early": early}
+                )
+            if verb in COUNT_VERBS:
+                count_busy[0] = time.time()
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":
@@ -575,23 +616,17 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 if verb == "restart":
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
-                    if dropped.is_set():
+                    if link.ended.done():
                         raise RunFailed(
                             "connection lost before the restart; no current state"
                         )
                     end_checks()
-                client.button_command(key[ENTITY[verb]])
-                if verb == "restart":
                     restarting = True
                     ev("SENT restart")
-                    try:
-                        await asyncio.wait_for(dropped.wait(), 30)
-                    except TimeoutError:
-                        raise SystemExit(
-                            "the device never dropped the connection after restart"
-                        ) from None
+                    await link.restart(client, key["restart"])
                     ev("END restarted (connection dropped)")
                     return
+                client.button_command(key[ENTITY[verb]])
             elif verb == "press":
                 client.button_command(key[value])
             elif verb in ("rev", "soft"):
@@ -637,7 +672,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
         await asyncio.sleep(args.settle)
-        if dropped.is_set():
+        if link.ended.done():
             raise RunFailed("connection lost; no current state")
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
@@ -646,7 +681,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 f"WARNING: {obj} is left at {state.get(obj)} (was {before}); it is saved on the device,"
                 " set it back"
             )
-        if track["moved"] and dropped.is_set():
+        if track["moved"] and link.ended.done():
             ev("NOT SENT stop: the connection had already dropped; check the door")
         elif track["moved"]:
             try:

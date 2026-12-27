@@ -95,7 +95,8 @@ inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
-//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way)
+//   OPEN      door_open() once the door is at rest (Open while a STOP is on its way, or one whose own
+//             press stops the door: dry contact with an encoder)
 //   CLOSE     door_close() once the door is at rest (Close while opening, or while closing behind
 //             a STOP or a position move), with its TOGGLE fallback when no obstruction sensor is
 //             detected

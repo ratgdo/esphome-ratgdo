@@ -15,7 +15,7 @@ class EncoderInput {
   // Starts to count. The pins are used only here, so they are not kept
   void setup(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b);
   // The steps since the last time it gave any: 0 for none, or within DRAIN_MS of the last look
-  int16_t take_steps();
+  int16_t take_steps(uint32_t now);
 
  private:
   static constexpr uint32_t DRAIN_MS = 100;  // debounces the encoder signals

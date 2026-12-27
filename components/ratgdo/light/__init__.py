@@ -51,13 +51,12 @@ FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("light"), final_validate)
 async def to_code(config: ConfigType) -> None:
     var = await light.new_light(config)
     hub = await register_ratgdo_child(var, config)
+    light_state = await cg.get_variable(config[CONF_ID])
     LIGHT_PUBLISHER.add(
-        hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))
+        hub,
+        publish_light_state(
+            parent_ref(var), parent_ref(light_state), LIGHT_PUBLISHER.param("state")
+        ),
     )
     # ESPHome has no log_light(); the light logs only its header line
-    add_entity_dump(
-        hub,
-        cg.esphome_ns.log_entity_header,
-        "Light",
-        await cg.get_variable(config[CONF_ID]),
-    )
+    add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Light", light_state)

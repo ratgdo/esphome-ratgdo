@@ -7,7 +7,7 @@
 namespace esphome::ratgdo::dry_contact {
 
 // Beam breaks on the obstruction pin, for an opener that reports nothing: whether a check of
-// obstruction_loop() is one, and whether the opener reversed the door for it.
+// ObstructionInput::loop() is one, and whether the opener reversed the door for it.
 //
 // The break: a gap long enough for the opener's reversal (REVERSAL_MULTIPLIER_X10). It shows while the door
 // closes, and one taken as the reversal goes on until a check reads clear, whatever the door does meanwhile. A
@@ -69,7 +69,7 @@ class BeamBreaks {
     this->checks_ = 0;
   }
 
-  // The small members last: DryContactDoor's follow them without padding
+  // Largest first, so there is no padding
   uint32_t rate_{0};     // learned, 0 until then
   uint32_t sum_{0};      // of the average
   uint16_t loss_ms_{0};  // estimated_loss_ms(), since the last clear check

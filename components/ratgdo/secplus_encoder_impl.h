@@ -1,11 +1,10 @@
 #pragma once
 
 // Definitions of SecplusEncoderHooks (secplus_encoder.h), for a board with an encoder. Compiled once, with
-// DoorControl's definitions, by door_control.cpp, which defines RATGDO_SECPLUS_ENCODER_IMPL (the guard keeps
-// them out of ESPHome's main.cpp). Door is the RATGDOComponent the door belongs to (the
-// tests' FakeHost), reached as SecplusEncoderHooks is its friend.
+// DoorControl's definitions, by door_control.cpp. Door is the RATGDOComponent the door belongs to (the tests'
+// FakeHost), reached as SecplusEncoderHooks is its friend.
 
-#ifdef RATGDO_SECPLUS_ENCODER_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus_encoder.h"
 
@@ -59,4 +58,4 @@ template<typename Door> void SecplusEncoderHooks<true>::encoder_direction_report
 
 }  // namespace esphome::ratgdo
 
-#endif  // RATGDO_SECPLUS_ENCODER_IMPL
+#endif  // RATGDO_IMPL

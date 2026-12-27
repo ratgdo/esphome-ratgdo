@@ -1,13 +1,11 @@
 #pragma once
 
-// Definitions for Secplus1Panel (secplus1_panel.h). secplus1.cpp defines RATGDO_SECPLUS1_PANEL_IMPL and
-// includes this once; the guard keeps it out of the main.cpp ESPHome generates, which includes every
-// header in the component. The including file supplies TAG, TIMEOUT_WALL_PANEL_EMULATION, the ESP_LOG
-// macros and millis().
-// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with
-// set_timeout() and cancel_timeout().
+// Definitions for Secplus1Panel (secplus1_panel.h). Compiled once, by secplus1.cpp, which supplies TAG,
+// TIMEOUT_WALL_PANEL_EMULATION, the ESP_LOG macros and millis().
+// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with set_timeout()
+// and cancel_timeout().
 
-#ifdef RATGDO_SECPLUS1_PANEL_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus1_panel.h"
 
@@ -86,4 +84,4 @@ template<typename Host> void Secplus1Panel<Host>::panel_seen_() {
 
 }  // namespace esphome::ratgdo::secplus1
 
-#endif  // RATGDO_SECPLUS1_PANEL_IMPL
+#endif  // RATGDO_IMPL

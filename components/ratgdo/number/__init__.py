@@ -7,6 +7,7 @@ from esphome.types import ConfigType
 
 from .. import (
     RATGDO_CLIENT_SCHEMA,
+    ObservingPublisher,
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
@@ -37,12 +38,12 @@ NUMBER_RANGES = {
     "closing_delay": (0.0, 60.0, 1),
     "target_distance_measurement": (5, 3500, 1),
 }
-TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")
+TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")  # ty: ignore[unknown-argument]
 
 # Types the hub feeds back, each through one generated function passed to the hub's
 # set_<type>_publisher(); the others only set the hub
 PUBLISHERS = {
-    key: cg.HubFunction(key, cg.void, [(value_type, "value")])
+    key: ObservingPublisher(key, value_type, "value")
     for key, value_type in (
         ("rolling_code_counter", cg.uint32),
         ("opening_duration", cg.float_),

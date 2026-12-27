@@ -100,7 +100,6 @@ void test_log(char level, const char *tag, const char *format, ...) {
 namespace ratgdo {
 
 void log_no_room() { event("log E no room"); }
-void log_multiple_subscribers() { event("log E multiple subscribers"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
@@ -257,7 +256,7 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
 #endif
 
   // A byte written to the bus
-  void transmit_byte_(uint32_t value) {
+  void transmit_byte_(uint8_t value) {
     event("sent %02X", value);
     this->last_tx_ = millis();
   }
@@ -299,7 +298,6 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   FakePin close_pin{"close"};
   FakePin *discrete_open_pin_{nullptr};
   FakePin *discrete_close_pin_{nullptr};
-  bool discrete_controls_{false};
   using dry_contact::DryContactSource::sync_door;
   binary_sensor::BinarySensor open_switch;
   binary_sensor::BinarySensor close_switch;
@@ -458,6 +456,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
         [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
     host_shown = this;
+    // Observed, so that the battery is asked for; no test reads what is published
+    this->battery_state.subscribe([](BatteryState){});
     // Seconds as published: -1 for unknown
     static constexpr auto seconds_or_minus_one = [](uint16_t s) {
       return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
@@ -511,12 +511,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #endif
 
   // Members DoorControl reaches through host_(), as in RATGDOComponent
-  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
-  float full_move_start{-1};
-  SingleObservable<float> opening_duration{0};
-  SingleObservable<float> closing_duration{0};
+  SingleObservable<float, false> opening_duration{0};
+  SingleObservable<float, false> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
+  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
 #endif
   EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
@@ -531,9 +530,9 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
   float door_start_position{DOOR_POSITION_UNKNOWN};
-  SingleObservable<MotorState> motor_state{MotorState::UNKNOWN};
-  SingleObservable<ButtonState> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState> light_state{LightState::UNKNOWN};
+  SingleObservable<MotorState, false> motor_state{MotorState::UNKNOWN};
+  SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
   ObstructionInput obstruction_input_{};
@@ -551,6 +550,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   struct {
     bool obstruction_sensor_detected : 1;
     bool move_to_position : 1;
+    bool full_move : 1;
 #ifdef PROTOCOL_DRYCONTACT
     bool wall_button_pending : 1;
     bool wall_button_held_over : 1;
@@ -753,13 +753,12 @@ void FakeProtocol::door_action(DoorAction action) {
 }  // namespace ratgdo
 }  // namespace esphome
 
-#define RATGDO_DOOR_CONTROL_IMPL
 namespace esphome::ratgdo {
 using namespace scheduler_ids;
 }
 #include "beam_rule.h"
+#define RATGDO_IMPL
 #include "door_control_impl.h"
-#define RATGDO_DOOR_ENCODER_IMPL
 #include "door_encoder_impl.h"
 
 namespace esphome::ratgdo {
@@ -768,9 +767,7 @@ template class DoorEncoder<FakeHost>;
 }  // namespace esphome::ratgdo
 
 #ifdef PROTOCOL_DRYCONTACT
-#define RATGDO_DRY_CONTACT_DOOR_IMPL
 #include "dry_contact_door_impl.h"
-#define RATGDO_DRY_CONTACT_PRESSES_IMPL
 #include "dry_contact_presses_impl.h"
 #include "dry_contact_encoder_impl.h"
 #include "dry_contact_switches_impl.h"
@@ -781,20 +778,14 @@ template class DryContactDoor<FakeProtocol>;
 #endif
 
 #if defined(PROTOCOL_SECPLUSV1) || defined(PROTOCOL_SECPLUSV2)
-#define RATGDO_SECPLUS_ENCODER_IMPL
 #include "secplus_encoder_impl.h"
 #endif
 
 #ifdef PROTOCOL_SECPLUSV2
-#define RATGDO_SECPLUS2_COMMAND_QUEUE_IMPL
 #include "secplus2_command_queue_impl.h"
-#define RATGDO_SECPLUS2_RECEIVE_IMPL
 #include "secplus2_receive_impl.h"
-#define RATGDO_SECPLUS2_DOOR_IMPL
 #include "secplus2_door_impl.h"
-#define RATGDO_SECPLUS2_TTC_IMPL
 #include "secplus2_ttc_impl.h"
-#define RATGDO_SECPLUS2_PRESS_IMPL
 #include "secplus2_press_impl.h"
 
 namespace esphome::ratgdo::secplus2 {
@@ -805,21 +796,14 @@ template class Secplus2Ttc<FakeProtocol>;
 #endif
 
 #ifdef PROTOCOL_SECPLUSV1
-#define RATGDO_SECPLUS1_RECEIVE_IMPL
 #ifdef ECHO_HANDLING
 #define USE_ESP8266
 #endif
 #include "secplus1_receive_impl.h"
-#define RATGDO_SECPLUS1_DOOR_IMPL
 #include "secplus1_door_impl.h"
 #undef USE_ESP8266
-#define RATGDO_SECPLUS1_OBSTRUCTION_IMPL
 #include "secplus1_obstruction_impl.h"
-
-#define RATGDO_SECPLUS1_PANEL_IMPL
 #include "secplus1_panel_impl.h"
-
-#define RATGDO_SECPLUS1_TRANSMIT_IMPL
 #include "secplus1_transmit_impl.h"
 
 namespace esphome::ratgdo::secplus1 {
@@ -945,7 +929,7 @@ void de_show_arrived(FakeHost *h) { h->show_arrived_(); }
 void de_sync(FakeHost *h) { h->encoder_sync(); }
 #endif
 // The hub's loop()
-void de_loop(FakeHost *h) { h->encoder_loop_(); }
+void de_loop(FakeHost *h) { h->encoder_loop_(esphome::millis()); }
 void de_set_pending(FakeHost *h, int pending) { h->door_pending_ = static_cast<esphome::ratgdo::DoorPending>(pending); }
 
 // An ObstructionInput on its own with a pin, for test_obstruction_input.py
@@ -1073,13 +1057,6 @@ float dc_position(FakeHost *h) { return h->door_position; }
 // How often door_state's subscriber has run
 int dc_door_state_calls(FakeHost *h) { return h->door_state_calls; }
 void dc_set_position(FakeHost *h, float position) { h->set_door_position(position); }
-// A SingleObservable that two functions subscribe to, set to value: each event says which one got it
-void dc_subscribe_twice(int value) {
-  esphome::ratgdo::SingleObservable<int> observable{0};
-  observable.subscribe([](int v) { esphome::event("first %d", v); });
-  observable.subscribe([](int v) { esphome::event("second %d", v); });
-  observable = value;
-}
 // The motor sensor: 1 while it shows the motor on
 int dc_motor_on(FakeHost *h) { return *h->motor_state == esphome::ratgdo::MotorState::ON; }
 void dc_set_durations(FakeHost *h, float opening, float closing) {
@@ -1117,7 +1094,7 @@ int dc_to_ttc_state(int value, int def) {
 
 // A door state the protocol reports
 void dc_received(FakeHost *h, int state) { h->received(static_cast<DoorState>(state)); }
-// A beam pin reading, as obstruction_loop() passes it on; on dry contact a broken one comes once the
+// A beam pin reading, as ObstructionInput::loop() passes it on; on dry contact a broken one comes once the
 // beam has been missing long enough to count as the opener's reversal
 void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #ifdef PROTOCOL_DRYCONTACT
@@ -1127,7 +1104,7 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 #endif
   h->pin_obstruction(obstructed);
 }
-// One obstruction check, as obstruction_loop() makes it every 50 ms: line_high is what the line
+// One obstruction check, as ObstructionInput::loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
   return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
@@ -1330,7 +1307,7 @@ void dc_dry_wall_button(FakeHost *h, int state) {
 void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
   h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
   h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
-  h->protocol_.discrete_controls_ = controls != 0;  // wired to the opener's Open and Close terminals
+  h->protocol_.set_discrete_controls(controls != 0);
 }
 // Stop reverses while closing: a press while closing reverses the door
 void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
@@ -1338,7 +1315,7 @@ void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
   h->protocol_.stop_reverses_while_closing_ = on != 0;
 #endif
 }
-// An obstruction check, as obstruction_loop() passes it on
+// An obstruction check, as ObstructionInput::loop() passes it on
 int dc_dry_beam_break(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake) {
   return h->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake);
 }
@@ -1408,10 +1385,7 @@ void ei_pins(EncoderPins *p, int a, int b) {
     p->b.change(b);
   }
 }
-int ei_take_steps(EncoderPins *p, uint32_t now) {
-  esphome::g_now = now;
-  return p->input.take_steps();
-}
+int ei_take_steps(EncoderPins *p, uint32_t now) { return p->input.take_steps(now); }
 
 void de_wire(FakeHost *h, EncoderPins *p) { h->setup_encoder_pins(&p->a, &p->b); }
 

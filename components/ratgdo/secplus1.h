@@ -46,7 +46,7 @@ class Secplus1 final : public Secplus1Door<Secplus1>,
  protected:
   void print_rx_packet_(const RxPacket &packet) const;
 
-  void transmit_byte_(uint32_t value);
+  void transmit_byte_(uint8_t value);
 };
 
 }  // namespace esphome::ratgdo::secplus1

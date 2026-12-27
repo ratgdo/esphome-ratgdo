@@ -7,11 +7,6 @@ extern "C" {
 void subscribe_to_unobserved() {
   hub->set_motion_state_publisher([](esphome::ratgdo::MotionState) {});
 }
-// Two subscribers for one value
-void subscribe_twice() {
-  hub->set_opening_duration_publisher([](float) {});
-  hub->set_opening_duration_publisher([](float) {});
-}
 // A restart, from another component's setup(), before a hub's own setup()
 void shut_down_before_setup() {
   static esphome::ratgdo::RATGDOComponent not_set_up;

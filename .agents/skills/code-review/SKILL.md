@@ -64,9 +64,9 @@ ESPHome's rule applies: only findings the diff introduces block; pre-existing on
 subscriber by hand: a plain `cg.HubFunction` where an `ObservingPublisher` belongs compiles, but the
 hub drops the callback at boot and only logs an error.
 
-**Memory.** On ESP8266 `.rodata` is RAM: const tables go in PROGMEM. Ask for v25iboard `.rodata` and
-`.data` and v32board flash compared with `main`, from the size output of a local build of each; this repo
-has no CI memory report.
+**Memory.** On ESP8266 `.rodata` is RAM: const tables go in PROGMEM. The "Firmware size" comment on the PR
+shows how flash and RAM change on five boards. It has no sections: when RAM grows on an ESP8266 board, ask
+for v25iboard `.rodata` and `.data` compared with `main`, from the size output of a local build of each.
 
 **Platforms** ([AGENTS.md](../../../AGENTS.md#framework-esp-idf-vs-arduino)). ESP32 builds are ESP-IDF
 only: flag any Arduino API on an ESP32 path. ESP8266 builds are Arduino. UART, RMT and interrupt changes

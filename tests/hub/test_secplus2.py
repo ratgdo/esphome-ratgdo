@@ -6,7 +6,6 @@ from __future__ import annotations
 import ctypes
 from itertools import accumulate
 from pathlib import Path
-import struct
 from typing import NamedTuple
 
 import pytest
@@ -37,7 +36,6 @@ from tests.door_control.door import (
     TTC_SET_LIMIT,
     TTC_STATE,
     TTC_UNDECODED,
-    known_bug,
     seconds_bytes,
 )
 
@@ -54,6 +52,7 @@ from .firmware import (
     Board,
     Line,
     boot,
+    replace_saved,
     secplus_yaml,
 )
 
@@ -373,7 +372,6 @@ def test_a_light_command_of_a_wall_control_shows_at_once(
     assert opener.shown("Light") == light
 
 
-@known_bug("on_turn_off runs only for ratgdo's own command")
 def test_a_light_the_opener_turns_off_runs_on_turn_off(opener: Opener) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
     assert opener.shown("Light went off") == 0
@@ -388,7 +386,6 @@ def test_a_light_the_opener_turns_on_runs_on_turn_on(opener: Opener) -> None:
     assert opener.shown("Light went off") == 0
 
 
-@known_bug("the light shows the report and sends that instead of the command")
 def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> None:
     opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
     opener.received.clear()
@@ -711,11 +708,7 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
     0x7FF539, which is never picked at random."""
     with boot(library, tmp_path) as firmware:
         first = Board(firmware).wait(SAVED_MS).shown("Client ID")
-    (saved,) = tmp_path.glob("*.prefs")
-    data = saved.read_bytes()
-    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
-    assert data.count(old) == 1
-    saved.write_bytes(data.replace(old, off_step))
+    replace_saved(tmp_path, first, 0x7FF538)
     with boot(library, tmp_path) as firmware:
         replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
     with boot(library, tmp_path) as firmware:
