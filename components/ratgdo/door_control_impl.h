@@ -122,7 +122,7 @@ template<typename Host> void DoorControl<Host>::move_ended_(DoorState to) {
   } else {
     this->set_door_position(to == DoorState::OPEN ? 1.0f : 0.0f);
   }
-  host.cancel_position_sync_callbacks();
+  host.end_timed_move_();
   protocol_t<Host>::direction_intended(host, 0);  // intent satisfied, or expired when the door stopped
   host.motor_state = MotorState::OFF;
 }
@@ -669,7 +669,7 @@ template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float 
   }
 }
 
-template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
+template<typename Host> void DoorControl<Host>::end_timed_move_() {
   auto &host = *this->host_();
   if (!this->move_timed_()) {
     return;
@@ -682,7 +682,7 @@ template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks()
   host.door_start_position = DOOR_POSITION_UNKNOWN;
   // The encoder's intended direction is not cleared here: this also runs when a move turns
   // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
-  // with the move, in set_resolved_door_state() at rest or check_encoder_stopped()
+  // with the move, in move_ended_() or check_encoder_stopped()
 }
 
 }  // namespace esphome::ratgdo

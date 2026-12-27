@@ -7,13 +7,7 @@ import ctypes
 
 import pytest
 
-from .door import (
-    SOFT_STOP_GAPS,
-    STOPPED_WAIT_MAX_MS,
-    STOPPED_WAIT_MIN_MS,
-    enum_name,
-    known_bug,
-)
+from .door import SOFT_STOP_GAPS, STOPPED_WAIT_MAX_MS, STOPPED_WAIT_MIN_MS, enum_name
 
 
 class Tracker:
@@ -477,27 +471,7 @@ def test_settings_come_back_as_saved(tracker: Tracker, bits: tuple[int, int]) ->
     assert tracker.settings == (-300, 32000, -5, *bits)
 
 
-FORGOTTEN = known_bug("Security+ 1.0 forgets the learned direction at a restart")
-
-
-@pytest.mark.parametrize(
-    ("secplus", "saved"),
-    [
-        ("secplus1_enc", 0),
-        ("secplus1_enc", 1),
-        pytest.param("secplus1_enc", 2, marks=FORGOTTEN),
-        pytest.param("secplus1_enc", 3, marks=FORGOTTEN),
-        pytest.param("secplus1_enc", 6, marks=FORGOTTEN),
-        pytest.param("secplus1_enc", 7, marks=FORGOTTEN),
-        ("secplus2_enc", 0),
-        ("secplus2_enc", 1),
-        ("secplus2_enc", 2),
-        ("secplus2_enc", 3),
-        ("secplus2_enc", 6),
-        ("secplus2_enc", 7),
-    ],
-    indirect=["secplus"],
-)
+@pytest.mark.parametrize("saved", [0, 1, 2, 3, 6, 7])
 def test_secplus_saves_the_direction_with_the_lower_end(
     secplus: Tracker, saved: int
 ) -> None:

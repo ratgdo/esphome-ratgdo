@@ -58,19 +58,18 @@ template<typename Host> void Secplus1Door<Host>::drop_sequence() {
   }
 }
 
-template<typename Host> bool Secplus1Door<Host>::press_ruled_out_() {
+template<typename Host> bool Secplus1Door<Host>::door_press_ruled_out() {
   auto &door = *this->parent_();
-  if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
+  if (*door.obstruction_state != ObstructionState::OBSTRUCTED ||
+      !beam_rules_out(this->press_for_, {.state = door.effective_state_(),
+                                         .came_down = this->moved_down_,
+                                         .own_stop = this->correcting_,
+                                         .next = door.door_pending_})) {
     return false;
   }
-  const bool ruled_out = beam_rules_out(this->press_for_, {.state = door.effective_state_(),
-                                                           .came_down = this->moved_down_,
-                                                           .own_stop = this->correcting_,
-                                                           .next = door.door_pending_});
-  if (ruled_out) {
-    ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
-  }
-  return ruled_out;
+  ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
+  this->give_up_press_();
+  return true;
 }
 
 template<typename Host> void Secplus1Door<Host>::wait_for_answer_(DoorAction action) {

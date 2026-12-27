@@ -50,15 +50,13 @@ using ProtocolImpl = dry_contact::DryContact;
 #else
 #error "No ratgdo protocol selected"
 #endif
+
 namespace esphome::ratgdo {
+
 class RATGDOComponent;
 static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
-}  // namespace esphome::ratgdo
 
-namespace esphome::ratgdo {
-
-class RATGDOComponent;
 using RATGDOClient = Parented<RATGDOComponent>;
 
 class RATGDOComponent : public Component,
@@ -173,7 +171,6 @@ class RATGDOComponent : public Component,
   // Beeper output, the same way
   void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
   // Number platform, the same way
-  void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
   void set_opening_duration_publisher(void (*fn)(float)) { this->opening_duration.subscribe(fn); }
   void set_closing_duration_publisher(void (*fn)(float)) { this->closing_duration.subscribe(fn); }
 #ifdef RATGDO_USE_DISTANCE_SENSOR
@@ -204,6 +201,9 @@ class RATGDOComponent : public Component,
   void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
   void set_learn(bool on) { this->protocol_.set_learn(on); }
   void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
+  void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
+    this->protocol_.rolling_code_counter().subscribe(fn);
+  }
   void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
   void set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
@@ -237,6 +237,7 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
+  void set_rolling_code_counter_publisher(void (*)(uint32_t)) {}
   void set_client_id(uint32_t client_id) {}
 #endif
 
@@ -290,12 +291,5 @@ class RATGDOComponent : public Component,
 
   ObstructionInput obstruction_input_;
 };  // RATGDOComponent
-
-// The counter lives in the protocol: only Security+ 2.0 has one
-inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
-#ifdef PROTOCOL_SECPLUSV2
-  this->protocol_.rolling_code_counter().subscribe(fn);
-#endif
-}
 
 }  // namespace esphome::ratgdo

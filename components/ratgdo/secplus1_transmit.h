@@ -81,8 +81,6 @@ template<typename Host> class Secplus1Transmit {
   void enqueue_transmit_(CommandType cmd, uint32_t time);
   // A press not sent yet is called off
   void remove_transmit_(CommandType press) { this->pending_tx_.remove(press); }
-  // The front of the queue if it is due, which settle_front_() may still hold back or drop
-  optional<CommandType> due_front_();
   bool do_transmit_if_pending_();
   // cmd's bit in held_, set while a door or lock press is out and its release is not: the opener
   // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and

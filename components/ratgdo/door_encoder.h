@@ -59,8 +59,6 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // After boot, where the encoder is the only source of the door's state (dry contact): shows the saved count
   // and the state it gives
   void encoder_sync();
-  // For the generated code, with a manually operated binary sensor
-  void set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
   // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
   // since an opener stopped at the limit before the restart answers so
