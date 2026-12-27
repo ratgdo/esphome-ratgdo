@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SECPLUS1_STATUS, Door, known_bug
+from .door import SECPLUS1_STATUS, Door, known_bug, set_up
 from .test_secplus1_emulated_close import FULL, SETTLED, FakeOpener
 from .test_secplus1_open_then_close import (
     BUS_STEP,
@@ -1112,10 +1112,6 @@ def test_command_after_a_stop_that_sent_the_door_down_wins(
     opener.ends(wanted)
 
 
-STOPS_ON_THE_WAY_UP = "a Stop's second press goes to a door that opens for the beam"
-
-
-@known_bug(STOPS_ON_THE_WAY_UP)
 def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     """The beam is blocked before the Stop's second press, which could close the door once it is
     open."""
@@ -1130,7 +1126,6 @@ def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Stop's second press closes the open door with the beam blocked")
 @pytest.mark.parametrize("closed_for", [1000, 1500, 1750])
 def test_stop_near_the_top_does_not_close_the_door_the_opener_turned_for_the_beam(
     sp1: Door, closed_for: int
@@ -1152,6 +1147,59 @@ def test_stop_near_the_top_does_not_close_the_door_the_opener_turned_for_the_bea
     opener.position, opener.direction = FULL, 0
     opener.ends("OPEN")
     assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_stop_pressed_again_stops_the_door_that_opens_with_the_beam_blocked(
+    sp1: Door,
+) -> None:
+    """The first Stop turned the door up, and its second press was held back."""
+    opener = ReversingOpener(sp1.obstruction_sensor())
+    sp1.close()
+    opener.run(3000)
+    sp1.stop()
+    opener.run(100)
+    sp1.pin(True)
+    opener.run(1500)
+    opener.expect("OPENING", "OPENING", presses=2)
+    sp1.stop()
+    opener.ends("STOPPED")
+    assert opener.presses == 3, sp1.trace(opener.mark)
+
+
+def test_stop_pressed_twice_before_the_door_shows_opening_lets_it_open_for_the_beam(
+    sp1: Door,
+) -> None:
+    """The first Stop is still under way, so the second one sends nothing."""
+    opener = ReversingOpener(sp1.obstruction_sensor())
+    opener.poll_ms = 750
+    sp1.close()
+    opener.run(3000)
+    sp1.stop()
+    opener.run(100)
+    sp1.pin(True)
+    opener.expect("OPENING", "CLOSING", presses=2)
+    sp1.stop()
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+def test_close_behind_a_stop_that_turned_the_door_wins_if_someone_stops_it_first(
+    sp1: Door,
+) -> None:
+    """The Stop's second press waits for the bus as the wall button stops the door. The Close behind
+    it must not be dropped with that press."""
+    opener = ReversingOpener(sp1)
+    sp1.close()
+    opener.run(3000)
+    sp1.stop()
+    opener.run(100)
+    sp1.close()
+    opener.run(400)
+    set_up(sp1, sp1.state == "OPENING")
+    opener.wall_press()
+    opener.run(2 * POLL_MS, busy=True)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    opener.ends("CLOSED")
 
 
 def test_stop_whose_press_waits_while_the_door_closes_leaves_it_closed(
