@@ -66,7 +66,9 @@ namespace esphome {
 static uint32_t g_now = 0;
 static std::string g_events;
 
-uint32_t millis() { return g_now; }
+// Set by dc_sp1_run_ticking(): the clock ticks at every read
+static bool g_ticking = false;
+uint32_t millis() { return g_ticking ? g_now++ : g_now; }
 // Set by oi_line_at() and oi_time_us()
 static uint32_t g_now_us = 0;
 uint32_t micros() { return g_now_us; }
@@ -1119,7 +1121,7 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
 #ifdef PROTOCOL_SECPLUSV1
-  h->protocol_.timed_loop();  // which loop() runs more often than the check
+  h->protocol_.timed_loop(esphome::millis());  // which loop() runs more often than the check
 #endif
   return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
 }
@@ -1178,10 +1180,17 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
     if (busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
-    h->protocol_.transmit_if_due_();
-    h->protocol_.timed_loop();
+    const uint32_t now = esphome::millis();
+    h->protocol_.transmit_if_due_(now);
+    h->protocol_.timed_loop(now);
     h->advance(1);
   }
+}
+// One pass of Secplus1::loop() with the clock ticking at every read, as it can while a byte goes out
+void dc_sp1_run_ticking(FakeHost *h) {
+  esphome::g_ticking = true;
+  dc_sp1_run(h, 1, 0);
+  esphome::g_ticking = false;
 }
 #endif
 

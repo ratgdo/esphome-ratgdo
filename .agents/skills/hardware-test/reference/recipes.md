@@ -458,7 +458,7 @@ the fake pulses, and that a build without the fake reports the input as absent.
   `RTC_IO_TOUCH_PAD0_REG` (RUE / RDE), not from IO_MUX.
 - **Real Security+ 2.0 safety eyes** sleep while the door is closed (no pulses, a steady line), so check
   a beam break with the door OPEN and still. With the door closed at boot, ratgdo still logs
-  `Obstruction state=` on status packets: it learns the pulse sensor only from beam pulses, so check
+  `Obstruction state=` when a status packet changes it: it learns the pulse sensor only from beam pulses, so check
   the obstruction state only after a door move. With the door open, a
   hand in the beam reads obstructed within about 0.1 s and clear about 0.1 s after it is taken away
   (ratgdo/esphome-ratgdo#645), and the opener turns its own light on when the beam breaks.
