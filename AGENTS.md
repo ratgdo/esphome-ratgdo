@@ -143,7 +143,7 @@ Useful entry points:
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
-| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run              |
+| `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
 
 ## Framework: ESP-IDF vs Arduino
 
