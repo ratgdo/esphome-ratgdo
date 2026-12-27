@@ -103,7 +103,7 @@ The rest is in single bits of `byte1` and `byte2`:
 | `byte2` `0x02` | The light is on |
 | `byte2` `0x20` | Learn mode is on |
 
-The beam bit can be about 4 seconds late. It can also say blocked with nothing in the way: after the opener restarts, until the door has closed once, and while the door moves on the battery.
+The beam bit can be about 4 seconds late. It can also say blocked with nothing in the way: while the opener runs on its battery, and after it gets its power back, for about 10 to 30 seconds or until the door next closes.
 
 ### Door
 
@@ -146,7 +146,7 @@ The opener also sends the battery state by itself when it changes.
 | `0x02` | Just connected |
 | `0x03` | In use, and running low |
 | `0x04` | In use |
-| `0x05` | The power just went out; `0x04` or `0x03` can follow, from about 2 to 20 seconds later |
+| `0x05` | The power just went out; `0x04` or `0x03` can follow about 1 to 2 seconds later |
 | `0x06` | Charging |
 | `0x07` | Charging just started, after the opener restarted or a battery was connected |
 | `0x08` | Full |
