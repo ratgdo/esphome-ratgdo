@@ -555,6 +555,9 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
     bool wall_button_pending : 1;
     bool wall_button_held_over : 1;
 #endif
+#ifdef RATGDO_USE_CLOSING_DELAY
+    bool close_delayed : 1;
+#endif
   } flags_{0};
 
 #ifdef RATGDO_USE_ENCODER

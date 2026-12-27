@@ -266,6 +266,9 @@ class RATGDOComponent : public Component,
     bool wall_button_held_over : 1;  // no released read since ratgdo's own press: a wall button
                                      // held through it gave the opener no press of its own
 #endif
+#ifdef RATGDO_USE_CLOSING_DELAY
+    bool close_delayed : 1;  // what door_action_delayed waits to send is a Close, not a Toggle
+#endif
   } flags_{};
 
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
