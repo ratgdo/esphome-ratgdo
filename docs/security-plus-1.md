@@ -2,6 +2,148 @@
 
 Back to the [overview](README.md).
 
-The wall control keeps asking the opener for its state, and the opener answers. If nothing asks, the opener says nothing. There is no command for "open" or "close", so a device has to know what the door is doing before it presses the button. Motion at the wall control looks the same as a press of its light button.
+The wall control keeps asking the opener for its state, and the opener answers. If nothing asks, the opener says nothing. There is no command for "open" or "close", only one for the door button, so a device has to know what the door is doing before it presses it.
 
-Not written yet: the message format and the list of commands.
+- [The wires](#the-wires)
+- [The messages](#the-messages)
+- [Buttons](#buttons)
+- [Questions and answers](#questions-and-answers)
+- [Wall controls](#wall-controls)
+- [Example](#example)
+- [Not settled yet](#not-settled-yet)
+
+## The wires
+
+- There are two wires, signal and ground. A device sends by pulling the signal wire low, and digital wall controls also get their power from it.
+- The speed is 1200 baud, with 8 data bits, even parity and 1 stop bit. One byte takes about 9 ms.
+- Everything shares the one signal wire, so a device also reads back what it sends.
+- Only one device can talk at a time, so check that the wire is quiet before sending, and don't send between a question and its answer.
+- Never leave the wire pulled low. Many of these openers also work with a plain push button, so that may count as a press and move the door.
+
+## The messages
+
+There are two kinds:
+
+- **A button** is one byte, and the opener doesn't answer it.
+- **A question** is one byte, and the opener answers with one byte. The answer starts almost immediately, so both together take about 20 ms.
+
+Nothing is scrambled, and there is no rolling code or sender's ID. The only check for damage is the parity bit, so wrong bytes do get through. Wait for the same answer twice before believing it.
+
+## Buttons
+
+| Button | Pressed | Released |
+| --- | --- | --- |
+| Door | `0x30` | `0x31` |
+| Light | `0x32` | `0x33` |
+| Lock out remotes | `0x34` | `0x35` |
+
+A digital wall control sends these by itself when someone presses a button. Plain push buttons and remotes send no message on the wires, so what they do only shows up in the opener's next answers.
+
+Every press needs its release before the next press. Otherwise the opener can take two presses for one long one.
+
+**Door:** what a press does depends on the door:
+
+| Door | What a press does |
+| --- | --- |
+| Closed | Opens it |
+| Open | Closes it |
+| Opening | Stops it |
+| Closing | Stops it or sends it back up, depending on the opener |
+| Stopped partway | Usually sends it the other way from its last move |
+
+**Light:** send the release at least twice, as wall controls do. After a single one, some openers [change the light back](https://github.com/ratgdo/esphome-ratgdo/pull/647) 1 to 2 seconds later.
+
+**Lock:** each press changes it, so check the state first.
+
+**Motion:** there is no message for it. A wall control that sees motion presses the light button, so the two look the same.
+
+## Questions and answers
+
+| Question | Asks for |
+| --- | --- |
+| `0x38` | The door |
+| `0x39` | The obstruction beam |
+| `0x3A` | The light and the lock |
+
+### Door
+
+The last three bits of the answer to `0x38` are the door:
+
+| Last three bits | Door | Answers seen |
+| --- | --- | --- |
+| `000` (0) | Stopped, for example for a moment when something blocks it | `0x80` |
+| `001` (1) | Opening | `0x01`, `0x11` |
+| `010` (2) | Open | `0x52`, `0x12` |
+| `100` (4) | Closing | `0x04`, `0x14` |
+| `101` (5) | Closed | `0x55` |
+| `110` (6) | Stopped partway | None recorded |
+
+What the other bits mean isn't known, and they can change from one move to the next on the same opener.
+
+There is one known exception: [some openers](https://github.com/ratgdo/esphome-ratgdo/issues/582) mostly answer `0x51` while the door is closed, although its last three bits say opening.
+
+### Obstruction beam
+
+| Answer to `0x39` | Beam |
+| --- | --- |
+| `0x00` | Clear |
+| `0x04` | It just broke or just cleared |
+| `0x01` | Blocked |
+
+After a short break, one opener kept answering `0x04` [for about 10 seconds](https://github.com/ratgdo/esphome-ratgdo/issues/99).
+
+### Light and lock
+
+| Bit in the answer to `0x3A` | Meaning when it is set |
+| --- | --- |
+| `0x04` | The light is on |
+| `0x08` | Remotes are **not** locked out |
+
+With the remotes allowed, recorded answers are `0x58` with the light off and `0x5C` with it on. After a press, the answer can show the old state for about a second.
+
+## Wall controls
+
+**The 889LM** asks `0x38`, `0x3A`, `0x39`, `0x3A`, one about every 250 ms, and starts over. When it starts, it first sends the releases of all three buttons a few times. After a power cut it can take from 30 seconds to a few minutes to start.
+
+**Some other digital ones,** such as the 398LM, ask a different set about every 1.3 seconds. The answers here are from one opener with a Craftsman one:
+
+| Question | Answer |
+| --- | --- |
+| `0x37` | `0x02`, with the door open or closed |
+| `0x40` | `0x80` while the motor runs, `0x00` when it doesn't |
+| `0x53` | `0x20` |
+| `0x3A` | The light and the lock, as above |
+| `0x39` | The beam, as above |
+
+None of these say whether the door is open or closed. A device can add its own `0x38`, but not every opener answers it then. [One](https://github.com/ratgdo/esphome-ratgdo/issues/723) never did, and the wires went quiet for about 4 seconds after each try.
+
+**Plain push buttons** ask nothing. With one of those, or with nothing on the wall, a device has to ask the questions itself.
+
+Only one device should ask. When two did, their messages collided, and [doors were reported moving by themselves](https://github.com/ratgdo/esphome-ratgdo/issues/311).
+
+## Example
+
+Someone presses the door button while the door is closed. This is put together from recorded answers of different openers, and the questions that change nothing are left out.
+
+| Bytes | Meaning |
+| --- | --- |
+| `38 55` | Door? Closed |
+| `3A 58` | Light and lock? Light off, remotes allowed |
+| `39 00` | Beam? Clear |
+| `30` | Door button pressed |
+| `31` | Door button released |
+| `38 01` | Door? Opening |
+| `3A 5C` | Light and lock? Light on, remotes allowed |
+| `38 52` | Door? Open |
+
+Reading `0x52` as bits gives `0101 0010`. The last three are `010`, which is open.
+
+## Not settled yet
+
+- **The other bits in the door's answer,** and why some openers answer `0x51` when closed.
+- **`0x37` and `0x53`:** what they ask for. An 889LM also sends `0x53` when it powers up, and there the answer was `0x01`.
+- **An answer that looks like a button:** gdolib has a recording of an opener that answered `0x38` with `0x30` (stopped) when it refused to close. That is the same byte as a press of the door button.
+- **The light button on older wall controls that aren't digital,** such as the 78LM: how it signals the opener.
+- **How long to hold the lock button:** some software waits 3.5 seconds before the release and some sends it right away.
+
+The sources are in the [overview](README.md#sources).
