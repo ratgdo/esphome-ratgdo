@@ -38,6 +38,8 @@ A position that runs back during a move, or that only jumps at its end, ends the
 (move_check.py), for example with A and B of an encoder swapped. So does a run that moves the door with no move
 that could be judged: a plan that calibrates, moves by fwd or back, or by less than 0.2 of the travel needs
 --no-position-check, which turns both off. A NOTE counts the moves that were not judged.
+A fake travel must change the count. Put a wait= before it, so that the steps of the command before it are
+over; without one a NOTE calls the travel not proven.
 """
 
 import argparse
@@ -93,6 +95,10 @@ STEP_VERBS = {"dn", "up"}
 ENCODER_VERBS = {*BURSTS, "rev", "reset"}
 # Verbs that move the count themselves
 COUNT_VERBS = {*BURSTS, *STEP_VERBS, "reset"}
+# A count that moved this recently may still be moving. After a fake travel longer: the last steps of a
+# soft stop are up to 2.6 s apart (templates/fake_encoder.h)
+COUNT_QUIET_S = 1.5
+TRAVEL_QUIET_S = 3.0
 # press= of one of these is read as its verb, so every check sees the same step
 COUNT_BUTTONS = {ENTITY[verb]: verb for verb in (*BURSTS, "reset")}
 # Verbs that can set the door moving; a plan that fails after one sends Stop
@@ -228,6 +234,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
     action_verbs: list[str] = []  # the action each of those lines names, in order
     # Each fake travel's own encoder changes, up to the next verb that moves the count
     travels: list[dict] = []
+    count_busy = [0.0]  # when the count last changed or a verb that moves it was sent
     door_ops: list[
         str
     ] = []  # the cover's operation after each of those changes, in order
@@ -267,8 +274,10 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             state[obj] = value
             if obj == "encoder":
                 # The first report only says where the count stands
-                if travels and travels[-1]["open"] and "encoder_start" in state:
-                    travels[-1]["changes"] += 1
+                if "encoder_start" in state:
+                    count_busy[0] = time.time()
+                    if travels and travels[-1]["open"]:
+                        travels[-1]["changes"] += 1
                 state.setdefault("encoder_start", value)
             saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
@@ -477,6 +486,11 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             raise RunFailed(
                 f"the encoder counted no step of the fake travel {', '.join(still)}"
             )
+        if early := [t["text"] for t in travels if t["early"]]:
+            ev(
+                f"NOTE fake travel not proven: {', '.join(early)}; the count was still moving when it"
+                " was sent, so its steps can belong to the command before it (put a wait= between them)"
+            )
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
                 "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
@@ -587,7 +601,13 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             if travels and verb in COUNT_VERBS:
                 travels[-1]["open"] = False
             if verb in BURSTS:
-                travels.append({"text": step.text, "changes": 0, "open": True})
+                quiet = TRAVEL_QUIET_S if travels else COUNT_QUIET_S
+                early = time.time() - count_busy[0] < quiet
+                travels.append(
+                    {"text": step.text, "changes": 0, "open": True, "early": early}
+                )
+            if verb in COUNT_VERBS:
+                count_busy[0] = time.time()
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":

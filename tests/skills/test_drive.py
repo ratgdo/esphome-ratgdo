@@ -372,6 +372,37 @@ def test_fake_travels_that_count_pass(monkeypatch):
     asyncio.run(run_plan(monkeypatch, client, "fwd,back"))
 
 
+@pytest.mark.parametrize(
+    ("before", "plan", "noted"),
+    [
+        ([], "fwd", False),
+        ([], "reset,fwd", True),
+        ([], "up,fwd", True),
+        ([-116.0], "wait=1,fwd", True),
+    ],
+)
+def test_a_fake_travel_sent_while_the_count_moves_is_noted(
+    monkeypatch, capsys, before, plan, noted
+):
+    """A late report of the step before counts for the travel."""
+    client = travel_client([[0.0], [-118.0]] if "reset" in plan else [[-118.0]])
+    client.entities.append(
+        SimpleNamespace(
+            object_id=drive.ENTITY["reset"], key=len(client.entities), options=[]
+        )
+    )
+    subscribe = client.subscribe_logs
+
+    def report_before(cb, log_level=None):
+        subscribe(cb, log_level)
+        for value in before:
+            client.on_state(SimpleNamespace(key=1, state=value))
+
+    client.subscribe_logs = report_before
+    asyncio.run(run_plan(monkeypatch, client, plan))
+    assert ("fake travel not proven: fwd;" in capsys.readouterr().out) is noted
+
+
 def test_the_first_encoder_report_is_no_fake_travel(monkeypatch, capsys):
     client = travel_client([[-117.0]])
     subscribe = client.subscribe_states
