@@ -33,7 +33,8 @@ SECPLUS2_DEFINES = [
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
-    "drycontact": ["-DPROTOCOL_DRYCONTACT"],
+    # As on an ESP8266, which releases the line in a hang
+    "drycontact": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_LINE_RELEASE"],
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
@@ -155,6 +156,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
+    "dc_dry_line_release_armed",
 }
 ENCODER_ONLY = {
     "de_sync",
@@ -378,6 +380,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
+        "dc_dry_line_release_armed": ([h], ctypes.c_int),
         "dc_dry_beam_break": (
             [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int],
             ctypes.c_int,
@@ -981,6 +984,11 @@ class Door:
     def wall_button(self, pressed: bool) -> Door:
         """One read of the dry contact control line: shorted by a button or not."""
         return self._call(self.lib.dc_dry_wall_button, int(pressed))
+
+    @property
+    def line_release_armed(self) -> bool:
+        """Dry contact on an ESP8266: whether a hang now would release the outputs."""
+        return bool(self.lib.dc_dry_line_release_armed(self.h))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as ObstructionInput::loop() passes it on (``awake``: the
