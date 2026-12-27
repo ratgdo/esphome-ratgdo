@@ -44,17 +44,6 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_transmit_(CommandTy
   }
 }
 
-template<typename Host> optional<CommandType> Secplus1Transmit<Host>::due_front_() {
-  if (this->pending_tx_.empty()) {
-    return {};
-  }
-  const TxCommand cmd = this->pending_tx_.front();
-  if (!due_by(cmd.time, millis())) {
-    return {};
-  }
-  return cmd.request;
-}
-
 template<typename Host> bool Secplus1Transmit<Host>::do_transmit_if_pending_() {
   // The emulation's slot timer can run before loop() has settled the front
   auto cmd = this->settle_front_();
@@ -100,15 +89,19 @@ template<typename Host> void Secplus1Transmit<Host>::enqueue_command_pair_(Comma
 
 template<typename Host> optional<CommandType> Secplus1Transmit<Host>::settle_front_() {
   // More than one press can have to wait
-  while (auto cmd = this->due_front_()) {
-    if (*cmd == CommandType::TOGGLE_DOOR_PRESS && this->host_()->door_press_ruled_out()) {
+  while (!this->pending_tx_.empty()) {
+    const auto [cmd, time] = this->pending_tx_.front();
+    if (!due_by(time, millis())) {
+      break;
+    }
+    if (cmd == CommandType::TOGGLE_DOOR_PRESS && this->host_()->door_press_ruled_out()) {
       continue;  // it has left the queue
     }
-    if (is_release(*cmd) || !(this->held_ & held_bit(*cmd))) {
+    if (is_release(cmd) || !(this->held_ & held_bit(cmd))) {
       return cmd;
     }
     this->pending_tx_.pop();
-    this->enqueue_transmit_(*cmd, millis() + PRESS_RETRY_MS);
+    this->enqueue_transmit_(cmd, millis() + PRESS_RETRY_MS);
   }
   return {};
 }
