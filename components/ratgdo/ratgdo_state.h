@@ -159,7 +159,9 @@ ENUM_SPARSE(TtcState, uint8_t,
   (TTC_ENABLED_HOLDING, 0x0a),
   (TTC_CLOSING_ALERT, 0x0b),  // countdown ended; the lights flash and it beeps for about 8s before closing
   (TTC_ENABLED_READY, 0x0c),  // enabled, not counting
-  (TTC_INITIALIZING_ENABLED, 0x0d),  // after an opener reboot, until the door opens
+  // Enabled, but it cannot run: after an opener reboot until the door opens, once the beam has been blocked for
+  // about 4 s, at a power cut. The next is the same with it disabled
+  (TTC_INITIALIZING_ENABLED, 0x0d),
   (TTC_INITIALIZING_DISABLED, 0x0e))
 // clang-format on
 
@@ -175,7 +177,7 @@ inline const LogString *ttc_state_log_str(TtcState state) {
 }
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
-// Auto close is off: Disabled, or Init (disabled) after an opener reboot
+// Auto close is off: Disabled or Init (disabled)
 inline constexpr bool ttc_is_disabled(TtcState state) {
   return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
 }
