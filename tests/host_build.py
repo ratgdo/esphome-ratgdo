@@ -16,8 +16,8 @@ COMPONENT = Path(__file__).resolve().parents[1] / "components" / "ratgdo"
 # Set to 1 to have the builds record which lines the tests run, for gcovr
 COVERAGE_ENV = "RATGDO_COVERAGE"
 
-# What each compiler gets, copied before the first test. pytest sets and removes a variable for every test,
-# and on Linux a program that a thread starts from the live environment just then fails with "Bad address"
+# The compilers' environment, copied at import. pytest changes os.environ around every test, and on Linux a
+# compiler that a thread starts at that moment with the live one fails with "Bad address"
 ENVIRONMENT = dict(os.environ)
 
 
