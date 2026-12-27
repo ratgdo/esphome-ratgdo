@@ -52,13 +52,6 @@ void Secplus2::dump_config() {
                 *this->rolling_code_counter_, this->client_id_);
 }
 
-void Secplus2::sync() {
-  this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_started();
-  this->sync_helper_();
-  this->sync_ttc();
-}
-
 void Secplus2::start_status_watchdog_() {
   this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
     const uint32_t now = this->loop_time_();

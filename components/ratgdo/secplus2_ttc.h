@@ -41,7 +41,7 @@ template<typename Host> class Secplus2Ttc {
   // and puts the select back. Only with the door closed and still and TTC Ready or Disabled, one
   // request at a time; checked again at send, read back, never resent
   void set_ttc_limit_option(size_t index);
-  // Secplus2::sync() calls this after its first sync_pass_(), so the queries a sync waits for go
+  // Secplus2Door::sync() calls this after its first sync_pass_(), so the queries a sync waits for go
   // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
   // query while it is unknown, retried on its own timer; the limit and countdown are asked once
   void sync_ttc() {

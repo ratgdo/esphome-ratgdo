@@ -124,6 +124,11 @@ ENUM(VehicleArrivingState, uint8_t, (NO, 0), (YES, 1))
 ENUM(VehicleLeavingState, uint8_t, (NO, 0), (YES, 1))
 #endif
 
+// How often the door has been opened, as the opener counts it
+struct Openings {
+  uint16_t count;
+};
+
 // A paired device count until the opener reports one
 const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
 struct PairedDeviceCount {

@@ -77,6 +77,13 @@ template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
   this->query_status();
 }
 
+template<typename Host> void Secplus2Door<Host>::sync() {
+  this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_SYNC);
+  this->sync_started();
+  this->sync_helper_();
+  this->host_()->sync_ttc();
+}
+
 template<typename Host> void Secplus2Door<Host>::sync_helper_() {
   if (!this->sync_pass_()) {
     return;
@@ -210,9 +217,7 @@ template<typename Host> void Secplus2Door<Host>::count_received_(const Command &
   if (cmd.type() == CommandType::PAIRED_DEVICES) {
     ratgdo->received(PairedDeviceCount{to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2});
   } else if (cmd.nibble() == 0 || *ratgdo->openings != 0) {
-    const uint16_t openings = encode_uint16(cmd.byte1, cmd.byte2);
-    ESP_LOGD(TAG, "Openings: %d", openings);
-    ratgdo->openings = openings;
+    ratgdo->received(Openings{encode_uint16(cmd.byte1, cmd.byte2)});
   } else {
     ESP_LOGD(TAG, "Ignoring openings, not from our request");
   }

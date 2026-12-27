@@ -58,8 +58,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   }
   void dump_config();
 
-  void sync();
-
   void set_rolling_code_counter(uint32_t counter);
   auto &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);

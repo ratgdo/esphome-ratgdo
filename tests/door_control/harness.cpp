@@ -722,8 +722,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
   // Only noted, so a test's queue holds what the test puts there
   void query_openings() { event("query_openings"); }
-  void sync_failed() { event("sync_failed"); }
   void query_paired_devices() { event("query_paired_devices"); }
+  void sync_failed() {}  // sync_helper_() needs it to compile; tests/hub runs the retries
 #endif
 
  private:
@@ -1222,7 +1222,7 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can
 void dc_sp2_advance_code(FakeHost *h, int delta) { h->protocol_.increment_rolling_code_counter_(delta); }
-// What sync() does before its first pass, and one pass of Secplus2Door::sync_helper_(); 1 while
+// What sync() does before its first pass, and one pass of Secplus2Door::sync_pass_(); 1 while
 // something is still unknown
 void dc_sp2_sync_start(FakeHost *h) { h->protocol_.sync_started(); }
 int dc_sp2_sync_pass(FakeHost *h) { return h->protocol_.sync_pass_(); }
@@ -1273,7 +1273,7 @@ void dc_cq_dump(FakeHost *h) {
 void dc_sp2_arrive(FakeHost *h, int type, int nibble, int byte1, int byte2) {
   h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2));
 }
-// What Secplus2::sync() does for the TTC state after its first pass
+// What Secplus2Door::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc(FakeHost *h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost *h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }

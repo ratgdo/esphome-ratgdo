@@ -126,7 +126,9 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
   static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
-  // Secplus2::sync() calls this before sync_helper_()
+  // Asks for every value still unknown, and again until all are known or the tries run out
+  void sync();
+  // sync() calls this before sync_helper_()
   void sync_started() {
     this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false;
     this->door_flags_.sync_retries = 0;
