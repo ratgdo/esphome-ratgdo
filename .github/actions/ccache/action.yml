@@ -1,0 +1,53 @@
+name: ccache
+description: Keeps compiled objects between runs, for this job and the build action's container
+
+# main compiles everything and saves the objects; a pull request reads them and saves nothing. So no
+# released firmware holds an object of an earlier run, an entry stays the size of one build, and pull
+# requests do not push main's entries past GitHub's 10 GB limit
+
+inputs:
+  name:
+    description: Which objects; one name for each job that compiles something else
+    required: true
+  host:
+    description: Set to true to use ccache for the compilers of the runner too
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Use ccache for the compilers of the runner
+      if: inputs.host == 'true'
+      shell: bash
+      # Without ccache the job only takes longer
+      run: |
+        if sudo apt-get install -y -q ccache; then
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+        fi
+
+    - name: Save the objects after the job
+      if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/esphome-ccache
+        # A new key, also when the run is started again, so it restores nothing
+        key: ccache-${{ inputs.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Restore the objects
+      if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/esphome-ccache
+        key: ccache-${{ inputs.name }}-${{ github.run_id }}
+        restore-keys: ccache-${{ inputs.name }}-
+
+    - name: Set up ccache
+      shell: bash
+      # The build action passes CCACHE_DIR to its container, where the folder has the same path, but no
+      # other setting. compiler_check: each ESP-IDF build writes a compiler specs file, and its new time
+      # alone made every object miss. ESPHome 2026.12.3 sets it itself (esphome/esphome#24657)
+      run: |
+        dir="$HOME/.cache/esphome-ccache"
+        mkdir -p "$dir"
+        echo 'compiler_check = content' > "$dir/ccache.conf"
+        echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"

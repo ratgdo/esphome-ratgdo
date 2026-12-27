@@ -1,6 +1,5 @@
 #include "ratgdo_distance_sensor.h"
 
-#ifdef RATGDO_USE_DISTANCE_SENSOR
 #include <cmath>
 
 #include "../common.h"
@@ -30,5 +29,3 @@ void RATGDODistanceSensor::setup() {
 void RATGDODistanceSensor::dump_config() { LOG_SENSOR("", "RATGDO Distance", this); }
 
 }  // namespace esphome::ratgdo
-
-#endif

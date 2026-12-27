@@ -1,4 +1,5 @@
 from collections.abc import Callable, Container
+from functools import partial
 import logging
 from pathlib import Path
 
@@ -154,15 +155,6 @@ def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     )
 
 
-def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
-    """Return a final validator that allows only one ratgdo entity on a platform without types."""
-    return fv.unique_platform_key(
-        domain=platform,
-        platform=DOMAIN,
-        message=f"Only one RATGDO {platform} is allowed",
-    )
-
-
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines() -> None:
     """Emit which observables have a subscriber, once all children registered."""
@@ -285,8 +277,23 @@ _PROTOCOL_SOURCE_FILES = {
 
 
 def releases_line_in_hang() -> bool:
-    """Whether the board gets LineRelease: a Security+ 1.0 opener can take a held line as its wall button."""
-    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] == PROTOCOL_SECPLUSV1
+    """Whether the board gets LineRelease: a hang can hold the line as if the wall button were held."""
+    # Security+ 2.0 rarely sends, and its openers do not take a held line as a press
+    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] != PROTOCOL_SECPLUSV2
+
+
+def line_release_masks(config: ConfigType) -> tuple[int, int]:
+    """Return the GPIOs LineRelease drives low and those it drives high, as register masks."""
+    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
+        # Low releases the line, whatever the pin's inversion
+        return 1 << config[CONF_OUTPUT_GDO_PIN][CONF_NUMBER], 0
+    # By the pin's inversion: the outputs that are released low, and those released high
+    masks = [0, 0]
+    for key in (CONF_OUTPUT_GDO_PIN, CONF_DISCRETE_OPEN_PIN, CONF_DISCRETE_CLOSE_PIN):
+        # GPIO16 is not in these registers. On the board configs it is the discrete Open, which can only open the door
+        if (pin := config.get(key)) and pin[CONF_NUMBER] < 16:
+            masks[pin[CONF_INVERTED]] |= 1 << pin[CONF_NUMBER]
+    return masks[0], masks[1]
 
 
 def FILTER_SOURCE_FILES() -> list[str]:
@@ -316,6 +323,22 @@ def configured_types(domain: str) -> set[str]:
         for entity in CORE.config.get(domain, [])
         if entity.get(CONF_PLATFORM) == DOMAIN and CONF_TYPE in entity
     }
+
+
+def filter_source_files_from_types(
+    domain: str, files: dict[str, Container[str]]
+) -> Callable[[], list[str]]:
+    """Return a platform's FILTER_SOURCE_FILES: each file is built only for the types it names."""
+
+    def filter_source_files() -> list[str]:
+        types = configured_types(domain)
+        return [
+            file
+            for file, used_by in files.items()
+            if not any(type_ in used_by for type_ in types)
+        ]
+
+    return filter_source_files
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
@@ -567,9 +590,21 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
         raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
 
 
-def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+def _validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
+
+
+def single_secplus_entity(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator for a platform with one ratgdo entity, which needs Security+."""
+    return cv.All(
+        fv.unique_platform_key(
+            domain=platform,
+            platform=DOMAIN,
+            message=f"Only one RATGDO {platform} is allowed",
+        ),
+        partial(_validate_hub_is_secplus, entity=platform),
+    )
 
 
 def type_requirements(
@@ -590,7 +625,7 @@ def type_requirements(
         type_ = config[CONF_TYPE]
         entity = f"{type_} {platform.replace('_', ' ')}"
         if type_ in secplus:
-            validate_hub_is_secplus(config, entity)
+            _validate_hub_is_secplus(config, entity)
         if type_ in secplusv2:
             _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
         if type_ in encoder:
@@ -686,21 +721,6 @@ async def to_code(config: ConfigType) -> None:
             params=[],  # a plain function, also for actions that need objects
         )
 
-    if CORE.is_esp32 and not CORE.using_arduino:
-        from esphome.components import esp32
-
-        esp32.include_builtin_idf_component("esp_driver_rmt")
-        esp32.add_idf_component(
-            name="secplus",
-            repo="https://github.com/ratgdo/secplus.git",
-            ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
-        )
-    else:
-        cg.add_library(
-            name="secplus",
-            repository="https://github.com/ratgdo/secplus#dbf83626dd3c26b892d4ff6d3b2fc752c38be4ea",
-            version=None,
-        )
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
@@ -710,6 +730,9 @@ async def to_code(config: ConfigType) -> None:
 
         use_timer1("ratgdo")
         cg.add_define("RATGDO_USE_LINE_RELEASE")
+        low, high = line_release_masks(config)
+        cg.add_define("RATGDO_LINE_RELEASE_LOW", low)
+        cg.add_define("RATGDO_LINE_RELEASE_HIGH", high)
 
     if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
         baud_rate, parity = settings
@@ -718,6 +741,21 @@ async def to_code(config: ConfigType) -> None:
 
     cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+        if CORE.is_esp32 and not CORE.using_arduino:
+            from esphome.components import esp32
+
+            esp32.include_builtin_idf_component("esp_driver_rmt")
+            esp32.add_idf_component(
+                name="secplus",
+                repo="https://github.com/ratgdo/secplus.git",
+                ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
+            )
+        else:
+            cg.add_library(
+                name="secplus",
+                repository="https://github.com/ratgdo/secplus#dbf83626dd3c26b892d4ff6d3b2fc752c38be4ea",
+                version=None,
+            )
         # The auto close time select's times, for ttc_limit_option_seconds()
         cg.add_define(
             "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)

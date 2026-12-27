@@ -75,7 +75,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
   if (door != DoorState::CLOSED) {
     why = LOG_STR("the door is ");
     detail = LOG_STR_ARG(DoorState_to_string(door));
-  } else if (this->host_()->door_busy_()) {
+  } else if (ratgdo->door_command_pending() || this->host_()->door_command_in_flight_()) {
     why = LOG_STR("a door command is waiting to go out");
   } else if (*ratgdo->motor_state == MotorState::ON) {
     // Only adds to the rest: not every opener sends MOTOR_ON
@@ -93,9 +93,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
 }
 
 template<typename Host> bool Secplus2Ttc<Host>::ttc_enabled_or_warn(TtcState state) {
-  // The states a hold/release toggle acts on
-  if (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING ||
-      state == TtcState::TTC_ENABLED_HOLDING) {
+  if (ttc_is_active(state)) {
     return true;
   }
   warn_not_sent(LOG_STR("hold"), LOG_STR("TTC state is "), LOG_STR_ARG(ttc_state_log_str(state)));
@@ -325,8 +323,7 @@ template<typename Host> void Secplus2Ttc<Host>::ttc_check_received_() {
     if (state == TtcState::TTC_ENABLED_COUNTING) {
       ESP_LOGI(TAG, "Answering the opener's auto close check as a wall control");
       this->host_()->queue_command_(ttc_command(CommandType::TTC_STATE, TTC_WALL_CONTROL_ACK));
-    } else if ((state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING) &&
-               this->ttc_countdown_ms_ != 0 &&
+    } else if (ttc_is_active(state) && this->ttc_countdown_ms_ != 0 &&
                this->host_()->loop_time_() - this->ttc_countdown_ms_ < TTC_COUNTDOWN_RECENT_MS) {
       // Counting a moment ago: its report may be lost, and the opener turns auto close off at zero
       ESP_LOGW(TAG, "Auto close check not answered: the state is %s after a countdown",

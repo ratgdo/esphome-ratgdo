@@ -58,7 +58,7 @@ class DryContactSwitches : public NoWrongWayCorrection {
   // The one button starts a door at rest: the opener missed the press, reversed the door before its
   // limit switch released, or the door has arrived
   template<typename Door> static bool stop_starts_door(Door &door) { return state_at_end(*door.door_state); }
-  template<typename Door> static inline bool ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
+  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE toggle_pending(Door &door);
   // The direction the door stopped from: the next press reverses it (state_after_press())
   template<typename Door>
   static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t) {

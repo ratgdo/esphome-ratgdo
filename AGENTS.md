@@ -106,11 +106,12 @@ Useful entry points:
 | `components/ratgdo/secplus1_receive{,_impl}.h`  | Security+ 1.0 packet reader (one and two byte packets, junk, the ESP8266's echoes), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus1_transmit{,_impl}.h` | Security+ 1.0 transmit queue (press/release pairing, sending order), split from `Secplus1` for unit tests |
 | `components/ratgdo/secplus2.{h,cpp}`            | Security+ 2.0 protocol state machine                                                |
-| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 commands (door, light, lock, learn, paired devices), when each goes out, the sync, and what the opener's packets say (beam and battery too), split from `Secplus2` for unit tests |
+| `components/ratgdo/secplus2_door{,_impl}.h`     | Security+ 2.0 commands (door, light, lock, learn, paired devices), which door press goes out, the sync, and what the opener's packets say (beam and battery too), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_command{,_queue,_queue_impl}.h` | Security+ 2.0 `Command`, as it goes over the wire, and its types; `CommandQueue`: those waiting to go out, the door's first, and which one a newer one replaces |
 | `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it), whether the door was seen leaving CLOSED, and the status read when the report of a move may be lost; compiled with DoorControl by `door_control.cpp` |
-| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device; `store_paired_count()` stores a reported one |
+| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device |
+| `components/ratgdo/secplus2_transmit{,_impl}.h` | Security+ 2.0 sending (the command queue, the gap between packets, a press and its release, a busy line), the base of `Secplus2Door` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
 | `components/ratgdo/ttc_limit_options.{h,cpp}`   | the options of the auto close time select, from `TTC_LIMIT_MINUTES` in `__init__.py`; Security+ 2.0 only |
@@ -125,7 +126,7 @@ Useful entry points:
 | `components/ratgdo/secplus_uart.h`             | `SecplusUart`: the UART driver both Security+ classes hold, and on ESP8266 the `uart:` block it gets; a base of `Secplus1` and `Secplus2` |
 | `components/ratgdo/ratgdo_uart_esp32.{h,cpp}`   | ESP-IDF UART + RMT driver (replaces Arduino SoftwareSerial on ESP32)                |
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
-| `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte, with timer1's non-maskable interrupt; compiled only there |
+| `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte or during a dry contact press, with timer1's non-maskable interrupt; compiled only there |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
 | `components/ratgdo/ratgdo_state.h`             | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
 | `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |
@@ -135,18 +136,21 @@ Useful entry points:
 | `base{,_secplusv1,_drycontact}.yaml`, `base{,_secplusv1,_drycontact}_enc.yaml` | shared YAML fragments included by board configs, `_enc` for a board with an encoder |
 | `v*board*.yaml`, `v25iboard*.yaml`, `v32*.yaml` | per-board top-level configs; the build matrix in CI enumerates these                |
 | `static/`                                       | Web Installer assets (HTML, images) and the per-board YAMLs; those at the repo root are symlinks to them |
-| `scripts/update_refs_for_ci.py`                 | rewrites `external_components` refs to local paths during CI builds                 |
+| `scripts/update_refs_for_ci.py`                 | rewrites the board YAMLs' refs to this repository to local paths during CI builds  |
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
 | `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/reconfirm_issues.py`                   | asks whether quiet issues still happen, then closes them (`.github/workflows/reconfirm-issues.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `scripts/firmware_size_comment.py`              | writes the comment on a PR with its change in flash and RAM (`.github/workflows/firmware-size-comment.yml`) |
 | `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
-| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
+| `.github/workflows/build.yml`                   | runs pytest and `esphome config` for every board, then builds every board YAML via `ratgdo/esphome-build-action`; a PR leaves out the `main_only` boards, and all of them when it cannot change the firmware |
+| `.github/actions/ccache/action.yml`              | keeps the compiled objects of the board builds and of the tests between CI runs; only main saves them |
 | `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
+| `.github/workflows/cancel-closed-pr.yml`        | cancels the runs of a PR that was merged or closed                                 |
 
 ## Framework: ESP-IDF vs Arduino
 
@@ -187,8 +191,10 @@ The hub function reaches the C++ side through
 pointer and delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
-value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
-`ratgdo.h` and feed its entities through an `ObservingPublisher`.
+value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
+the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
+rolling code counter's is in `secplus2.h`) and feed its entities
+through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "SingleObservable has no room for a subscriber!".
@@ -244,7 +250,7 @@ every protocol:
 
 Security+ 1.0 and dry contact share the rule, `beam_rules_out()`
 (`beam_rule.h`); each asks it as a press is about to go out, in
-`press_ruled_out_()` (`secplus1_door_impl.h`) and in
+`door_press_ruled_out()` (`secplus1_door_impl.h`) and in
 `press_ruled_out()` and `own_stop_ruled_out()`
 (`dry_contact_presses_impl.h`, `dry_contact_door.h`). Security+
 2.0 only holds back ratgdo's own STOP for a door on its way up, in
@@ -528,8 +534,9 @@ esphome config <board>.yaml
 
 against every board YAML your change can affect. The CI
 matrix in `.github/workflows/build.yml` enumerates all the
-shipped boards; if you broke a YAML you did not test, CI will
-catch it, but you will have wasted a build cycle.
+shipped boards. A PR checks the configuration of them all, but
+does not build those marked `main_only`: an error that only
+their build finds shows on main, where it blocks the release.
 
 ## Pre-commit and formatting
 
@@ -619,7 +626,8 @@ or rename one, change the file, the symlink and the matrix in
   the C++ side is sized from it.
 - Do not add a new top-level YAML without its file in `static/`
   and its entry in the `firmware` matrix (see _Web Installer and
-  `static/`_ above).
+  `static/`_ above). Mark it `main_only` there when the PR's other
+  jobs already compile its kind of board.
 - Do not commit build artefacts: `__pycache__/`, `.pio/`,
   `.esphome/`, compiled `*.bin`, or anything ESPHome generates
   into `.esphome/build/`.

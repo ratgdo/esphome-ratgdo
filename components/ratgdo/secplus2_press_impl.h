@@ -214,16 +214,6 @@ template<typename Host> template<typename Door> void Secplus2Door<Host>::encoder
   }
 }
 
-template<typename Host>
-template<typename Door>
-void Secplus2Door<Host>::encoder_direction_learned(Door &door, bool flipped) {
-  // Saved with the calibration, so the next boot knows which end is closed
-  if (flipped || !door.encoder_.direction_known()) {
-    door.encoder_.set_direction_known();
-    door.encoder_save_();
-  }
-}
-
 }  // namespace esphome::ratgdo::secplus2
 
 #endif  // RATGDO_IMPL

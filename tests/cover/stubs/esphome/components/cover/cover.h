@@ -38,11 +38,17 @@ class Cover {
  public:
   virtual ~Cover() = default;
   virtual CoverTraits get_traits() = 0;
-  void publish_state(bool) { this->publishes++; }
+  void publish_state(bool save) {
+    this->publishes++;
+    if (save) {
+      this->last_saved = this->position;
+    }
+  }
 
   float position{COVER_OPEN};
   CoverOperation current_operation{COVER_OPERATION_IDLE};
   int publishes{0};
+  float last_saved{-1.0f};
   optional<CoverRestoreState> saved;
 
  protected:

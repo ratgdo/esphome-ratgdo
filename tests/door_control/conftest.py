@@ -94,6 +94,12 @@ def sp2_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp2_enc_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 2.0 with an encoder and a closing delay (v32disco_enc)."""
+    yield from _door(door_lib, "secplus2_enc_delay")
+
+
+@pytest.fixture
 def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 (v25iboard_secplusv1), with the real Secplus1 door sequencing."""
     yield from _door(door_lib, "secplus1")
@@ -109,6 +115,12 @@ def sp1_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 def sp1_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 with a closing delay (v32disco_secplusv1)."""
     yield from _door(door_lib, "secplus1_delay")
+
+
+@pytest.fixture
+def sp1_enc_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with an encoder and a closing delay (v32disco_secplusv1_enc)."""
+    yield from _door(door_lib, "secplus1_enc_delay")
 
 
 @pytest.fixture

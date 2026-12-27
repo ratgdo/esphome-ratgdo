@@ -52,15 +52,13 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void setup_encoder_sensor(esphome::sensor::Sensor *s);
   void encoder_received(DoorState door_state);
   void reset_encoder_calibration();
-  // The encoder's new count, which differs from the last one
-  void on_encoder_update(int16_t raw);
+  // The encoder counted steps (not 0)
+  void on_encoder_steps(int16_t steps);
   void check_encoder_stopped();
   void recalculate_encoder_state();
   // After boot, where the encoder is the only source of the door's state (dry contact): shows the saved count
   // and the state it gives
   void encoder_sync();
-  // For the generated code, with a manually operated binary sensor
-  void set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState));
   // The saved calibration (RATGDOEncoderSettings), loaded at boot. On Security+ 2.0, with both
   // ends and the direction known, a STOPPED at the closed end is shown CLOSED, as after a CLOSED,
   // since an opener stopped at the limit before the restart answers so
@@ -72,7 +70,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   void encoder_loop_(uint32_t now) {
     const int16_t steps = this->host_()->encoder_input_.take_steps(now);
     if (steps != 0) {
-      this->on_encoder_update(this->host_()->encoder_.count() + steps);
+      this->on_encoder_steps(steps);
     }
   }
 
@@ -123,8 +121,6 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   inline void ESPHOME_ALWAYS_INLINE check_ends_at_stop_(bool decreasing, DoorState boundary_state, bool stop_commanded);
 
   void encoder_save_();
-  // The count goes the other way than assumed: turns the direction around, also of the move under way
-  inline void ESPHOME_ALWAYS_INLINE turn_direction_around_();
 };
 #else
 inline constexpr bool ENCODER_FITTED = false;

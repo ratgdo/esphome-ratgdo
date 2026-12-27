@@ -46,8 +46,8 @@ class Tracker:
         self.lib.et_settings(self.t, out)
         return tuple(out)
 
-    def count_to(self, count: int) -> int:
-        return self.lib.et_count_to(self.t, count)
+    def count_to(self, count: int) -> None:
+        self.lib.et_add(self.t, count - self.settings[2])
 
     def reset(self) -> None:
         self.lib.et_reset(self.t)
@@ -307,11 +307,6 @@ def test_long_move_keeps_counting_as_a_real_one(tracker: Tracker) -> None:
     assert tracker.end_move()
 
 
-def test_count_to_gives_the_steps_since_the_last_count(tracker: Tracker) -> None:
-    assert [tracker.count_to(c) for c in (3, 3, 1, -2)] == [3, 0, -2, -3]
-    assert tracker.settings[2] == -2
-
-
 def test_ends_are_learned_where_the_count_is(tracker: Tracker) -> None:
     tracker.count_to(-7)
     tracker.learn_end(lower=True)
@@ -471,34 +466,27 @@ def test_settings_come_back_as_saved(tracker: Tracker, bits: tuple[int, int]) ->
     assert tracker.settings == (-300, 32000, -5, *bits)
 
 
-@pytest.fixture
-def secplus2(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Tracker]:
-    t = Tracker(door_lib("secplus2_enc"))
-    yield t
-    t.close()
-
-
 @pytest.mark.parametrize("saved", [0, 1, 2, 3, 6, 7])
-def test_secplus2_saves_the_direction_with_the_lower_end(
-    secplus2: Tracker, saved: int
+def test_secplus_saves_the_direction_with_the_lower_end(
+    secplus: Tracker, saved: int
 ) -> None:
     """Bit 1 is direction known, bit 2 reversed."""
-    secplus2.load(0, 10, 0, (saved, 1))
-    assert secplus2.settings == (0, 10, 0, saved, 1)
-    secplus2.step(+1)
-    assert secplus2.opening == (saved < 4)
+    secplus.load(0, 10, 0, (saved, 1))
+    assert secplus.settings == (0, 10, 0, saved, 1)
+    secplus.step(+1)
+    assert secplus.opening == (saved < 4)
 
 
-def test_secplus2_saves_no_direction_it_does_not_know(secplus2: Tracker) -> None:
-    secplus2.reverse()
-    assert secplus2.settings == (0, 0, 0, 0, 0)
+def test_secplus_saves_no_direction_it_does_not_know(secplus: Tracker) -> None:
+    secplus.reverse()
+    assert secplus.settings == (0, 0, 0, 0, 0)
 
 
-@pytest.mark.parametrize("variant", ["drycontact_enc", "secplus1_enc"])
-def test_others_neither_save_nor_load_a_direction(
-    door_lib: Callable[[str], ctypes.CDLL], variant: str
+def test_dry_contact_neither_saves_nor_loads_a_direction(
+    door_lib: Callable[[str], ctypes.CDLL],
 ) -> None:
-    t = Tracker(door_lib(variant))
+    """The Encoder Reverse switch restores it."""
+    t = Tracker(door_lib("drycontact_enc"))
     t.load(0, 10, 0, (7, 1))
     assert t.settings == (0, 10, 0, 1, 1)
     t.step(+1)
