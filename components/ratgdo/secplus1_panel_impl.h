@@ -49,7 +49,7 @@ template<typename Host> void Secplus1Panel<Host>::panel_step_(size_t index) {
     if (this->late_panel_.window_slots-- == 0) {
       this->late_panel_ = {.window_slots = LATE_PANEL_WINDOW - 1, .polls = 0};
     }
-    if (index >= SECPLUS1_POLLS_START && host.do_transmit_if_pending_()) {
+    if (index >= SECPLUS1_POLLS_START && host.do_transmit_if_pending_(millis())) {
       // A queued byte took the poll's slot: the polls come a slot later
       host.poll_slot_taken();
     } else {
