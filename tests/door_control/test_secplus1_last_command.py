@@ -870,6 +870,23 @@ def test_stop_at_the_top_stops_an_opener_that_reports_open_before_it_acts(
     assert opener.position > HALF, sp1.trace(opener.mark)
 
 
+@pytest.mark.parametrize("before_poll", [50, 100, 200])
+def test_stop_at_the_bottom_stops_an_opener_that_reports_closed_before_it_acts(
+    sp1: Door, before_poll: int
+) -> None:
+    """The press then opens the door again."""
+    opener = TogglesLate(sp1)
+    sp1.close()
+    opener.run(3000)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    opener.ms = 0
+    opener.position, opener.direction = 0, 0
+    opener.run(POLL_MS - before_poll)
+    sp1.stop()
+    opener.ends("STOPPED")
+    assert opener.presses == 3, sp1.trace(opener.mark)
+
+
 def test_stop_whose_press_waits_while_the_door_opens_leaves_it_open(sp1: Door) -> None:
     """The bus is busy until after the opener has reported OPEN: the press could only close it."""
     opener = _opening(sp1)
