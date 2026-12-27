@@ -1112,10 +1112,6 @@ def test_command_after_a_stop_that_sent_the_door_down_wins(
     opener.ends(wanted)
 
 
-STOPS_ON_THE_WAY_UP = "a Stop's second press goes to a door that opens for the beam"
-
-
-@known_bug(STOPS_ON_THE_WAY_UP)
 def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     """The beam is blocked before the Stop's second press, which could close the door once it is
     open."""
@@ -1130,7 +1126,6 @@ def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@known_bug("the Stop's second press closes the open door with the beam blocked")
 @pytest.mark.parametrize("closed_for", [1000, 1500, 2500])
 def test_stop_near_the_top_does_not_close_the_door_the_opener_turned_for_the_beam(
     sp1: Door, closed_for: int
