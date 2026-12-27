@@ -6,7 +6,6 @@ from __future__ import annotations
 import ctypes
 from itertools import accumulate
 from pathlib import Path
-import struct
 from typing import NamedTuple
 
 import pytest
@@ -53,6 +52,7 @@ from .firmware import (
     Board,
     Line,
     boot,
+    replace_saved,
     secplus_yaml,
 )
 
@@ -708,11 +708,7 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
     0x7FF539, which is never picked at random."""
     with boot(library, tmp_path) as firmware:
         first = Board(firmware).wait(SAVED_MS).shown("Client ID")
-    (saved,) = tmp_path.glob("*.prefs")
-    data = saved.read_bytes()
-    old, off_step = struct.pack("<f", first), struct.pack("<f", 0x7FF538)
-    assert data.count(old) == 1
-    saved.write_bytes(data.replace(old, off_step))
+    replace_saved(tmp_path, first, 0x7FF538)
     with boot(library, tmp_path) as firmware:
         replaced = Board(firmware).wait(SAVED_MS).shown("Client ID")
     with boot(library, tmp_path) as firmware:

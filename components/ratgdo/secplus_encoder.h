@@ -7,7 +7,7 @@
 
 namespace esphome::ratgdo {
 
-// What a door encoder adds to the hooks Security+ 1.0 and 2.0 share, the base of SecplusSharedHooks
+// What a door encoder adds to the hooks Security+ 1.0 and 2.0 share, a base of SecplusSharedHooks
 // (secplus_door.h): the encoder's direction, learned from the opener's reports. Nothing without one
 template<bool FITTED> struct SecplusEncoderHooks {
   template<typename Door> static void door_state_changing(Door &, DoorState, uint32_t) {}
