@@ -679,7 +679,18 @@ def test_held_back_close_at_closed_is_dropped_once_the_door_opens(
     dry_delay.closing_delay(5).obstruction_sensor().close_limit(True).wait(5000)
     m = dry_delay.mark()
     dry_delay.close().wait(3500).close_limit(False).wait(4000)
+    set_up(dry_delay, dry_delay.states(m)[:1] == ["OPENING"])
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
+
+
+def test_held_back_close_goes_out_on_a_close_output_to_an_opened_door(
+    dry_delay: Door,
+) -> None:
+    """That output closes it again."""
+    m = held_back(dry_delay.discrete_pins())
+    dry_delay.wait(1000).open_limit(True).wait(5000)
+    set_up(dry_delay, dry_delay.states(m)[:2] == ["CLOSING", "OPEN"])
+    assert dry_delay.actions(m) == ["CLOSE"], dry_delay.trace(m)
 
 
 def test_held_back_move_down_runs_its_time_from_the_close(dry_delay: Door) -> None:
