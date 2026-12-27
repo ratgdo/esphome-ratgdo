@@ -107,3 +107,25 @@ def test_dry_contact_repeated_close_is_corrected_when_it_opens_the_door(
     set_up(dc_delay, dc_delay.actions(m) == ["CLOSE"])
     dc_delay.wait(900).steps(6, 1).wait(1000)
     assert dc_delay.actions(m) == ["CLOSE", "STOP"], dc_delay.trace(m)
+
+
+def test_repeated_close_at_closed_waits_out_a_whole_delay(sp2_delay: Door) -> None:
+    """Such as a nightly Close: there is no open door that would stay open for longer."""
+    sp2_delay.obstruction_sensor().received("CLOSED").closing_delay(DELAY_S)
+    m = _hold_back(sp2_delay)
+    sp2_delay.close().wait(4900)
+    assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
+    sp2_delay.wait(200)
+    assert sp2_delay.actions(m) == ["CLOSE"], sp2_delay.trace(m)
+
+
+def test_dry_contact_repeated_close_stops_a_door_that_starts_to_move(
+    dc_delay: Door,
+) -> None:
+    """It still reads OPEN: the Close goes behind a STOP, as for any moving door."""
+    dc_delay.calibrated(at=100).obstruction_sensor().closing_delay(DELAY_S).wait(1000)
+    m = _hold_back(dc_delay)
+    dc_delay.steps(3, -1, 150)
+    set_up(dc_delay, dc_delay.state == "OPEN")
+    dc_delay.close()
+    assert dc_delay.actions(m) == ["STOP"], dc_delay.trace(m)
