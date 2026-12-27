@@ -213,6 +213,12 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
 }
 
+template<typename Host> void Secplus1Door<Host>::ask_after_release_() {
+  // In place of the one that waits after the press already: the queue has room for one from each press
+  this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
+  this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
+}
+
 // No answer to the last press comes any more: the door did not move, and its last move is the one before
 template<typename Host> void Secplus1Door<Host>::press_ignored_() {
   if (this->press_out_.unanswered() && this->maybe_door_state_ == DoorState::STOPPED &&

@@ -969,6 +969,29 @@ def test_stop_that_sent_the_door_down_stops_it_with_the_beam_blocked(sp1: Door) 
     opener.ends("STOPPED")
 
 
+@pytest.mark.parametrize("after", [100, 200, 300, 400])
+@pytest.mark.parametrize("wait", [200, 700, 1100])
+def test_door_the_opener_turned_for_the_beam_is_not_sent_down_again(
+    sp1: Door, after: int, wait: int
+) -> None:
+    """The Stop's press closes the open door, and the opener turns it for the beam before the second
+    press. The panel's next poll would show that too late."""
+    opener = _opening(sp1.panel_0x37().obstruction_sensor())
+    opener.poll_ms, opener.ms = 1300, 0
+    opener.position, opener.direction = FULL, 0
+    opener.run(wait)
+    sp1.stop()
+    opener.run(100)
+    opener.expect("CLOSING", "OPENING", presses=2)
+    # The poll that shows it closing
+    opener.ms = opener.poll_ms - BUS_STEP
+    opener.run(after)
+    sp1.pin(True)
+    opener.reverse()
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
 def test_door_someone_stops_after_a_stop_sent_it_down_stays_stopped(sp1: Door) -> None:
     """Their press comes while ratgdo's second one waits for the bus: it would open the door."""
     opener = _stopped_at_the_top(sp1)

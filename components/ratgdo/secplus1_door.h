@@ -208,6 +208,10 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->door_press_queued_ = false;
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
+  // Asks for the door status once the last door press is released, just ahead of a press queued now. The opener may
+  // have turned the door for the beam since its last report, or the door arrived: door_state_changed_() and
+  // press_ruled_out_() then drop that press. Without an answer it goes out
+  void ask_after_release_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
@@ -263,6 +267,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     }
     // Not on the way up: with the beam blocked, that would hold back a Stop the user asked for
     door.correcting_ |= closes;
+    door.ask_after_release_();
     door.toggle_door_(DoorAction::STOP);
     if (closes && door.parent_()->door_pending_ == DoorPending::STOP) {
       // It can turn the door up again: a new command must not wait for it to stop
