@@ -11,7 +11,7 @@ import ctypes
 
 import pytest
 
-from .door import Door, known_bug, saved_calibration
+from .door import Door, saved_calibration
 
 UP = pytest.mark.parametrize("up", [+1, -1], ids=["normal", "reversed"])
 SECPLUS = pytest.mark.parametrize("variant", ["secplus1_enc", "secplus2_enc"])
@@ -94,20 +94,8 @@ def test_dry_contact_restart_partway_keeps_the_ends(
     assert d.calibration[:2] == (0, 100), d.trace()
 
 
-@pytest.mark.parametrize(
-    ("variant", "up"),
-    [
-        pytest.param("secplus1_enc", +1, id="secplus1_enc-normal"),
-        pytest.param(
-            "secplus1_enc",
-            -1,
-            id="secplus1_enc-reversed",
-            marks=known_bug("Security+ 1.0 forgets the learned direction at a restart"),
-        ),
-        pytest.param("secplus2_enc", +1, id="secplus2_enc-normal"),
-        pytest.param("secplus2_enc", -1, id="secplus2_enc-reversed"),
-    ],
-)
+@UP
+@SECPLUS
 def test_security_plus_restart_partway_keeps_the_position(
     boot: Callable[[str], Door], variant: str, up: int
 ) -> None:
