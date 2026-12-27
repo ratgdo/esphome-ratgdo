@@ -159,8 +159,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // A command from the transmit queue goes out
   void on_send(CommandType cmd, uint32_t now);
   // From loop()
-  void timed_loop() {
-    const uint32_t now = millis();
+  void timed_loop(uint32_t now) {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
     // The opener's answer ages out once its polls stop. Its age wraps in 16 bits only after 65 s

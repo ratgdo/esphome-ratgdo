@@ -2,7 +2,7 @@
 
 // Definitions for Secplus1Door (secplus1_door.h). Compiled once, by secplus1.cpp, which supplies what
 // door_control_impl.h lists for DoorControl (TAG, scheduler_ids, the ESP_LOG macros, millis()).
-// Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(), transmit_byte_(),
+// Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), send_front_(), transmit_byte_(),
 // emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received() for each state,
 // obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
 // DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
@@ -422,12 +422,10 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::po
   if (this->host_()->emulating()) {
     return;
   }
-  if (this->host_()->settle_front_() == CommandType::TOGGLE_LOCK_PRESS) {
-    this->host_()->do_transmit_if_pending_();
-    return;
-  }
   const uint32_t now = millis();
-  if (this->flags_.door_moving || this->last_status_query_.age(now) > STATUS_QUERY_INTERVAL_MS) {
+  if (this->host_()->settle_front_(now) == CommandType::TOGGLE_LOCK_PRESS) {
+    this->host_()->send_front_(CommandType::TOGGLE_LOCK_PRESS, now);
+  } else if (this->flags_.door_moving || this->last_status_query_.age(now) > STATUS_QUERY_INTERVAL_MS) {
     // inject door status request
     this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
     this->last_status_query_.set(now);
