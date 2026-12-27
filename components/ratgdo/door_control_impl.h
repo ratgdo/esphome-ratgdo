@@ -325,10 +325,18 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   return true;
 }
 
+template<typename Host> bool DoorControl<Host>::close_keeps_countdown_() {
+  auto &host = *this->host_();
+  const DoorState state = this->effective_state_();
+  return this->action_delayed_() && host.close_delayed_s_ != 0 && host.close_delayed_s_ == host.closing_delay_ &&
+         !host.flags_.move_to_position && (state == DoorState::OPEN || state == DoorState::STOPPED) &&
+         !this->move_starting_();
+}
+
 template<typename Host> void DoorControl<Host>::drop_delayed_close_() {
   auto &host = *this->host_();
   // At CLOSED a move up that has just started keeps its STOP, as in door_close()
-  if (host.close_delayed_ && this->cancel_delayed_action_() && *host.door_state != DoorState::CLOSED) {
+  if (host.close_delayed_s_ != 0 && this->cancel_delayed_action_() && *host.door_state != DoorState::CLOSED) {
     this->drop_move_();
   }
 }
@@ -336,12 +344,14 @@ template<typename Host> void DoorControl<Host>::drop_delayed_close_() {
 template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
   auto &host = *this->host_();
   if (host.closing_delay_ != 0 && (closes || (action == DoorAction::TOGGLE && *host.door_state != DoorState::CLOSED))) {
+    const uint32_t delay_s = host.closing_delay_;
     host.door_action_delayed = DoorActionDelayed::YES;
-    host.close_delayed_ = closes;
-    host.set_timeout(TIMEOUT_DOOR_ACTION, host.closing_delay_ * 1000, [this, action] {
+    host.close_delayed_s_ = closes ? delay_s : 0;
+    ESP_LOGD(TAG, "Sending %s in %us", LOG_STR_ARG(DoorAction_to_string(action)), static_cast<unsigned>(delay_s));
+    host.set_timeout(TIMEOUT_DOOR_ACTION, delay_s * 1000, [this, action] {
       // The protocol says whether to drop the Close of a door that moves or has closed. A move to a position is
       // always dropped then: its STOP, timed from the press, would come at the wrong place
-      if (this->host_()->close_delayed_ &&
+      if (this->host_()->close_delayed_s_ != 0 &&
           (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
            (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
         this->drop_delayed_close_();
@@ -398,6 +408,11 @@ template<typename Host> DoorAction DoorControl<Host>::close_action_() {
 template<typename Host> void DoorControl<Host>::door_close() {
   auto &host = *this->host_();
   if (this->command_blocked_(DoorAction::CLOSE)) {
+    return;
+  }
+  if (this->close_keeps_countdown_()) {
+    ESP_LOGD(TAG, "Close already waits");
+    protocol_t<Host>::direction_intended(host, -1);  // a stop since the first Close ended its intent
     return;
   }
   const DoorAction cancelled = this->supersede_unsent_().queued;
