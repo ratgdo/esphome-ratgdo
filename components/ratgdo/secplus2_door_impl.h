@@ -77,6 +77,34 @@ template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
   this->query_status();
 }
 
+template<typename Host> void Secplus2Door<Host>::sync() {
+  this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_SYNC);
+  this->sync_started();
+  this->sync_helper_();
+  this->host_()->sync_ttc();
+}
+
+template<typename Host> void Secplus2Door<Host>::sync_helper_() {
+  if (!this->sync_pass_()) {
+    return;
+  }
+
+  // Still not synced at the last retry: notify failure
+  const uint8_t retries = this->door_flags_.sync_retries;
+  if (retries == SYNC_RETRIES) {
+    ESP_LOGW(TAG, "Triggering sync failed actions.");
+    this->parent_()->sync_failed();
+    return;
+  }
+  uint32_t delay_ms = SYNC_DELAY_START_MS;
+  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= retries; i += SYNC_RETRIES_PER_DELAY) {
+    delay_ms += delay_ms / 2;
+  }
+  this->door_flags_.sync_retries = retries + 1;
+  // Capture only this so the callback stays within the scheduler's inline storage
+  this->parent_()->set_timeout(scheduler_ids::TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
+}
+
 template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
   if (this->door_flags_.sync_probe_unanswered && !this->door_flags_.sync_settled &&
       this->sync_probe_ms_.age(this->host_()->loop_time_()) >= SYNC_ANSWER_WAIT_MS) {
@@ -153,7 +181,7 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       ratgdo->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
       return;
     default:
-      this->host_()->other_packet_received_(cmd);
+      this->host_()->ttc_received_(cmd);
       return;
   }
 }
@@ -184,10 +212,13 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
 
 template<typename Host> void Secplus2Door<Host>::count_received_(const Command &cmd) {
   this->sync_reply_received();
-  if (cmd.type() == CommandType::OPENINGS) {
-    this->parent_()->received(Openings{encode_uint16(cmd.byte1, cmd.byte2), cmd.nibble()});
+  auto *ratgdo = this->parent_();
+  if (cmd.type() == CommandType::PAIRED_DEVICES) {
+    ratgdo->received(PairedDeviceCount{to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2});
+  } else if (cmd.nibble() == 0 || *ratgdo->openings != 0) {
+    ratgdo->received(Openings{encode_uint16(cmd.byte1, cmd.byte2)});
   } else {
-    this->parent_()->received(PairedDeviceCount{to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2});
+    ESP_LOGD(TAG, "Ignoring openings, not from our request");
   }
 }
 

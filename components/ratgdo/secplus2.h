@@ -23,13 +23,6 @@ namespace esphome::ratgdo::secplus2 {
 
 static constexpr uint32_t STATUS_WATCHDOG_TIMEOUT = 360000;  // 6 min. status updates are normally every ~5 min
 static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per minute
-// sync() asks for what is still unknown, then again up to SYNC_RETRIES times; it gives up at the last one,
-// after 35 s. The first SYNC_RETRIES_PER_DELAY waits are SYNC_DELAY_START_MS; after as many retries the wait
-// grows by half each time
-static constexpr uint8_t SYNC_RETRIES = 16;
-static_assert(SYNC_RETRIES < 32, "DoorFlags::sync_retries has five bits");
-static constexpr uint32_t SYNC_DELAY_START_MS = 750;
-static constexpr uint8_t SYNC_RETRIES_PER_DELAY = 3;
 // The line has to be quiet this long before a packet goes out, looked at every LINE_CHECK_US
 static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;
@@ -65,19 +58,11 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   }
   void dump_config();
 
-  void sync();
-
   void set_rolling_code_counter(uint32_t counter);
   auto &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);
 
  protected:
-  // The hooks of Secplus2Transmit and Secplus2Door
-  bool packet_due_(const Command &cmd) { return this->ttc_send_due_(cmd); }
-  void packet_sent_(const Command &cmd) { this->ttc_packet_sent_(cmd); }
-  void queue_flushed_() { this->ttc_queue_flushed_(); }
-  void other_packet_received_(const Command &cmd) { this->ttc_received_(cmd); }
-
   void increment_rolling_code_counter_(int delta);
 
   void receive_();
@@ -94,7 +79,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void print_packet_(const esphome::LogString *prefix, const WirePacket &packet) const;
   optional<Command> decode_packet_(const WirePacket &packet) const;
 
-  void sync_helper_();
   void start_status_watchdog_();
 
   // Pointers (4-byte aligned)

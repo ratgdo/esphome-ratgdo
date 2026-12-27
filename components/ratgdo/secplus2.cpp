@@ -52,35 +52,6 @@ void Secplus2::dump_config() {
                 *this->rolling_code_counter_, this->client_id_);
 }
 
-void Secplus2::sync_helper_() {
-  // Queues a query for every value still unknown
-  if (!this->sync_pass_()) {
-    return;
-  }
-
-  // Still not synced at the last retry: notify failure
-  const uint8_t retries = this->door_flags_.sync_retries;
-  if (retries == SYNC_RETRIES) {
-    ESP_LOGW(TAG, "Triggering sync failed actions.");
-    this->ratgdo_->sync_failed();
-    return;
-  }
-  uint32_t delay_ms = SYNC_DELAY_START_MS;
-  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= retries; i += SYNC_RETRIES_PER_DELAY) {
-    delay_ms += delay_ms / 2;
-  }
-  this->door_flags_.sync_retries = retries + 1;
-  // Capture only this so the callback stays within the scheduler's inline storage
-  this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
-}
-
-void Secplus2::sync() {
-  this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_started();
-  this->sync_helper_();
-  this->sync_ttc();
-}
-
 void Secplus2::start_status_watchdog_() {
   this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
     const uint32_t now = this->loop_time_();
