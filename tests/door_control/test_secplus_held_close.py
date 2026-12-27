@@ -48,7 +48,7 @@ def test_secplus1_held_close_is_dropped_for_a_door_opened_and_stopped_within_the
 ) -> None:
     sp1_delay.opener("STOPPED").closing_delay(9)
     m = sp1_delay.mark()
-    sp1_delay.close().wait(1000).opener("OPENING").wait(2000).opener("STOPPED").wait(
+    sp1_delay.close().wait(2000).opener("OPENING").wait(2000).opener("STOPPED").wait(
         9000
     )
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
@@ -144,7 +144,7 @@ def test_secplus2_held_close_is_dropped_for_a_door_opened_and_stopped_within_the
 ) -> None:
     sp2_delay.received("STOPPED").closing_delay(9)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(1000).received("OPENING").wait(2000).received(
+    sp2_delay.close().wait(2000).received("OPENING").wait(2000).received(
         "STOPPED"
     ).wait(9000)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
