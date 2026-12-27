@@ -217,6 +217,7 @@ template<typename Host> void Secplus1Door<Host>::stop_again_() {
   // In place of the one that waits after the press already: the queue has room for one from each press
   this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
   this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
+  this->correcting_ |= !command_waits(this->parent_()->door_pending_);
   this->toggle_door_(DoorAction::STOP);
 }
 
@@ -229,7 +230,7 @@ template<typename Host> void Secplus1Door<Host>::press_ignored_() {
   this->press_out_.answered();
 }
 
-template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
+template<typename Host> void Secplus1Door<Host>::door_press_sent_(uint32_t now) {
   this->door_press_queued_ = false;
   if (this->maybe_door_state_ == DoorState::STOPPED && state_moving(this->door_state_) &&
       !this->parent_()->door_command_pending()) {
@@ -245,7 +246,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
     direction = way_for(!this->moved_down_);
   }
-  this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, millis());
+  this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, now);
   if (this->next_ != nullptr) {
     this->set_door_state_expiry();  // a busy bus can hold the press
   }
@@ -383,15 +384,15 @@ template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
   this->host_()->start_search_();
 }
 
-template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd) {
+template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd, uint32_t now) {
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-    this->door_press_sent_();
+    this->door_press_sent_(now);
   }
   if (ButtonPresses *presses = this->presses_for_(cmd)) {
     // The settle time runs from the last byte, however long a busy bus held it
     // How many enqueue_command_pair_() queues
     const uint8_t releases = cmd == CommandType::TOGGLE_LIGHT_PRESS ? LIGHT_RELEASES : LOCK_RELEASES;
-    presses->byte_sent(is_release(cmd) ? 0 : releases, millis());
+    presses->byte_sent(is_release(cmd) ? 0 : releases, now);
   }
 }
 
@@ -423,12 +424,13 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::po
   if (this->host_()->emulating()) {
     return;
   }
-  if (this->host_()->settle_front_() == CommandType::TOGGLE_LOCK_PRESS) {
-    this->host_()->do_transmit_if_pending_();
-  } else if (this->flags_.door_moving || this->last_status_query_.age(millis()) > STATUS_QUERY_INTERVAL_MS) {
+  const uint32_t now = millis();
+  if (this->host_()->settle_front_(now) == CommandType::TOGGLE_LOCK_PRESS) {
+    this->host_()->do_transmit_if_pending_(now);
+  } else if (this->flags_.door_moving || this->last_status_query_.age(now) > STATUS_QUERY_INTERVAL_MS) {
     // inject door status request
     this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
-    this->last_status_query_.set(millis());
+    this->last_status_query_.set(now);
   }
 }
 

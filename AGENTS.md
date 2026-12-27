@@ -232,7 +232,8 @@ every protocol:
 
 - Never send a press or command that could close the door, and do
   not stop a door on its way up unless the user asked for the
-  Stop.
+  Stop while it went up. A Stop for a closing door ends once the
+  door has turned up.
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
   beam, and the door would close onto it. The one exception is a

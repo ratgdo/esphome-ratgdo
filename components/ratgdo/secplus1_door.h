@@ -157,10 +157,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // Forgets the states and starts the search for a wall panel (secplus1_panel.h), for sync()
   void start_wall_panel_search();
   // A command from the transmit queue goes out
-  void on_send(CommandType cmd);
+  void on_send(CommandType cmd, uint32_t now);
   // From loop()
-  void timed_loop() {
-    const uint32_t now = millis();
+  void timed_loop(uint32_t now) {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
     // The opener's answer ages out once its polls stop. Its age wraps in 16 bits only after 65 s
@@ -205,14 +204,16 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
   // One more press for a STOP. Just ahead of it goes a query of the door status, once the last press is released. If
-  // the door has stopped or arrived since its last report, door_state_changed_() drops the press. If the opener turned
-  // it for the beam, door_press_ruled_out() drops one of ratgdo's own; a Stop the user asked for still stops the door.
-  // Without an answer it goes out
+  // the door has stopped or arrived since its last report, door_state_changed_() drops the press. Without an answer it
+  // goes out.
+  // The press is ratgdo's own: with the beam blocked it is not sent to a door that opens, which can be at the top,
+  // unreported, where it would close it. Not with a command behind the STOP: beam_rules_out() holds that back already,
+  // and door_state_changed_() would drop the command if someone stops the door first
   void stop_again_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
-  void door_press_sent_();
+  void door_press_sent_(uint32_t now);
   void press_ignored_();
   void time_command_(bool pressed);
   void give_up_press_();
@@ -262,7 +263,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
       return;
     }
-    // Not on the way up: with the beam blocked, that would hold back a Stop the user asked for
     door.correcting_ |= closes;
     door.stop_again_();
     if (closes) {
