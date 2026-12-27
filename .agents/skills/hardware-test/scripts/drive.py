@@ -93,6 +93,7 @@ STEP_VERBS = {"dn", "up"}
 ENCODER_VERBS = {*BURSTS, "rev", "reset"}
 # Verbs that move the count themselves
 COUNT_VERBS = {*BURSTS, *STEP_VERBS, "reset"}
+# press= of one of these is read as its verb, so every check sees the same step
 COUNT_BUTTONS = {ENTITY[verb]: verb for verb in (*BURSTS, "reset")}
 # Verbs that can set the door moving; a plan that fails after one sends Stop
 DOOR_VERBS = {"open", "close", "pos", "toggle"}
@@ -151,6 +152,8 @@ def parse_plan(plan: str) -> list[Step]:
             raise SystemExit(
                 "restart must be the last token: the connection ends with it"
             )
+        if verb == "press" and value in COUNT_BUTTONS:
+            verb, value = COUNT_BUTTONS[value], ""
         steps.append(Step(int(gap) if gap else 0, verb, value, count, action))
     return steps
 
@@ -581,11 +584,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         "end_acts": None,
                     }
                 )
-            # press= of a travel or reset button is that verb
-            counts = COUNT_BUTTONS.get(value) if verb == "press" else verb
-            if travels and counts in COUNT_VERBS:
+            if travels and verb in COUNT_VERBS:
                 travels[-1]["open"] = False
-            if counts in BURSTS:
+            if verb in BURSTS:
                 travels.append({"text": step.text, "changes": 0, "open": True})
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)

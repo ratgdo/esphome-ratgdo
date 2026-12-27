@@ -350,6 +350,23 @@ def test_a_fake_travel_that_the_encoder_never_counted_is_incomplete(
     assert f"counted no step of the fake travel {missed}\n" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("travel", ["back", "press=enc_back"])
+def test_a_fake_travel_is_no_answer_to_an_ignored_close(monkeypatch, travel):
+    """The travel moves the cover by itself."""
+    client = travel_client([[-118.0]])
+    client.moves, client.start = False, 1.0
+    press = client.button_command
+
+    def travel_moves_the_cover(key):
+        press(key)
+        closing = SimpleNamespace(name="IS_CLOSING")
+        client.on_state(SimpleNamespace(key=0, position=0.9, current_operation=closing))
+
+    client.button_command = travel_moves_the_cover
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, f"close,{travel}"))
+
+
 def test_fake_travels_that_count_pass(monkeypatch):
     client = travel_client([[-118.0], [-117.0]])
     asyncio.run(run_plan(monkeypatch, client, "fwd,back"))
