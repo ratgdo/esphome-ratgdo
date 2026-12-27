@@ -1389,15 +1389,25 @@ def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
 def test_opener_obstruction_expires_without_a_new_answer(
     sp1: Door, pulses: int
 ) -> None:
-    """A gap in the polls leaves no stale OBSTRUCTED: every obstruction check ages the opener's
-    answer, a pin reading or not (too few pulses, or the sensor asleep with the line low), and
-    once it is older than OPENER_FRESH_MS the pin's last clear reading is shown."""
+    """A gap in the polls leaves no stale OBSTRUCTED: once the opener's answer is older than
+    OPENER_FRESH_MS the pin's last clear reading is shown, whether the checks bring a pin reading or
+    not (too few pulses, or the sensor asleep with the line low)."""
     fresh = sp1.opener_fresh_ms
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     sp1.obstruction_checks(fresh - 50, pulses=pulses)
     assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
     sp1.obstruction_checks(50, pulses=pulses)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_expires_between_the_checks(sp1: Door) -> None:
+    fresh = sp1.opener_fresh_ms
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.run(fresh)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.run(1)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
@@ -1433,8 +1443,7 @@ def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     for _ in range(3 * fresh // 750):
-        for _ in range(15):
-            sp1.wait(50).pin(False)
+        sp1.obstruction_checks(750, pulses=5)
         sp1.rx(0x39, 0x01)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"

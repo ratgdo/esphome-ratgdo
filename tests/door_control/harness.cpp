@@ -948,15 +948,14 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake,
                          const std::function<bool()> &line_high) {
     this->made = true;
     this->out[0] = pulses;
     this->out[1] = elapsed_ms;
     this->out[2] = awake;
     this->out[3] = line_high();
-    this->out[4] = now;
-    this->out[5] = gap_us;
+    this->out[4] = gap_us;
     return this->asleep;
   }
 };
@@ -1113,8 +1112,10 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 // One obstruction check, as ObstructionInput::loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
-  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
-                              [line_high]() { return line_high != 0; });
+#ifdef PROTOCOL_SECPLUSV1
+  h->protocol_.timed_loop();  // which loop() runs more often than the check
+#endif
+  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
@@ -1172,7 +1173,7 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
     h->protocol_.transmit_if_due_();
-    h->protocol_.button_loop();
+    h->protocol_.timed_loop();
     h->advance(1);
   }
 }
@@ -1358,7 +1359,7 @@ void pr_save_other_value(uint32_t value) { g_other_value.save(&value); }
 void dc_set_reverse(FakeHost *h, int reverse) { h->encoder_.set_reversed(reverse); }
 int dc_reverse(FakeHost *h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost *h, int delta) { h->on_encoder_update(h->encoder_.count() + delta); }
+void dc_step(FakeHost *h, int delta) { h->on_encoder_steps(static_cast<int16_t>(delta)); }
 void dc_recalculate(FakeHost *h) { h->recalculate_encoder_state(); }
 float de_sensor_shown(FakeHost *h) { return h->sensor_.shown; }
 void dc_reset_calibration(FakeHost *h) { h->reset_encoder_calibration(); }
@@ -1407,7 +1408,7 @@ int et_moving_at(EncoderTracker *t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker *t) { return t->steady(); }
 int et_opening(EncoderTracker *t) { return t->opening(); }
 uint32_t et_stopped_wait_ms(EncoderTracker *t) { return t->stopped_wait_ms(); }
-int et_count_to(EncoderTracker *t, int count) { return t->count_to(static_cast<int16_t>(count)); }
+void et_add(EncoderTracker *t, int steps) { t->add(static_cast<int16_t>(steps)); }
 void et_learn_end(EncoderTracker *t, int lower) { t->learn_end(lower); }
 int et_end_known(EncoderTracker *t, int lower) { return t->end_known(lower); }
 int et_ends_known(EncoderTracker *t) { return t->ends_known(); }
