@@ -20,7 +20,7 @@ template<typename F> void for_each_paired_kind(PairedDevice kind, F f) {
 }
 
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
-  this->queue_command_(door_press(action));
+  this->host_()->queue_command_(door_press(action));
 }
 
 template<typename Host> void Secplus2Door<Host>::motor_on_received_() {
@@ -39,7 +39,7 @@ template<typename Host> void Secplus2Door<Host>::read_status_in_(uint32_t delay_
 
 template<typename Host> void Secplus2Door<Host>::query_paired_(PairedDevice kind) {
   ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-  this->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
+  this->host_()->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
 }
 
 template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
@@ -54,36 +54,31 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   if (kind == PairedDevice::UNKNOWN) {
     return;
   }
-  if (!this->fits_(kind == PairedDevice::ALL ? CLEAR_ALL_PACKETS : CLEAR_ONE_PACKETS)) {
+  if (!this->host_()->fits_(kind == PairedDevice::ALL ? CLEAR_ALL_PACKETS : CLEAR_ONE_PACKETS)) {
     return;
   }
   ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
   // The opener has no clear for all of them: one clear per kind
-  for_each_paired_kind(kind, [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->host_()->queue_command_(clear_paired_command(k)); });
   this->query_status();
   this->query_paired_devices(kind);
 }
 
-template<typename Host> void Secplus2Door<Host>::query_status() { this->queue_command_(CommandType::GET_STATUS); }
-
-template<typename Host> void Secplus2Door<Host>::query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
-
-template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
-  if (!this->fits_(LEARN_PACKETS)) {
-    return;
-  }
-  this->queue_command_(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
-  this->queue_command_(Command(CommandType::LEARN, on ? LEARN_NIBBLE_ACTIVATE : LEARN_NIBBLE_IDLE));
-  this->query_status();
+template<typename Host> void Secplus2Door<Host>::query_status() {
+  this->host_()->queue_command_(CommandType::GET_STATUS);
 }
 
-// A sequence goes out whole or not at all: half a clear or a learn press leaves the opener half done
-template<typename Host> bool Secplus2Door<Host>::fits_(size_t packets) {
-  if (this->queue_.room() < packets) {
-    ESP_LOGW(TAG, "Queue too full for %u commands", static_cast<unsigned>(packets));
-    return false;
+template<typename Host> void Secplus2Door<Host>::query_openings() {
+  this->host_()->queue_command_(CommandType::GET_OPENINGS);
+}
+
+template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
+  if (!this->host_()->fits_(LEARN_PACKETS)) {
+    return;
   }
-  return true;
+  this->host_()->queue_command_(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
+  this->host_()->queue_command_(Command(CommandType::LEARN, on ? LEARN_NIBBLE_ACTIVATE : LEARN_NIBBLE_IDLE));
+  this->query_status();
 }
 
 template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
@@ -123,102 +118,6 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
     return true;
   }
   this->query_paired_(kind);
-  return false;
-}
-
-template<typename Host> void Secplus2Door<Host>::apply_(DoorAction removed) {
-  if (removed != DoorAction::UNKNOWN) {
-    this->parent_()->door_command_removed(removed);
-  }
-  this->clear_line_busy_if_idle_();
-}
-
-template<typename Host> void Secplus2Door<Host>::queue_command_(const Command &cmd) {
-  ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type())), cmd.byte2,
-           cmd.byte1, cmd.nibble());
-  const bool was_idle = !this->has_queued_packet_();
-  this->apply_(this->queue_.add(cmd));
-  if (was_idle) {
-    // Only loop() sends: wake it rather than wait a loop interval
-    this->host_()->wake_loop_();
-  }
-}
-
-template<typename Host> DoorAction Secplus2Door<Host>::cancel_queued_door_commands() {
-  const DoorAction removed = this->queue_.cancel_door();
-  this->apply_(removed);
-  return removed;
-}
-
-template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
-  if (!this->door_flags_.line_busy) {
-    this->door_flags_.line_busy = true;
-    this->door_flags_.collision_logged = false;
-    this->line_busy_since_ms_.set(now);
-  } else if (this->line_busy_since_ms_.age(now) >= LINE_BUSY_WARN_MS) {
-    // The opener is gone: nothing queued is wanted by the time it is back. Not latched: each wait
-    // warns again
-    static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
-    ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
-    if (this->door_flags_.release_pending) {
-      // The opener saw the press's code: the next command takes the one after it
-      this->door_flags_.release_pending = false;
-      this->host_()->increment_rolling_code_counter_(1);
-    }
-    this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
-    this->host_()->queue_flushed_();
-  }
-}
-
-template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) {
-  if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
-    return true;
-  }
-  // The release keeps the press's code: a sync can move the counter in between
-  Command cmd;
-  uint32_t code;
-  DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before DoorControl picked what goes out
-  if (this->door_flags_.release_pending) {
-    cmd = door_release(this->door_flags_.press_nibble);
-    code = this->press_code_;
-  } else {
-    cmd = this->queue_.next();
-    code = this->host_()->rolling_code_();
-    if (!this->send_due_(cmd, intent)) {
-      return true;
-    }
-  }
-  const bool probe = is_sync_probe(cmd);  // a release is a DOOR_ACTION
-  if (!this->host_()->transmit_packet_(cmd, code)) {
-    this->line_busy_(now);
-    if (!this->door_flags_.collision_logged) {
-      // Once per wait; a wait to read first is no collision
-      this->door_flags_.collision_logged = true;
-      ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-    }
-    return false;
-  }
-  this->last_tx_ms_.set(now);
-  this->door_flags_.line_busy = false;
-  if (probe && !this->door_flags_.sync_probe_unanswered) {
-    // A sync counts as unanswered only once a sync query went out and its answer is overdue
-    this->door_flags_.sync_probe_unanswered = true;
-    this->sync_probe_ms_.set(now);
-  }
-  if (this->door_flags_.release_pending) {
-    this->door_flags_.release_pending = false;
-  } else {
-    this->queue_.pop_next();
-  }
-  this->host_()->packet_sent_(cmd);
-  if (cmd.is_door_press()) {
-    this->door_flags_.release_pending = true;
-    this->door_flags_.press_nibble = cmd.nibble();
-    this->press_code_ = code;
-    door_press_sent(*this->parent_(), intent, now);
-  } else {
-    this->host_()->increment_rolling_code_counter_(1);
-  }
   return false;
 }
 
@@ -346,26 +245,6 @@ template<typename Host> void Secplus2Door<Host>::check_battery_(uint8_t status_b
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY, BATTERY_REPORT_LAG_MS,
                                  [this] { this->query_battery(); });
   }
-}
-
-template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAction &intent) {
-  if (cmd.type() == CommandType::DOOR_ACTION) {
-    // door_press_due() picks what goes out, or cancels it
-    intent = cmd.door_action();
-    const DoorAction due = door_press_due(*this->parent_(), intent);
-    if (due != DoorAction::UNKNOWN) {
-      cmd = door_press(due);
-      return true;
-    }
-    this->apply_(this->queue_.cancel_door());
-    return false;
-  }
-  if (this->host_()->packet_due_(cmd)) {
-    return true;
-  }
-  this->queue_.pop_next();
-  this->clear_line_busy_if_idle_();
-  return false;
 }
 
 }  // namespace esphome::ratgdo::secplus2

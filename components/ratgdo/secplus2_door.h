@@ -6,7 +6,7 @@
 #include "esphome/core/helpers.h"
 #include "paired_devices.h"
 #include "ratgdo_state.h"
-#include "secplus2_command_queue.h"
+#include "secplus2_command.h"
 #include "secplus2_encoder.h"
 #include "secplus_door.h"
 #include "short_time.h"
@@ -23,11 +23,9 @@ enum class ClosedMark : uint8_t {
   STOPPED_SHOWN_CLOSED,  // as CLOSED_REPORTED, and the CLOSED shown is the opener's STOPPED
 };
 
-// Secplus2's commands, sending, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
-// on the device; definitions in secplus2_door_impl.h). Commands go out of a CommandQueue one packet
-// per loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
-// The Host's hooks: packet_due_(cmd) (false drops a queued packet about to go out), packet_sent_(cmd),
-// queue_flushed_() and other_packet_received_(cmd) (one handle_command_() does not know).
+// Secplus2's commands, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
+// on the device; definitions in secplus2_door_impl.h). Secplus2Transmit (secplus2_transmit.h) sends the commands.
+// The Host's hook: other_packet_received_(cmd) (one handle_command_() does not know).
 template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   using Encoder = Secplus2Encoder<ENCODER_FITTED>;
 
@@ -35,11 +33,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
   // The nibble names the state: 1 on or locked, 0 off or unlocked
-  void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
-  void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
-  // The press still in the queue
-  DoorAction cancel_queued_door_commands();
-
+  void set_light(bool on) { this->host_()->queue_command_(Command(CommandType::LIGHT, on)); }
+  void set_lock(bool locked) { this->host_()->queue_command_(Command(CommandType::LOCK, locked)); }
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
   // here say why this protocol's answer differs
   // Nothing is left under way to drop
@@ -102,10 +97,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
     return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
   }
 
-  // Between any two packets, as the ratgdo firmware spaces its sends; the opener misses closer ones
-  static constexpr uint32_t TX_MIN_GAP_MS = 150;
-  // A line busy this long means the opener is gone: warn, as main does, and drop what is queued
-  static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
   // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
   static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
   // How long the opener has to report Charging or no battery before it shows, see battery_received_():
@@ -143,7 +134,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   void query_status();
   void query_openings();
-  void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+  void query_battery() { this->host_()->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
   // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
@@ -211,9 +202,6 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // power gets the battery asked for, once the opener had time to report it by itself
   inline void ESPHOME_ALWAYS_INLINE check_battery_(uint8_t status_byte1);
 
-  // The only way a command goes out
-  void queue_command_(const Command &cmd);
-
   // Queues a query for every value still unknown; false once all are known, and then asks for the
   // battery state once: an opener without a battery may never answer, so no sync waits for it
   bool sync_pass_();
@@ -234,37 +222,14 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
         return false;
     }
   }
-  // Sends the next packet once the gap has passed; false when it sent one or found the line busy
-  bool transmit_queued_(uint32_t now);
-  // loop()'s send: a buffered packet is read first (a press's release goes ahead of it), and the
-  // wait counts toward the stuck-line flush. True if the pass may read
-  bool send_pass_(uint32_t now, bool rx) {
-    if (!this->has_queued_packet_()) {
-      return true;
+  // A packet went out. A sync counts as unanswered only once a sync query did and its answer is overdue
+  void sync_packet_sent_(const Command &cmd, uint32_t now) {
+    if (is_sync_probe(cmd) && !this->door_flags_.sync_probe_unanswered) {
+      this->door_flags_.sync_probe_unanswered = true;
+      this->sync_probe_ms_.set(now);
     }
-    if (rx && !this->door_flags_.release_pending) {
-      this->line_busy_(now);
-      return true;
-    }
-    return this->transmit_queued_(now);
   }
 
-  bool has_queued_packet_() const { return !this->queue_.empty() || this->door_flags_.release_pending; }
-  bool door_command_in_flight_() const { return this->queue_.has_door() || this->door_flags_.release_pending; }
-  // A door command waits: DoorControl's, one queued, or a press's release
-  bool door_busy_() { return this->parent_()->door_command_pending() || this->door_command_in_flight_(); }
-  // DoorControl's hook for a door command the queue removed (what CommandQueue returns)
-  void apply_(DoorAction removed);
-  void clear_line_busy_if_idle_() {
-    if (!this->has_queued_packet_()) {
-      this->door_flags_.line_busy = false;
-    }
-  }
-  void drop_queued_(CommandType type) {
-    this->queue_.remove(type);
-    this->clear_line_busy_if_idle_();
-  }
-  bool fits_(size_t packets);
   static constexpr size_t LEARN_PACKETS = 3;       // two LEARN and the status
   static constexpr size_t CLEAR_ALL_PACKETS = 10;  // four clears, the status and five counts
   static constexpr size_t CLEAR_ONE_PACKETS = 3;   // one clear, the status and its count
@@ -273,19 +238,11 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   // The RATGDOComponent the protocol reports to (RATGDOComponent itself in the tests' harness)
   auto *parent_() { return this->host_()->ratgdo_; }
 
-  void line_busy_(uint32_t now);
-
-  // Whether the next queued packet is still wanted (false: dropped); a door press gets DoorControl's action
-  bool send_due_(Command &cmd, DoorAction &intent);
   // Two bytes of flags
   struct DoorFlags {
-    uint8_t press_nibble : 2;           // the last press's DoorAction, for its release; never UNKNOWN
     bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
-    bool release_pending : 1;           // a press went out (press_code_, press_nibble): its release is next
-    bool line_busy : 1;                 // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
     bool sync_settled : 1;              // this sync got a reply or moved the rolling code on: no jump now
-    bool collision_logged : 1;          // this wait for the line logged its first collision
     ClosedMark closed_mark : 2;         // the door was seen leaving CLOSED, or not
     BatteryState battery_reported : 4;  // the opener's last battery report, shown yet or not
     bool beam_reported : 1;             // an OBST_1 said broken once, see beam_received_()
@@ -293,13 +250,8 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
   };
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
-  // Largest first, so no padding is left between them
-  uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
-  CommandQueue queue_;
   DoorFlags door_flags_{};
-  ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
   ShortTime sync_probe_ms_;
-  ShortTime line_busy_since_ms_;
   uint8_t sync_retries_{0};  // how often this sync has asked again
 };
 

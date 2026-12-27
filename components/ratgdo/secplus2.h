@@ -11,6 +11,7 @@
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
+#include "secplus2_transmit.h"
 #include "secplus2_ttc.h"
 #include "secplus_uart.h"
 
@@ -34,10 +35,12 @@ static constexpr uint32_t LINE_CHECK_US = 100;
 static constexpr uint32_t ROLLING_CODE_MASK = 0xfffffff;  // 28 bits
 
 class Secplus2 final : public Secplus2Door<Secplus2>,
+                       public Secplus2Transmit<Secplus2>,
                        public Secplus2Receive<Secplus2>,
                        public Secplus2Ttc<Secplus2>,
                        public SecplusUart {
   friend class Secplus2Door<Secplus2>;
+  friend class Secplus2Transmit<Secplus2>;
   friend class Secplus2Receive<Secplus2>;
   friend class Secplus2Ttc<Secplus2>;
 
@@ -69,9 +72,12 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void set_client_id(uint32_t client_id);
 
  protected:
-  // Secplus2Door's hooks
+  // The hooks of Secplus2Transmit and Secplus2Door
   bool packet_due_(const Command &cmd) { return this->ttc_send_due_(cmd); }
-  void packet_sent_(const Command &cmd) { this->ttc_packet_sent_(cmd); }
+  void packet_sent_(const Command &cmd, uint32_t now) {
+    this->sync_packet_sent_(cmd, now);
+    this->ttc_packet_sent_(cmd);
+  }
   void queue_flushed_() { this->ttc_queue_flushed_(); }
   void other_packet_received_(const Command &cmd) { this->ttc_received_(cmd); }
 
