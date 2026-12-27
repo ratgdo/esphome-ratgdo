@@ -143,7 +143,7 @@ The opener also sends the battery state by itself when it changes.
 | `0x07` | Charging just started, after the opener restarted or a battery was connected |
 | `0x08` | Full |
 
-Nobody has found a battery percentage. A worn out battery can still say full until the power goes out.
+Full doesn't mean the battery is still good: one that was too worn out to open the door said full until the power went out.
 
 ### Auto close
 
