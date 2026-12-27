@@ -30,7 +30,7 @@
 #include "ratgdo_state.h"
 #include "short_time.h"
 
-// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
+// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
 // lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*(), dry contact only).
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
