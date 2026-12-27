@@ -841,8 +841,7 @@ def test_stop_near_the_top_never_closes_the_door_with_a_panel_that_polls_slowly(
     """A 0x37 panel's round brings the door status every 1.3 s. The Stop comes after the door has
     reached OPEN and before the poll that shows it."""
     opener = _opening(sp1.panel_0x37())
-    opener.poll_ms = 1300
-    opener.run(1300 - opener.ms % 1300)
+    opener.poll_ms, opener.ms = 1300, 0
     opener.position, opener.direction = FULL, 0
     opener.run(after)
     opener.expect("OPEN", "OPENING", presses=1)
