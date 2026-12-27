@@ -22,7 +22,9 @@ namespace esphome::ratgdo {
 class RatgdoUART {
  public:
   void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
+  // Security+ 2.0's packet: returns while it still goes out, about 20 ms
   void write(const uint8_t *data, size_t len);
+  // Security+ 1.0's byte: returns once it is out, as the gap to the next one is counted from there
   void write(uint8_t data);
   int available();
   int read();
