@@ -31,7 +31,6 @@ class HubSecplus2 {
 
   // Whether it changed
   bool received(LearnState learn_state);
-  void received(Openings openings);
   void received(PairedDeviceCount pdc);
   void received(TtcState state);
   void received(TtcLimit limit);

@@ -124,11 +124,6 @@ ENUM(VehicleArrivingState, uint8_t, (NO, 0), (YES, 1))
 ENUM(VehicleLeavingState, uint8_t, (NO, 0), (YES, 1))
 #endif
 
-struct Openings {
-  uint16_t count;
-  uint8_t flag;
-};
-
 // A paired device count until the opener reports one
 const uint8_t PAIRED_DEVICES_UNKNOWN = 0xFF;
 struct PairedDeviceCount {

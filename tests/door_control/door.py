@@ -882,7 +882,7 @@ class Door:
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2Door::sync_helper_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()

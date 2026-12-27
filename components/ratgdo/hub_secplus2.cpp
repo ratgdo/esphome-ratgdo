@@ -18,15 +18,6 @@ bool HubSecplus2::received(const LearnState learn_state) {
   return true;
 }
 
-void HubSecplus2::received(const Openings openings) {
-  if (openings.flag == 0 || *this->openings != 0) {
-    this->openings = openings.count;
-    ESP_LOGD(TAG, "Openings: %d", *this->openings);
-  } else {
-    ESP_LOGD(TAG, "Ignoring openings, not from our request");
-  }
-}
-
 void HubSecplus2::received(const PairedDeviceCount pdc) {
   ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
   for_each_paired_count(*this, [&pdc](PairedDevice kind, auto &count) {

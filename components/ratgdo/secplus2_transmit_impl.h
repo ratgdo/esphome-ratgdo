@@ -57,7 +57,7 @@ template<typename Host> void Secplus2Transmit<Host>::line_busy_(uint32_t now) {
       this->host_()->increment_rolling_code_counter_(1);
     }
     this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
-    this->host_()->queue_flushed_();
+    this->host_()->ttc_queue_flushed_();
   }
 }
 
@@ -73,7 +73,7 @@ template<typename Host> bool Secplus2Transmit<Host>::send_due_(Command &cmd, Doo
     this->cancel_queued_door_commands();
     return false;
   }
-  if (this->host_()->packet_due_(cmd)) {
+  if (this->host_()->ttc_send_due_(cmd)) {
     return true;
   }
   this->queue_.pop_next();
@@ -116,7 +116,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->queue_.pop_next();
   }
   this->host_()->sync_packet_sent_(cmd, now);
-  this->host_()->packet_sent_(cmd);
+  this->host_()->ttc_packet_sent_(cmd);
   if (cmd.is_door_press()) {
     this->tx_flags_.release_pending = true;
     this->tx_flags_.press_nibble = cmd.nibble();
