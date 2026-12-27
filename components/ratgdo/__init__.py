@@ -721,9 +721,7 @@ async def to_code(config: ConfigType) -> None:
             params=[],  # a plain function, also for actions that need objects
         )
 
-    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
-        # The Security+ 2.0 preamble holds TX at the break level
-        uart.request_tx_break()
+    await cg.add_variable(var.set_uart, config.get(CONF_UART_ID))
 
     if releases_line_in_hang():
         from esphome.components.esp8266.const import use_timer1
@@ -741,6 +739,8 @@ async def to_code(config: ConfigType) -> None:
 
     cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+        if CORE.is_esp8266:
+            uart.request_tx_break()  # the preamble holds TX at the break level
         if CORE.is_esp32 and not CORE.using_arduino:
             from esphome.components import esp32
 

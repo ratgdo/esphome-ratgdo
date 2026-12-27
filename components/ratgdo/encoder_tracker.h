@@ -93,7 +93,7 @@ class EncoderTracker {
   // The door stopped, so the next step begins a move. Returns whether this was a real move, whose
   // largest gap then times the next one's first step, and not a wobble of a few steps. stopped: ratgdo
   // stopped it, so it was no wobble however short
-  bool end_move([[maybe_unused]] bool stopped = false) {
+  bool end_move([[maybe_unused]] bool stopped) {
     const bool real = this->move_gaps_ >= MIN_MOVE_GAPS;
     if (real) {
       this->last_move_gap_ms_ = this->move_gap_ms_;

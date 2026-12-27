@@ -17,6 +17,9 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::s
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
     if (this->emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
       this->emulation_state_ = WallPanelEmulationState::WAITING;
+      if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::ALWAYS) {
+        ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
+      }
     }
     this->search_start_.set(millis());
     this->late_panel_ = {};
@@ -37,13 +40,9 @@ template<typename Host> void Secplus1Panel<Host>::panel_step_(size_t index) {
       ESP_LOGD(TAG, "Forced wall panel emulation mode.");
       // The first byte still waits for the next check, so the opener has settled after boot
       this->emulation_state_ = WallPanelEmulationState::RUNNING;
-    } else {
-      ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
-
-      if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
-        ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
-        this->emulation_state_ = WallPanelEmulationState::RUNNING;
-      }
+    } else if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
+      ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
+      this->emulation_state_ = WallPanelEmulationState::RUNNING;
     }
   } else {
     if (this->late_panel_.window_slots-- == 0) {

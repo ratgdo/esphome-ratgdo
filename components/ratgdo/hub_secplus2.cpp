@@ -1,7 +1,6 @@
 #include "hub_secplus2.h"
 
 #include "common.h"
-#include "paired_devices.h"
 
 #include "esphome/core/log.h"
 

@@ -25,7 +25,7 @@ template<typename Door>
 void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t now) {
   auto &press = door.protocol_.press_out_;
   // Where the door was headed: a press before this one, unanswered, may be moving it already
-  const DoorState headed = door.effective_state_();
+  const DoorState headed = door.effective_door_state();
   // The opener's own state: a repeated STOPPED must not answer the press
   const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
                                  ? DoorState::STOPPED
@@ -81,7 +81,7 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
   const bool opens = state == DoorState::OPENING;
   if (door.protocol_.press_out_.direction() == way_for(!opens)) {
     // Someone else's move, after a press the opener ignored: a move to a position does not stop it
-    door.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    door.cancel_move_stop_();
   }
   // #298: a close from CLOSED keeps the read its CLOSE armed
   if (opens || from != DoorState::CLOSED || !door.protocol_.door_flags_.status_read_armed) {
@@ -103,7 +103,7 @@ bool Secplus2Door<Host>::turn_after_unanswered_stop(Door &door, DoorPending next
 template<typename Host> template<typename Door> bool Secplus2Door<Host>::own_stop_ruled_out(Door &door) {
   // An Open sent to a closing door may be ignored: until the opener reports the turn, it is stopped
   if (*door.obstruction_state != ObstructionState::OBSTRUCTED || *door.door_state == DoorState::CLOSING ||
-      door.effective_state_() != DoorState::OPENING) {
+      door.effective_door_state() != DoorState::OPENING) {
     return false;
   }
   ESP_LOGW(TAG, "Beam blocked, STOP not sent");
