@@ -276,15 +276,15 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   if (!command_waits(pending)) {
     return;
   }
-  constexpr bool RETRIES = protocol_t<Host>::CORRECTS_DIRECTION;
-  if (pending == DoorPending::POSITION || (RETRIES && pending == DoorPending::RETRY_POSITION)) {
+  constexpr bool retries = protocol_t<Host>::CORRECTS_DIRECTION;
+  if (pending == DoorPending::POSITION || (retries && pending == DoorPending::RETRY_POSITION)) {
     this->door_move_to_position(host.door_pending_position_);
-    if (RETRIES && pending == DoorPending::RETRY_POSITION) {
+    if (retries && pending == DoorPending::RETRY_POSITION) {
       protocol_t<Host>::direction_intended(host, 0);  // sent once, as the other retries
     }
     return;
   }
-  const bool open = pending == DoorPending::OPEN || (RETRIES && pending == DoorPending::RETRY_OPEN);
+  const bool open = pending == DoorPending::OPEN || (retries && pending == DoorPending::RETRY_OPEN);
   if (door_state == end_for(open)) {
     return;  // already there
   }
@@ -292,7 +292,7 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   ESP_LOGD(TAG, "Door came to rest, sending %s", LOG_STR_ARG(DoorAction_to_string(action)));
   if (pending == DoorPending::OPEN) {
     this->door_open();
-  } else if (!RETRIES || pending == DoorPending::CLOSE) {
+  } else if (!retries || pending == DoorPending::CLOSE) {
     this->door_close();  // with its TOGGLE fallback and direction tracking
   } else {
     this->door_action(action);  // the retry is sent once, with no direction to correct
