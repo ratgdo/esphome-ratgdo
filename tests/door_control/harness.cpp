@@ -519,6 +519,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<float, false> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
+  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
 #endif
   EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
