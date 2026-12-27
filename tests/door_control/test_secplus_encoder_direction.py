@@ -405,7 +405,7 @@ def test_first_move_after_a_restart_shows_the_right_position(door: Door) -> None
     """A reversed encoder whose direction was learned before the restart. The opener reports the
     first move before its first step, so nothing in that move has taught the direction yet."""
     wiring = Wiring(-1)
-    door.load(0, 100, wiring.at(0), True, True, reverse=True)
+    door.calibrated(at=wiring.at(0), reverse=True)
     door.received("CLOSED").wait(1000)
     door.received("OPENING").wait(300).steps(20, wiring.up, 150)
     assert door.door_position == 0.2, door.trace()
