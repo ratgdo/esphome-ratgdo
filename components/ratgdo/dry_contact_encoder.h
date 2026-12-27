@@ -23,6 +23,7 @@ namespace esphome::ratgdo::dry_contact {
 class DryContactEncoder : public NoPressPlanning {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = true;
+  static constexpr bool CORRECTS_DIRECTION = true;
   // Its stopped watchdog reports a stop mid-travel
   static constexpr bool REPORTS_STOPS = true;
   // The way a press sends it, before the encoder shows that; UNKNOWN for a Toggle from mid-travel
