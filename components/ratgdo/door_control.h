@@ -41,8 +41,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is
   // nothing more to estimate
   bool door_position_update();
-  // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
-  void cancel_position_sync_callbacks();
 
   // An obstruction state the opener reported: shown only until the beam pin is detected
   void received(ObstructionState obstruction_state);
@@ -151,6 +149,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // A move is under way and timed. On dry contact without an encoder no longer once a press that stops the
   // door has gone out, nor when one turned it back to an open limit it had not left
   bool move_timed_() { return this->host_()->door_start_moving != 0; }
+  // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
+  void end_timed_move_();
   // How long a full move that way takes, in seconds; 0 for unknown
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
@@ -159,7 +159,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // Settle the position estimate where the door is now, and run it on no further
   inline void ESPHOME_ALWAYS_INLINE freeze_estimate_() {
     this->host_()->door_position_update();
-    this->host_()->cancel_position_sync_callbacks();
+    this->host_()->end_timed_move_();
   }
 };
 
