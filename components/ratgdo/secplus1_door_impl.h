@@ -267,7 +267,7 @@ template<typename Host> void Secplus1Door<Host>::time_command_(bool pressed) {
 // The door state in resp, UNKNOWN for none
 static inline DoorState ESPHOME_ALWAYS_INLINE door_state_in(uint8_t resp) {
   // 000 0x0 stopped
-  // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 is closed at rest on some openers, #582)
+  // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 and 0xB1 are closed at rest on some openers, #582)
   // 010 0x2 open
   // 100 0x4 closing
   // 101 0x5 closed
@@ -283,7 +283,7 @@ static inline DoorState ESPHOME_ALWAYS_INLINE door_state_in(uint8_t resp) {
     return DoorState::STOPPED;
   }
   if (val == 0x1) {
-    return resp == 0x51 ? DoorState::CLOSED : DoorState::OPENING;
+    return resp == 0x51 || resp == 0xB1 ? DoorState::CLOSED : DoorState::OPENING;
   }
   if (val == 0x4) {
     return DoorState::CLOSING;

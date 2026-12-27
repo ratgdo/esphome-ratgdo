@@ -22,7 +22,6 @@ from .door import (
     SECPLUS1_STATUS,
     SOFT_STOP_GAPS,
     Door,
-    known_bug,
     set_up,
 )
 
@@ -30,15 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 # Answers of openers whose door is at rest at CLOSED
-CLOSED_AS_001 = pytest.mark.parametrize(
-    "resp",
-    [
-        0x51,
-        pytest.param(
-            0xB1, marks=known_bug("A closed door that answers 0xB1 shows as opening")
-        ),
-    ],
-)
+CLOSED_AS_001 = pytest.mark.parametrize("resp", [0x51, 0xB1])
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
