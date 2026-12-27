@@ -170,6 +170,10 @@ row where nobody touches the door: there the Close must still go out.
 | Restart during the delay | 2 s into it | no press after the boot |
 | The next command | Close or Toggle at OPEN after a dropped one | goes out after its own delay |
 
+On a real Security+ 2.0 opener, start from CLOSED: send the Close with a 60 s delay, then have the wall button pressed
+once. A door that ratgdo stopped partway went down on the wall button. That opener ignored a CLOSE while the door opened,
+so a late Close shows only once the door is OPEN. Its light stayed on when told to go off: do not use it as a signal.
+
 A closing position move waits out the delay too, and since ratgdo/esphome-ratgdo#785 its timer starts
 after the delay: at OPEN with delay 5 and durations 18, `pos=50` sends the CLOSE 5 s later and the
 STOP 9 s after the CLOSE (before #785 the STOP came about 4 s after it, timed from the command).
@@ -220,8 +224,9 @@ Row design:
 
 - **First press missed, then the door moves from a remote**, dry contact with an encoder: `fk::ignore_presses(1)`, an Open or
   Close from partway, and 5 and 60 s later the door starts the other way by itself. It must run to its end with no press.
-  Controls, which must still be turned: a door that starts the wrong way 0.6 and 1.9 s after the command, and one that
-  turns 0.8 s after it started right. A start 2.3 s after it is left alone, a known limit. `main` before
+  Controls, which must still be turned: a door that starts the wrong way 0.6 and 1.6 s after the command, and one that
+  turns 0.8 s after it started right. A first encoder step read more than 2 s after
+  the press is left alone, a known limit. `main` before
   ratgdo/esphome-ratgdo#1216 stops the remote's move and turns the door.
 - **First press missed, then a second command** (Stop, the opposite one, the same one) at 0.5 s, with the beam clear and
   blocked, and with an opener that ignores the beam and one that refuses to close. List every pulse and which way the
