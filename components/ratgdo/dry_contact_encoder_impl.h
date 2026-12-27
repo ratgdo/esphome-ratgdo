@@ -138,7 +138,7 @@ template<typename Door> void DryContactEncoder::correct_direction(Door &door) {
   }
 }
 
-template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
+template<typename Door> void DryContactEncoder::toggle_pending(Door &door) {
   // The STOP a command waited behind went out (door_toggle() called off one unsent), but not that of a correction
   // still to come: the door comes to rest, and this Toggle starts it, or if called off, a later press waits for that
   if (door.door_command_pending() && !door.cancel_timeout(scheduler_ids::TIMEOUT_DIR_CORRECTION)) {
@@ -146,7 +146,6 @@ template<typename Door> bool DryContactEncoder::toggle_pending(Door &door) {
   } else {
     door.clear_pending_();
   }
-  return true;
 }
 
 }  // namespace esphome::ratgdo::dry_contact

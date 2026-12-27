@@ -46,8 +46,8 @@ class Tracker:
         self.lib.et_settings(self.t, out)
         return tuple(out)
 
-    def count_to(self, count: int) -> int:
-        return self.lib.et_count_to(self.t, count)
+    def count_to(self, count: int) -> None:
+        self.lib.et_add(self.t, count - self.settings[2])
 
     def reset(self) -> None:
         self.lib.et_reset(self.t)
@@ -305,11 +305,6 @@ def test_long_move_keeps_counting_as_a_real_one(tracker: Tracker) -> None:
     """The count of gaps stops at 255 instead of starting over."""
     tracker.run(+1, *[20] * 258)
     assert tracker.end_move()
-
-
-def test_count_to_gives_the_steps_since_the_last_count(tracker: Tracker) -> None:
-    assert [tracker.count_to(c) for c in (3, 3, 1, -2)] == [3, 0, -2, -3]
-    assert tracker.settings[2] == -2
 
 
 def test_ends_are_learned_where_the_count_is(tracker: Tracker) -> None:

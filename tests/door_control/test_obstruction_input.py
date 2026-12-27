@@ -55,11 +55,10 @@ class Input(PinInput):
         if at_us is not None:
             self.lib.oi_time_us(self.p, at_us)
         self.now = (self.now + after) % 2**32
-        out = (ctypes.c_uint32 * 6)()
+        out = (ctypes.c_uint32 * 5)()
         if not self.lib.oi_loop(self.p, self.now, int(asleep), out):
             return None
-        assert out[4] == self.now
-        self.gap_us = out[5]
+        self.gap_us = out[4]
         return Check(out[0], out[1], bool(out[2]), bool(out[3]))
 
 

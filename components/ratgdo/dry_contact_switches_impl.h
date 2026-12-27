@@ -176,7 +176,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
   return true;
 }
 
-template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
+template<typename Door> void DryContactSwitches::toggle_pending(Door &door) {
   // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
   // door, which reverses its last move
   const DoorState moving = *door.door_state;
@@ -185,7 +185,6 @@ template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
   if (settling) {
     door.set_resolved_door_state(DoorState::STOPPED);
   }
-  return true;
 }
 
 }  // namespace esphome::ratgdo::dry_contact

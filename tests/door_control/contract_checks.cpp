@@ -40,16 +40,16 @@ struct Probe {
   static void correction_dir_set(auto &, DoorPending) {}
   static bool drops_delayed_close(auto &) { return false; }
   static void encoder_step(auto &, int16_t) {}
-  static bool toggle_pending(auto &) { return false; }
+  static void toggle_pending(auto &) {}
   static bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; }
   static void correction_called_off(auto &) {}
   static void correct_direction(auto &) {}
-  static void obstruction_checked(auto &, uint32_t) {}
   static bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   static ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
+  static constexpr bool CORRECTS_DIRECTION = false;
   static constexpr bool REPORTS_STOPS = true;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
   static constexpr uint32_t REPORT_WAIT_MS = 500;
@@ -103,7 +103,6 @@ REJECTS_MISSING(toggle_pending);
 REJECTS_MISSING(correction_goes_way);
 REJECTS_MISSING(correction_called_off);
 REJECTS_MISSING(correct_direction);
-REJECTS_MISSING(obstruction_checked);
 REJECTS_MISSING(beam_break);
 REJECTS_MISSING(pin_obstruction_state);
 
@@ -147,7 +146,9 @@ REJECTS(StopStartsNotBool, "stop_starts_door() must return bool", static int sto
 REJECTS(
     TurnAfterStopNotBool, "turn_after_unanswered_stop() must return bool",
     static int turn_after_unanswered_stop(auto &, DoorPending) { return 0; });
-REJECTS(TogglePendingWrongResult, "toggle_pending() must return bool", static int toggle_pending(auto &) { return 0; });
+REJECTS(
+    TogglePendingWrongResult, "toggle_pending() must return void",
+    static bool toggle_pending(auto &) { return false; });
 REJECTS(
     DirectionIntendedWrongResult, "direction_intended() must return void",
     static bool direction_intended(auto &, int8_t) { return false; });
@@ -169,9 +170,6 @@ REJECTS(
 REJECTS(
     CorrectDirectionWrongResult, "correct_direction() must return void",
     static bool correct_direction(auto &) { return false; });
-REJECTS(
-    ObstructionCheckedWrongResult, "obstruction_checked() must return void",
-    static bool obstruction_checked(auto &, uint32_t) { return false; });
 REJECTS(
     BeamBreakWrongResult, "beam_break() must return bool",
     static int beam_break(uint32_t, uint32_t, uint32_t, bool) { return 0; });
@@ -204,9 +202,7 @@ REJECTS(
 REJECTS(
     MovePressNoPosition, "move_press_reverses() must take the position as well as the delta",
     static bool move_press_reverses(auto &, float) { return false; });
-REJECTS(
-    TogglePendingWrongArgs, "toggle_pending() must take (Door&)",
-    static bool toggle_pending(auto &, DoorState) { return false; });
+REJECTS(TogglePendingWrongArgs, "toggle_pending() must take (Door&)", static void toggle_pending(auto &, DoorState){});
 REJECTS(
     StateReceivedStateMutableRef, "door_state_received() must take the state by value or const reference",
     static DoorState door_state_received(auto &, DoorState &, bool) { return DoorState::UNKNOWN; });
@@ -278,10 +274,6 @@ REJECTS(CorrectionCalledOffWrongArgs, "correction_called_off() must take (Door&)
         static void correction_called_off(auto &, DoorState){});
 REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&)",
         static void correct_direction(auto &, DoorState){});
-REJECTS(ObstructionCheckedWrongArgs, "obstruction_checked() must take (Door&, uint32_t)",
-        static void obstruction_checked(auto &){});
-REJECTS(ObstructionCheckedMutableRef, "obstruction_checked() must take its uint32_t by value or const reference",
-        static void obstruction_checked(auto &, uint32_t &){});
 REJECTS(
     BeamBreakWrongArgs, "beam_break() must take (uint32_t, uint32_t, uint32_t, bool)",
     static bool beam_break(uint32_t, bool) { return false; });
@@ -333,7 +325,7 @@ REJECTS(StopStartsNotStatic, "stop_starts_door() must be static", bool stop_star
 REJECTS(
     TurnAfterStopNotStatic, "turn_after_unanswered_stop() must be static",
     bool turn_after_unanswered_stop(auto &, DoorPending) { return false; });
-REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", bool toggle_pending(auto &) { return false; });
+REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", void toggle_pending(auto &){});
 REJECTS(DirectionIntendedNotStatic, "direction_intended() must be static", void direction_intended(auto &, int8_t){});
 REJECTS(CorrectionDirSetNotStatic, "correction_dir_set() must be static",
         void correction_dir_set(auto &, DoorPending){});
@@ -346,8 +338,6 @@ REJECTS(
     bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; });
 REJECTS(CorrectionCalledOffNotStatic, "correction_called_off() must be static", void correction_called_off(auto &){});
 REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto &){});
-REJECTS(ObstructionCheckedNotStatic, "obstruction_checked() must be static",
-        void obstruction_checked(auto &, uint32_t){});
 REJECTS(
     PinObstructionStateNotStatic, "pin_obstruction_state() must be static",
     ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; });
@@ -355,6 +345,7 @@ REJECTS(
 REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
 REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
 REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_BAD_FLAG(CORRECTS_DIRECTION);
 REJECTS_BAD_FLAG(REPORTS_STOPS);
 REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 

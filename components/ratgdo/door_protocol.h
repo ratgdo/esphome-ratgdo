@@ -100,14 +100,11 @@ concept DoorProtocolContract =
       // The encoder count changed (by steps), before DoorEncoder takes the step in
       { T::encoder_step(door, steps) } -> std::same_as<void>;
       // A Toggle, a command refused (door_command_blocked()) or a wall button press, with an action
-      // pending: true when the protocol dealt with the action, otherwise DoorControl drops it
-      { T::toggle_pending(door) } -> std::same_as<bool>;
-      // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Each check, a
-      // pin reading or not (now)
-      { T::obstruction_checked(door, now_ms) } -> std::same_as<void>;
-      // Whether a check that counted pulses over elapsed_ms is a brief beam break, taken as a broken
-      // reading (awake: the sensor has not read asleep for the last ASLEEP_SETTLE_MS; gap_us as in
-      // ObstructionInput)
+      // pending: drop it, or have the door's stop end it
+      { T::toggle_pending(door) } -> std::same_as<void>;
+      // The obstruction sensor on the beam pin, checked every OBSTRUCTION_CHECK_PERIOD. Whether a check that counted
+      // pulses over elapsed_ms is a brief beam break, taken as a broken reading (awake: the sensor has not read asleep
+      // for the last ASLEEP_SETTLE_MS; gap_us as in ObstructionInput)
       { protocol.beam_break(pulses, elapsed_ms, gap_us, awake) } -> std::same_as<bool>;
       // A pin reading, broken (obstructed) or clear: the state to show. The protocol may
       // also act on the reading here (DryContactDoor: the opener's reversal)
@@ -134,6 +131,10 @@ concept DoorProtocolContract =
       // that the opener does not know of the move, and it counts as manual operation
       requires std::same_as<decltype(T::REPORT_WAIT_MS), const uint32_t>;
       typename std::integral_constant<uint32_t, T::REPORT_WAIT_MS>;
+      // Whether correct_direction() can set a RETRY_ DoorPending, to send the command again. With false
+      // door_at_rest_() does not look for one
+      requires std::same_as<decltype(T::CORRECTS_DIRECTION), const bool>;
+      typename std::bool_constant<T::CORRECTS_DIRECTION>;
       // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
       // the wait behind a STOP takes the door as stopped
       requires std::same_as<decltype(T::REPORTS_STOPS), const bool>;
