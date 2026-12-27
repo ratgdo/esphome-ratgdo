@@ -43,12 +43,13 @@ void RATGDOComponent::setup() {
 
   // many things happening at startup, use some delay for sync
   this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
-  // One message; the first line follows the tag, so the picture starts below it
+  // One message; the first line follows the tag, so the picture starts below it. Each line starts with a space for the
+  // log viewer
   ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/\n"
-                " _____ _____ _____ _____ ____  _____ \n"
-                "| __  |  _  |_   _|   __|    \\|     |\n"
-                "|    -|     | | | |  |  |  |  |  |  |\n"
-                "|__|__|__|__| |_| |_____|____/|_____|");
+                "  _____ _____ _____ _____ ____  _____ \n"
+                " | __  |  _  |_   _|   __|    \\|     |\n"
+                " |    -|     | | | |  |  |  |  |  |  |\n"
+                " |__|__|__|__| |_| |_____|____/|_____|");
 
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
