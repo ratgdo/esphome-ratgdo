@@ -60,6 +60,22 @@ def test_the_status_is_asked_for_after_the_release_of_a_held_up_press(
     assert sp1.sent(m) == [DOOR_PRESS, DOOR_RELEASE, QUERY_DOOR_STATUS], sp1.trace(m)
 
 
+def test_the_status_asked_for_before_a_second_press_waits_for_the_first_release(
+    sp1: Door,
+) -> None:
+    """A Stop just as the door reaches the top sends it down, and is pressed again. The clock ticks
+    while the first press goes out: the status, asked for as the press is released, comes after it."""
+    sp1.opener("OPENING").stop()
+    m = sp1.mark()
+    sp1.run_ticking().run(100).opener("OPEN").opener("CLOSING").run(3000)
+    assert sp1.sent(m)[:4] == [
+        DOOR_PRESS,
+        DOOR_RELEASE,
+        QUERY_DOOR_STATUS,
+        DOOR_PRESS,
+    ], sp1.trace(m)
+
+
 def test_lock_toggle_is_press_then_release(sp1: Door) -> None:
     """A lock toggle: the press at once, its release 3.5 s later."""
     sp1.other_status()
