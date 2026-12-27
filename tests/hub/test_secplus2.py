@@ -707,7 +707,7 @@ def test_the_client_id_and_the_rolling_code_survive_a_restart(
 STOPPED_ANSWERS = ANSWERS | {Packet(GET_STATUS): Packet(STATUS, STOPPED, BEAM_CLEAR)}
 
 
-def closed_then_opening(firmware: ctypes.CDLL) -> Opener:
+def saved_closed_then_opening(firmware: ctypes.CDLL) -> Opener:
     """A door that was closed long enough for that to be saved, and opens now."""
     opener = Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
     opener.send(STATUS, OPENING, BEAM_CLEAR).wait(2400)
@@ -721,8 +721,20 @@ def test_a_door_stopped_during_a_restart_is_not_shown_closed(
 ) -> None:
     """The door leaves CLOSED, ratgdo restarts, and the door stops partway before ratgdo is back."""
     with boot(library, tmp_path) as firmware:
-        closed_then_opening(firmware)
+        saved_closed_then_opening(firmware)
         firmware.fw_shut_down()
+    with boot(library, tmp_path) as firmware:
+        opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)
+        assert opener.firmware.door_state() == STOPPED
+
+
+def test_a_door_stopped_before_a_restart_is_not_shown_closed(
+    library: Path, tmp_path: Path
+) -> None:
+    """Stopped partway for long, on a board that has not learned how long the door opens."""
+    with boot(library, tmp_path) as firmware:
+        opener = saved_closed_then_opening(firmware)
+        opener.send(STATUS, STOPPED, BEAM_CLEAR).wait(SAVED_MS)
     with boot(library, tmp_path) as firmware:
         opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)
         assert opener.firmware.door_state() == STOPPED
@@ -732,7 +744,7 @@ def test_a_door_stopped_during_a_restart_can_be_closed(
     library: Path, tmp_path: Path
 ) -> None:
     with boot(library, tmp_path) as firmware:
-        closed_then_opening(firmware)
+        saved_closed_then_opening(firmware)
         firmware.fw_shut_down()
     with boot(library, tmp_path) as firmware:
         opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)

@@ -26,8 +26,8 @@ void RATGDOCover::setup() {
   }
 }
 
-// Saved as a door starts to open: a CLOSED still saved from before would count after a restart, though the door may
-// have stopped partway by then
+// The least a door away from CLOSED shows. Its position can still be 0: as it starts to open, or for longer while no
+// opening duration is learned. Saved, a 0 says after a restart that the door was CLOSED
 static constexpr float LEFT_CLOSED = 0.01f;
 
 void RATGDOCover::on_door_state(DoorState state) {
@@ -37,17 +37,17 @@ void RATGDOCover::on_door_state(DoorState state) {
     this->position = state == DoorState::OPEN ? COVER_OPEN : COVER_CLOSED;
   } else {
     this->position = this->parent_->door_position;
+    if (state != DoorState::UNKNOWN) {
+      this->position = std::max(this->position, LEFT_CLOSED);
+    }
   }
   if (moving) {
     this->current_operation = state == DoorState::OPENING ? COVER_OPERATION_OPENING : COVER_OPERATION_CLOSING;
   } else {
     this->current_operation = COVER_OPERATION_IDLE;
   }
-  this->publish_state(!moving);  // saved to flash at rest
-  if (starts_to_open) {
-    const CoverRestoreState left{.position = std::max(this->position, LEFT_CLOSED), .tilt = 0.0f};
-    this->rtc_.save(&left);
-  }
+  // Saved to flash at rest, and as the door starts to open: it can stop partway while ratgdo restarts
+  this->publish_state(!moving || starts_to_open);
 }
 
 CoverTraits RATGDOCover::get_traits() {
