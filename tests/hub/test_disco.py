@@ -423,6 +423,15 @@ def test_the_beeper_sounds_once_when_a_car_arrives(garage: Garage) -> None:
     assert garage.songs_in(10_000) == 0
 
 
+def test_the_beeper_stays_quiet_with_beep_on_arrival_off(garage: Garage) -> None:
+    garage.firmware.beep_on_arrival(False)
+    assert garage.opened().car_in().vehicle == "arriving"
+    assert not garage.beeping
+    garage.wait(CLEAR_MS + READING_MS).firmware.beep_on_arrival(True)
+    garage.closed().opened().car_out().car_in()
+    assert garage.beeping
+
+
 def test_the_led_is_on_while_a_car_arrives(garage: Garage) -> None:
     garage.opened().car_in()
     assert (garage.shown("LED"), garage.pin(LED_PIN)) == (1, True)

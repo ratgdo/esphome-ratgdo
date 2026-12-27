@@ -5,6 +5,7 @@
 extern "C" {
 
 bool beeping() { return player->is_playing(); }
+void beep_on_arrival(bool enabled) { beeper->set_beep_on_arrival(enabled); }
 void loop_blocked_for(uint32_t ms) { esphome::delay(ms); }
 void vehicle_sensor_fails() { tof->status_set_warning(); }
 void vehicle_door(bool open, bool closed) {
