@@ -214,11 +214,12 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
 
 template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   auto &host = *this->host_();
-  const int16_t delta = host.encoder_.count_to(raw);
+  auto &encoder = host.encoder_;
+  const int16_t delta = encoder.count_to(raw);
   host.encoder_sensor_->publish_state(static_cast<float>(raw));
   protocol_t<Host>::encoder_step(host, delta);
 
-  if (host.encoder_.step(delta, millis())) {
+  if (encoder.step(delta, millis())) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       if (command_waits(host.door_pending_)) {
         // A command queued while the door was at rest kept a bounded expiry; now that the door
@@ -228,23 +229,23 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
     }
   }
 
-  ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, host.encoder_.min_count(), host.encoder_.max_count());
+  ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, encoder.min_count(), encoder.max_count());
 
-  const bool calibrated = host.encoder_.calibrated();
+  const bool calibrated = encoder.calibrated();
   if (calibrated) {
-    host.set_door_position(host.encoder_.moving_position());
+    host.set_door_position(encoder.moving_position());
   }
 
   // As the only source, a calibration move reports motion too, so a Stop is accepted
   const bool report_motion = protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE || calibrated;
   // A step that arms the motion wait records where the door sat before it
   if (host.encoder_motion_onset_ms_ == 0) {
-    host.encoder_.rest_at(static_cast<int16_t>(raw - delta));
+    encoder.rest_at(static_cast<int16_t>(raw - delta));
   }
   if (report_motion) {
     // The way of the move, not of the latest step, so that oscillation noise does not flip the
     // reported door state or cancel the move-to-position timer
-    const DoorState in_motion = way_for(host.encoder_.opening());
+    const DoorState in_motion = way_for(encoder.opening());
 
     // Check if the door moved in the opposite direction from what was commanded
     protocol_t<Host>::correct_direction(host, in_motion);
@@ -252,41 +253,42 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   }
   // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
   // its own first step
-  if (host.encoder_.steps_from_rest() == 0 && state_at_rest(*host.door_state)) {
+  if (encoder.steps_from_rest() == 0 && state_at_rest(*host.door_state)) {
     host.encoder_motion_onset_ms_ = 0;
   }
 
   // Re-arm the stopped watchdog after the last pulse
-  host.set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, host.encoder_.stopped_wait_ms(),
+  host.set_timeout(scheduler_ids::TIMEOUT_ENCODER_STOPPED, encoder.stopped_wait_ms(),
                    [this] { this->check_encoder_stopped(); });
 }
 
 template<typename Host>
 inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::learn_end_at_stop_(bool decreasing, DoorState boundary_state) {
-  auto &host = *this->host_();
+  auto &encoder = this->host_()->encoder_;
   // Calibrating: the first stop at this end learns it; a later one, before the other end
   // was seen, learns it again
-  const bool first = !host.encoder_.end_known(decreasing);
-  host.encoder_.learn_end(decreasing);
+  const bool first = !encoder.end_known(decreasing);
+  encoder.learn_end(decreasing);
   this->encoder_received(boundary_state);
   ESP_LOGD(TAG, "Encoder: %s %s boundary %s %d", LOG_STR_ARG(first ? LOG_STR("initial") : LOG_STR("re-set")),
            LOG_STR_ARG(decreasing ? LOG_STR("lower(min)") : LOG_STR("upper(max)")),
-           LOG_STR_ARG(first ? LOG_STR("set to") : LOG_STR("to")), host.encoder_.count());
+           LOG_STR_ARG(first ? LOG_STR("set to") : LOG_STR("to")), encoder.count());
 }
 
 template<typename Host>
 inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool decreasing, DoorState boundary_state,
                                                                          bool stop_commanded) {
   auto &host = *this->host_();
+  auto &encoder = host.encoder_;
   // Both boundaries calibrated. If this stop was triggered by TIMEOUT_MOVE_TO_POSITION
   // (a mid-travel position command) the door may have landed within 1 step of a
   // boundary purely by coincidence. Skip snap/extension so we don't corrupt calibration.
   // Otherwise check if we stopped within 1 pulse of a limit.
   // The end the door is at, and whether it stopped past the one it was moving towards
   DoorState at_end = DoorState::STOPPED;
-  const bool past_end = host.encoder_.past_end(decreasing);
-  if (!host.encoder_.take_position_stop()) {
-    at_end = host.encoder_.end_here();
+  const bool past_end = encoder.past_end(decreasing);
+  if (!encoder.take_position_stop()) {
+    at_end = encoder.end_here();
     if (at_end == DoorState::STOPPED && past_end) {
       at_end = boundary_state;
     }
@@ -295,16 +297,16 @@ inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool de
   // moved away from it is still at rest there, and the end is kept. So it is when ratgdo stopped
   // the door a step short of it, but not past it: the end is at least that far
   if (at_end == boundary_state && (!stop_commanded || past_end)) {
-    host.encoder_.learn_end(decreasing);
+    encoder.learn_end(decreasing);
     ESP_LOGI(TAG, "Encoder: %s boundary %s to %d (min=%d max=%d)", LOG_STR_ARG(DoorState_to_string(at_end)),
-             LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), host.encoder_.count(),
-             host.encoder_.min_count(), host.encoder_.max_count());
+             LOG_STR_ARG(past_end ? LOG_STR("extended") : LOG_STR("snapped")), encoder.count(), encoder.min_count(),
+             encoder.max_count());
   }
   if constexpr (!protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     // Moved by hand for less than REPORT_WAIT_MS: the opener still has the door at the end it left
     const DoorState proto_state = host.protocol_door_state_;
     if (at_end == DoorState::STOPPED && host.encoder_motion_onset_ms_ != 0 && state_at_end(proto_state) &&
-        proto_state != boundary_state && host.encoder_.steps_from_rest() >= ENC_MOTION_MIN_STEPS) {
+        proto_state != boundary_state && encoder.steps_from_rest() >= ENC_MOTION_MIN_STEPS) {
       host.manually_operated_state = ManuallyOperatedState::YES;
     }
   }
@@ -380,8 +382,9 @@ template<typename Host> void DoorEncoder<Host>::reset_encoder_calibration() {
 
 template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
   auto &host = *this->host_();
-  host.encoder_.set_reversed(!host.encoder_.reversed());
-  ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", host.encoder_.reversed());
+  auto &encoder = host.encoder_;
+  encoder.set_reversed(!encoder.reversed());
+  ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", encoder.reversed());
 
   if (state_moving(host.encoder_door_state_)) {
     host.encoder_door_state_ = way_for(host.encoder_door_state_ == DoorState::CLOSING);
@@ -390,24 +393,25 @@ template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
 
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   auto &host = *this->host_();
-  if (!host.encoder_.calibrated()) {
+  auto &encoder = host.encoder_;
+  if (!encoder.calibrated()) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       // With one end learned, the door at rest at an end is there
-      const bool lower = host.encoder_.end_known(true);
-      if (state_at_end(*host.door_state) && lower != host.encoder_.end_known(false)) {
-        host.received(end_for(lower == host.encoder_.reversed()));
+      const bool lower = encoder.end_known(true);
+      if (state_at_end(*host.door_state) && lower != encoder.end_known(false)) {
+        host.received(end_for(lower == encoder.reversed()));
       }
     }
     return;
   }
-  host.set_door_position(host.encoder_.position());
+  host.set_door_position(encoder.position());
 
-  ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d", host.encoder_.count(),
-           host.encoder_.min_count(), host.encoder_.max_count(), host.encoder_.steps_to_closed(),
-           host.encoder_.steps_to_open(), host.encoder_.reversed());
+  ESP_LOGI(TAG, "Encoder: step=%d min=%d max=%d dist_closed=%d dist_open=%d reversed=%d", encoder.count(),
+           encoder.min_count(), encoder.max_count(), encoder.steps_to_closed(), encoder.steps_to_open(),
+           encoder.reversed());
 
   // The encoder's state, not the opener's: an end it shows is read again
-  const DoorState state = host.encoder_.end_here();
+  const DoorState state = encoder.end_here();
   host.received(state, /* from_opener= */ false);
   protocol_t<Host>::encoder_end_inferred(host, state);
 }
