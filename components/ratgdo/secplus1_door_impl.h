@@ -335,7 +335,8 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_confirmed_(Door
   const DoorState before = this->door_state_;
   this->door_state_ = door_state;
   // Not off on a report from before a press takes effect: the polls have to bring in its answer
-  const bool moving = state_moving(door_state) || this->door_press_queued_ || press_unanswered(*this->parent_());
+  const bool moving = state_moving(door_state) || this->door_press_queued_ || this->next_ != nullptr ||
+                      press_unanswered(*this->parent_());
   this->set_door_moving(moving);
   if (this->to_position_ && !moving) {
     // A move that ended, also from the wall, is over. A slow opener can still answer its press

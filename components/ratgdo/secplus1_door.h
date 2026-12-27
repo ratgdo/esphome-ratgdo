@@ -262,6 +262,12 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // For on_door_state(): the STOP's press set the door moving. Some openers turn a closing door on a STOP, or the
   // door had reached its end, unreported. Stop it, unless it goes down for the Close behind the STOP
   static void stop_if_moving(Secplus1Door &door, DoorState s) {
+    if (state_at_end(s)) {
+      // Reported before the opener acted on the press: what the press does is still to come
+      door.on_door_state(stop_if_moving);
+      door.set_door_state_expiry();
+      return;
+    }
     const bool closes = s == DoorState::CLOSING;
     if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
       return;
