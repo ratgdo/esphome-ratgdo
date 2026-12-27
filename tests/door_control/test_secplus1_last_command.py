@@ -921,10 +921,6 @@ def _closing(sp1: Door, model: type[LosesBytes], poll_ms: int = POLL_MS) -> Lose
     return opener
 
 
-LOST_STOP = "the door closes after a Stop whose press was lost"
-
-
-@known_bug(LOST_STOP)
 @pytest.mark.parametrize(
     ("panel", "poll_ms"),
     [(lambda door: door, 250), (lambda door: door, 750), (Door.panel_0x37, 1300)],
@@ -938,7 +934,6 @@ def test_stop_whose_press_is_lost_stops_the_closing_door(
     opener.ends("STOPPED")
 
 
-@known_bug(LOST_STOP)
 def test_stop_of_a_position_move_whose_press_is_lost_stops_the_closing_door(
     sp1: Door, loses_bytes: type[LosesBytes]
 ) -> None:
@@ -950,7 +945,6 @@ def test_stop_of_a_position_move_whose_press_is_lost_stops_the_closing_door(
     opener.ends("STOPPED")
 
 
-@known_bug(LOST_STOP)
 @pytest.mark.parametrize(
     ("model", "wanted"),
     [(LosesBytes, "STOPPED"), (LosesBytesReversing, "OPEN")],
@@ -967,7 +961,6 @@ def test_stop_at_the_top_whose_release_is_lost_does_not_close_the_door(
     opener.ends(wanted)
 
 
-@known_bug("the door closes, as the Open behind the Stop is dropped")
 @pytest.mark.parametrize("after", [100, 1000, 1900])
 def test_open_behind_a_stop_whose_press_is_lost_opens_the_door(
     sp1: Door, loses_bytes: type[LosesBytes], after: int
@@ -1056,7 +1049,6 @@ def test_open_behind_a_stop_wins_with_an_opener_that_acts_late(
     opener.ends("OPEN")
 
 
-@known_bug(LOST_STOP)
 def test_stop_whose_second_press_turned_the_door_up_stops_it_with_the_beam_blocked(
     sp1: Door,
 ) -> None:
@@ -1072,7 +1064,7 @@ def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
     opener.deaf = True
     sp1.stop()
     opener.ends("CLOSED")
-    assert opener.presses <= 3, sp1.trace(opener.mark)  # the Close's press too
+    assert opener.presses == 3, sp1.trace(opener.mark)  # the Close's press too
 
 
 def test_stop_whose_press_waits_while_the_door_opens_leaves_it_open(sp1: Door) -> None:
