@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 import sys
 
-from capture_diff import ROWS_START, last_run
+from capture_diff import BOOT, ROWS_START, last_run
 from compare_code import fail
 
 BACK_MAX = 0.05  # one step back, or a corrected estimate
@@ -37,7 +37,6 @@ FORMS = (
     re.compile(r"\bpos=([\d.]+) op=(I\w+)"),
     re.compile(r"\bCPOS ratgdo=([\d.]+) op=(\d)"),
 )
-BOOT = re.compile(r"\brst:0x|Rebooting safely|setup\(\) finished")
 STEP = re.compile(
     r"(?:Encoder: step=|STATE encoder=)(-?[\d.]+)(?: min=(-?\d+) max=(-?\d+))?"
 )

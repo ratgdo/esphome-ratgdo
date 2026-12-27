@@ -80,6 +80,14 @@ not replace the wobble row: with no step back the encoder's last direction point
   Security+ build, also run encoder rows before the direction is learned: do them first, right after the flash
   was erased.
 
+- **Encoder Reverse switched on at rest** (ratgdo/esphome-ratgdo#1189): with an encoder that counts the wrong way, reset the
+  calibration, learn one end or both, and turn the switch on at OPEN and at CLOSED. State and position must turn at once.
+  Then send a Close and an Open, restart, and move once more.
+- **An encoder that turns on after the opener's CLOSED** (Security+): start the steps 0.45 and 0.85 s after the door. Sort
+  the runs by how long after CLOSED the last step came, not by the start. Up to 0.5 s is the door settling; 0.7 to 1.2 s
+  reads as moved by hand, with CLOSING again after about 0.6 s, on `main` too. Read Manually Operated soon, as it is off
+  again 5 to 6 s later.
+
 ## Commands during a move
 
 - **Position move, timer stop (Z)**: `odur=10,cdur=10,pos=50@500,up@300,...` with steps 300 ms apart
@@ -145,6 +153,27 @@ end of the delay, so the door moved after the user had called it off. The cases,
 | Close, Position | at mid, durations 18: `close,pos=80@2000` | cancelled, OPEN, the timer STOP, no TOGGLE |
 | Two Toggles while opening | at mid: `open`, steps, `toggle`, `toggle@1000` | the second Toggle calls the first off; nothing sent |
 
+**Moved from elsewhere while a Close is held back** (ratgdo/esphome-ratgdo#1214). The simulated opener moves the door
+without a ratgdo press (`fk::set_dir()`). Log each press with the door's real position. The control is a
+row where nobody touches the door: there the Close must still go out.
+
+| Row | How | Expected |
+|---|---|---|
+| Opened with a remote | partway, still OPENING as the delay ends, and OPEN before it ends | no press, ends OPEN |
+| First press missed | Close, missed; Close again, held; then the remote opens | no press, ends OPEN |
+| Limit switches | down and up again before CLOSED; stopped partway, then opened, delay 12 s | no press, ends OPEN |
+| Position move held | to 30 %, opened with a remote, then an Open | no press and no STOP; the Open runs to the end |
+| Close, then Toggle | at OPEN, and while a remote opens the door | the Toggle calls the Close off, no press |
+| Toggle, then Close | the same two | at OPEN one press after a new delay; opened with a remote no press |
+| Closed with a remote | still closing as the delay ends, and CLOSED before | no press |
+| Switch that lets go | at OPEN, off for 300 and 800 ms with a Close held | say what each build does; at 800 ms it is a known limit |
+| Restart during the delay | 2 s into it | no press after the boot |
+| The next command | Close or Toggle at OPEN after a dropped one | goes out after its own delay |
+
+On a real Security+ 2.0 opener, start from CLOSED: send the Close with a 60 s delay, then have the wall button pressed
+once. A door that ratgdo stopped partway went down on the wall button. That opener ignored a CLOSE while the door opened,
+so a late Close shows only once the door is OPEN. Its light stayed on when told to go off: do not use it as a signal.
+
 A closing position move waits out the delay too, and since ratgdo/esphome-ratgdo#785 its timer starts
 after the delay: at OPEN with delay 5 and durations 18, `pos=50` sends the CLOSE 5 s later and the
 STOP 9 s after the CLOSE (before #785 the STOP came about 4 s after it, timed from the command).
@@ -159,6 +188,18 @@ before the opener had taken the move, and a real door ran to the end (ratgdo/esp
 out from the learned durations (read `opening_duration` / `closing_duration` first): with a 16 s close,
 a 5 % close is 0.8 s (skipped) and 10 % is 1.6 s (moves). Repeat the same position after a move to get a
 0 s request. On a Security+ 2.0 opener a 1.4 s move stopped within 0.3 % of the target.
+On Security+ 1.0 the end positions come in steps of about 10 %, on `main` too, since the state is read every 0.8 s.
+
+### Learned durations
+
+Rows from ratgdo/esphome-ratgdo#1207, each from both durations at 0 and with a model door of known travel times:
+
+- A full open and a full close, a second pair, then a restart: learned, and kept.
+- An open stopped partway and then finished, and a close that turns around: not learned.
+- A Stop near the open limit that the opener ignores (dry contact without an encoder), and a Stop during a close that it
+  ignores (Security+ 2.0): not learned, and the next full move is.
+- The clock starts again at 0 during a move. Both builds start `millis()` 40 s before 2^32, with the same test change. Log
+  the clock on both sides of the wrap. A build that fails learns about -4294960 s.
 
 ## Dry contact with a simulated opener
 
@@ -181,6 +222,12 @@ the beam blocked. Without the second one it goes down and logs `DOOR goes down w
 
 Row design:
 
+- **First press missed, then the door moves from a remote**, dry contact with an encoder: `fk::ignore_presses(1)`, an Open or
+  Close from partway, and 5 and 60 s later the door starts the other way by itself. It must run to its end with no press.
+  Controls, which must still be turned: a door that starts the wrong way 0.6 and 1.6 s after the command, and one that
+  turns 0.8 s after it started right. A first encoder step read more than 2 s after
+  the press is left alone, a known limit. `main` before
+  ratgdo/esphome-ratgdo#1216 stops the remote's move and turns the door.
 - **First press missed, then a second command** (Stop, the opposite one, the same one) at 0.5 s, with the beam clear and
   blocked, and with an opener that ignores the beam and one that refuses to close. List every pulse and which way the
   door starts.
@@ -247,11 +294,14 @@ on a board whose code differs.
 
 1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
    branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
+   Build at the same path (SKILL.md, "Reporting"), as paths end up in the image.
 2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
 3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
    changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
    `offsets` is what a class member that moved leaves behind: check each shift against the layout change. Small
    functions can grow by about 5 bytes each when a member moves past what the short instructions reach.
+   For each log line number, check that both sources have the same log call at those lines. A smaller number can make a
+   function 1 byte shorter. On an ESP8266 the sections of flash strings carry the line number in their names.
    Pair a function that moved to another class with `--moved` (part of the mangled name, old=new), so
    its body is compared instead of listed as removed and added.
 4. Write "identical" only when nothing but log line numbers differs. Swapped tests, another instruction
@@ -260,7 +310,11 @@ on a board whose code differs.
 5. Compare the board runs with `scripts/capture_diff.py PARENT PR --end REGEX`. Blank what differs from run to
    run with `--mask` (an estimated position, a fake door's count), and nothing else.
 6. Report flash and RAM per variant. Four bytes of code can cost 16 in the image from alignment, so give
-   the function that grew.
+   the function that grew. For a changed class give the size of the hub object too (`nm -S`, in `.bss`): 4 bytes less
+   there read as 0 or 8 in the total.
+7. For a PR that should change no entity, list every entity with its value after the boot and after a full open and close,
+   set each number, restart, list them again, and compare line by line (`scripts/snapshot.py`). Leave out only what is
+   random for each erased board, such as the client ID, and name it.
 
 - For a PR that only reformats, a token comparison of the source (comments and whitespace left out, strings and
   preprocessor lines read by eye) can replace the machine code comparison. It does not replace the board test
@@ -290,6 +344,11 @@ on a board whose code differs.
   partway saved by a build from before #928 comes back as the end. To start the parent and the PR from the
   same bytes, read the flash once after calibrating and write that image back before each upgrade
   (`esptool read-flash` at 921600 baud; 4 MB takes over 5 minutes at 115200).
+- **A wrong value that is already saved** (ratgdo/esphome-ratgdo#1209): let the old build save it, then write the fix over it
+  without an erase: `bench_chain.py run DIR PORT erase:old:S over:fix:S over:main:S`. Read the value after the update, after
+  a second restart, after the next full move and after one more restart. Then write `main` over it: only that shows
+  whether the value in flash was replaced or just ignored. Run `main` over the same wrong value as the control, and the
+  fix over good values that are not defaults (durations, client ID, rolling code, delay, distance).
 - **Position shown before the first report**: since ratgdo/esphome-ratgdo#976 a Security+ build shows the saved
   position after a restart until the opener reports; before it the cover started as open. Hold back the fake's
   first report and read the first cover state that an API client gets.
@@ -504,6 +563,7 @@ state that ratgdo already shows, and compare the state at the opener with the en
 - The wall panel changes the lock, also 1 s after ratgdo's own press: the entity follows.
 - Releases: a light press is followed by two, a lock press by one, 3.5 s later. A check that wants two for the lock
   fails on every build.
+- Light triggers: `on_turn_off` runs once at every boot, on `main` too. Leave the boot out of the row's count.
 - Light On from off: one press, ON at once. On, then Off 100 ms later: a second press 0.75 s after the first, ends off.
   The wall panel turns the light on: the entity follows in about 1.4 s.
 
@@ -775,6 +835,23 @@ reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.
 - After every row compare the fake door's real position with the state and position ratgdo shows. "Half open but
   shown CLOSED" is a check of its own.
 
+### Times kept in 16 bits
+
+A time in 16 bit milliseconds comes round every 65.536 s. Send a command after 65.3 to 65.75 s and 131.1 to 131.3 s
+without one, some within 150 ms after the multiple, and measure the idle time at the opener. Add a boot with a silent
+opener: tries for 31 s and `sync failed` after 37 s, then the Sync button starts from the first try.
+
+### Changes to the packet code
+
+For a change to the secplus library or the send and receive code (ratgdo/esphome-ratgdo#1205):
+
+- Count the packets sent and decoded at both ends, and the failures at both ends, over the whole run.
+- Show that the tables were used: every ORDER and INVERT value hit, for each direction and each half of the packet. Jump the
+  rolling code by a random number before some of the restarts to get there.
+- Run the library alone on the chip too: 20,000 packets with different rolling codes, encoded and decoded, the same bytes
+  from both versions, and the same wrong packets refused.
+- When a packet does not decode, decode its bytes with `main`'s library on a computer before blaming either side.
+
 ### Battery and beam reports
 
 Rows for BATTERY_STATUS (0x09d), OBST_1 (0x084) or a STATUS byte1 other than the fake's fixed 0x40 need an
@@ -856,6 +933,17 @@ pulses under about 5 µs, or widths that must be exact to less than 0.1 ms on ev
   serial commands for `abort()`, for a loop that hangs with interrupts on (task watchdog) and off (interrupt watchdog),
   and for the same freeze right after a send. The restart and OTA cases above are the
   controls; read `reset_reason=` from `boot_proof.yaml` after each run.
+- **A hang while a byte goes out** (ESP8266, Security+ 1.0; ratgdo/esphome-ratgdo#1198). Build the hang into a copy of
+  ESPHome's software UART, right after the start bit's edge (TX HIGH), and measure how long TX stays HIGH:
+
+  | Hang | `main` | With the line release | Reset by |
+  |---|---|---|---|
+  | interrupts off, or inside an interrupt handler | 8.3 to 8.4 s | 15 ms | hardware watchdog |
+  | interrupts on | 1.9 to 3.1 s | 15 ms | software watchdog |
+
+  Hang it at a LOW bit and between two bytes too: TX must stay LOW. After a hardware watchdog reset nothing drives TX
+  until the UART setup, on any build. For normal use check every bit's edges, the longest HIGH (4.17 ms at 1200 baud), and with a counter build how often the timer was armed and fired
+  (0 times). For Wi-Fi load, let a second API client ask for the device info up to 20 times a second.
 - **Let the board run for 65 s before the first forced crash after an OTA.** Under 60 s a crash can bring the old image
   back. Set `safe_mode: num_attempts: 200`, or ten crashes in a row can end in safe mode (SKILL.md, "Invalid runs").
 - **Discard a run whose END says INCOMPLETE.** An edge is missing from it.

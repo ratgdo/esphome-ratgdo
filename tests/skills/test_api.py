@@ -1,6 +1,8 @@
 """_api.connect: retry while the device boots, stop at once on errors a retry cannot clear."""
 
 import asyncio
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import _api  # the path comes from conftest.py
@@ -94,3 +96,46 @@ def test_a_run_that_raises_ends_with_one_end_line(error, end):
 
 def test_a_failed_run_exits_1():
     assert _api.RunFailed("x").code == 1
+
+
+@pytest.mark.parametrize(
+    ("stops", "error"),
+    [
+        ([], "never dropped"),
+        ([True], None),
+        ([True, False], None),
+        ([False, True], "no proof"),
+    ],
+)
+def test_a_restart_needs_the_goodbye_of_its_own_connection(monkeypatch, stops, error):
+    """Only the first end of a connection counts."""
+    wait_for = asyncio.wait_for
+    monkeypatch.setattr(_api.asyncio, "wait_for", lambda aw, _: wait_for(aw, 0.01))
+
+    async def restart():
+        link = _api.Link()
+
+        async def end():
+            for goodbye in stops:
+                await link.on_stop(goodbye)
+
+        tasks = []
+        client = SimpleNamespace(
+            button_command=lambda _key: tasks.append(asyncio.ensure_future(end()))
+        )
+        try:
+            await link.restart(client, 9)
+        finally:
+            await tasks[0]
+
+    if error is None:
+        asyncio.run(restart())
+    else:
+        with pytest.raises(SystemExit, match=error):
+            asyncio.run(restart())
+
+
+def test_no_script_hides_a_module_of_the_standard_library():
+    """A script's own folder comes first: a dis.py there broke the API client."""
+    scripts = {path.stem for path in Path(_api.__file__).parent.glob("*.py")}
+    assert not scripts & sys.stdlib_module_names

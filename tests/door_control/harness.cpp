@@ -511,12 +511,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #endif
 
   // Members DoorControl reaches through host_(), as in RATGDOComponent
-  // When the move under way left an end; -1: it did not start at one; 0: the next move's start may be missed
-  float full_move_start{-1};
   SingleObservable<float, false> opening_duration{0};
   SingleObservable<float, false> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
+  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
 #endif
   EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
@@ -551,6 +550,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   struct {
     bool obstruction_sensor_detected : 1;
     bool move_to_position : 1;
+    bool full_move : 1;
 #ifdef PROTOCOL_DRYCONTACT
     bool wall_button_pending : 1;
     bool wall_button_held_over : 1;

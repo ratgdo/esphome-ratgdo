@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from .firmware import SAVED_MS, Board, boot
+from .firmware import SAVED_MS, Board, boot, replace_saved
 
 OPEN_PIN, CLOSED_PIN = 4, 5
 
@@ -87,3 +87,31 @@ def test_a_duration_set_by_hand_tells_the_position_after_a_restart(
         board.command("Door", target).wait(600)
         firmware.fw_set_pin(limit, 0)
         assert board.wait(9_400).shown("Door") == pytest.approx(0.5, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("name", "limits", "target"),
+    [
+        pytest.param("Opening duration", (CLOSED_PIN, OPEN_PIN), 1, id="opening"),
+        pytest.param("Closing duration", (OPEN_PIN, CLOSED_PIN), 0, id="closing"),
+    ],
+)
+def test_a_saved_duration_below_0_is_learned_again(
+    library: Path, tmp_path: Path, name: str, limits: tuple[int, int], target: int
+) -> None:
+    """Such a value was learned when millis() started again at 0 during the move."""
+    start, end = limits
+    with boot(library, tmp_path, high=[start]) as firmware:
+        Board(firmware).wait(2000).command(name, 23.5).wait(SAVED_MS)
+    replace_saved(tmp_path, 23.5, -4294955)
+    with boot(library, tmp_path, high=[start]) as firmware:
+        board = Board(firmware).wait(2000)
+        assert board.shown(name) is None  # as on a new board
+        board.command("Door", target).wait(600)
+        firmware.fw_set_pin(start, 0)
+        board.wait(12_000)
+        firmware.fw_set_pin(end, 1)
+        learned = board.wait(SAVED_MS).shown(name)
+    assert learned == pytest.approx(12, abs=0.5)
+    with boot(library, tmp_path, high=[end]) as firmware:
+        assert Board(firmware).wait(2000).shown(name) == learned

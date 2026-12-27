@@ -26,7 +26,12 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
     // The dry contact output of its own turns a door that starts the other way
     if (door.protocol_.has_output_for(action) || !(starting || door.moving_(*door.door_state))) {
       door.encoder_.press_starts();
-      door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] { door.encoder_.clear_starting(); });
+      door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] {
+        if (door.encoder_.starting() && !door.encoder_.moving()) {
+          door.encoder_.intend(0);  // the opener missed the press: a later move is not its answer
+        }
+        door.encoder_.clear_starting();
+      });
       // Also of a correction's retry, which has no intent left: not taken for a Toggle
       if (action == DoorAction::OPEN) {
         way = 1;
@@ -77,6 +82,9 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
 }
 
 template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
+  if (door.action_delayed_()) {
+    return;  // its press is still to go out: someone else moves the door
+  }
   int8_t intended = door.encoder_.intended();
   if (door.encoder_.stop_missed()) {
     // The press sent to stop the door did not, or started it: what waits says the way, not once the door has

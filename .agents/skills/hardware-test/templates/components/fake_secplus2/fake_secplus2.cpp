@@ -90,8 +90,10 @@ void FakeSecplus2::setup() {
   cfg.stop_bits = UART_STOP_BITS_1;
   cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
   cfg.source_clk = UART_SCLK_DEFAULT;
-  ESP_ERROR_CHECK(uart_driver_install(PORT, 512, 0, 16, &this->rx_events_, 0));
+  // Up to one event per byte (the threshold below): the queue must outlast the buffer to report an overflow
+  ESP_ERROR_CHECK(uart_driver_install(PORT, 512, 0, 528, &this->rx_events_, 0));
   ESP_ERROR_CHECK(uart_param_config(PORT, &cfg));
+  ESP_ERROR_CHECK(uart_set_rx_full_threshold(PORT, 1));  // with more, the receiver stalled after a quiet time
   // ratgdo inverts its line (a transistor on the real board), so the fake does too: idle pads read low
   ESP_ERROR_CHECK(uart_set_line_inverse(PORT, UART_SIGNAL_TXD_INV | UART_SIGNAL_RXD_INV));
   ESP_ERROR_CHECK(uart_set_pin(PORT, this->tx_, this->rx_, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));

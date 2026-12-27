@@ -6,7 +6,7 @@
 //
 // Besides Host, the code uses these names from outside it, which a unit test has to supply:
 // TAG, the scheduler_ids timeouts, ESP_LOG*, LOG_STATE, LOG_STR_ARG, DoorState_to_string,
-// DoorAction_to_string, ObstructionState_to_string, millis(), clamp() and round(). Through Host it also calls
+// DoorAction_to_string, ObstructionState_to_string, millis(), clamp() and roundf(). Through Host it also calls
 // ESPHome-shaped members: set_timeout(), cancel_timeout(), set_interval(), cancel_interval() and obstruction_state.
 //
 // Only RATGDO_USE_CLOSING_DELAY selects code here. What a protocol does differently is a hook in its
@@ -61,9 +61,10 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
 
   protocol_t<Host>::door_state_changing(host, door_state, now);
 
-  this->learn_duration_(prev_door_state, door_state, this->move_times_(now));
+  const MoveTimes times = this->move_times_(now);
+  this->learn_duration_(prev_door_state, door_state, times.arrived_ms);
   if (state_moving(door_state)) {
-    this->move_started_(prev_door_state, door_state, now);
+    this->move_started_(prev_door_state, door_state, times.began_ms);
   } else if (at_rest) {
     this->move_ended_(door_state);
   }
@@ -78,32 +79,32 @@ template<typename Host> void DoorControl<Host>::set_resolved_door_state(const Do
 }
 
 // Duration calibration: a full move from one end to the other, with no stop or turn on the way
-template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, DoorState to, const MoveTimes &times) {
+template<typename Host> void DoorControl<Host>::learn_duration_(DoorState from, DoorState to, uint32_t arrived_ms) {
   auto &host = *this->host_();
   const bool opens = opening_or_open(to);
   if (state_moving(to)) {
-    const bool seen_from_end = host.full_move_start != 0 && from == end_for(!opens);
-    host.full_move_start = seen_from_end ? times.began_ms : -1.0f;
+    host.flags_.full_move &= from == end_for(!opens);
     return;
   }
+  const bool full_move = host.flags_.full_move;
+  host.flags_.full_move = true;  // the next one, unless its start is missed
   const bool arrived = state_at_end(to) && from == way_for(opens);
-  if (!arrived || host.full_move_start <= 0 || this->duration_(opens) != 0) {
+  if (!arrived || !full_move || !this->move_timed_() || this->duration_(opens) != 0) {
     return;
   }
-  auto elapsed = (times.arrived_ms - host.full_move_start) / 1000;
-  const float learned = round(elapsed * 10) / 10;
-  this->set_duration_(opens, learned);
+  const uint32_t elapsed_ms = arrived_ms - host.door_start_moving;
+  this->set_duration_(opens, roundf(elapsed_ms / 100.0f) / 10);
 }
 
 // The door moves, OPENING or CLOSING
-template<typename Host> void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t now) {
+template<typename Host> void DoorControl<Host>::move_started_(DoorState from, DoorState to, uint32_t began_ms) {
   auto &host = *this->host_();
   // Straight from the other direction is a reversal: rebase from the position reached. Never the same
   // direction, as set_resolved_door_state() returned for an unchanged state
   if (state_moving(from)) {
     this->freeze_estimate_();
   }
-  host.door_start_moving = now;
+  host.door_start_moving = began_ms;
   host.door_start_position = host.door_position;
   if (this->duration_(to == DoorState::OPENING) != 0 && !this->position_measured_()) {
     host.schedule_door_position_sync();
@@ -311,11 +312,10 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 }
 
 #ifdef RATGDO_USE_CLOSING_DELAY
-// Calls off the close or toggle the closing delay holds back, for a new door command or as the delay ends
-// with the door closing or closed; true when there was one
+// Calls off the close or toggle the closing delay holds back; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   auto &host = *this->host_();
-  if (*host.door_action_delayed != DoorActionDelayed::YES) {
+  if (!this->action_delayed_()) {
     return false;
   }
   ESP_LOGD(TAG, "Delayed action cancelled");
@@ -329,19 +329,26 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   return true;
 }
 
+template<typename Host> void DoorControl<Host>::drop_delayed_close_() {
+  auto &host = *this->host_();
+  // At CLOSED a move up that has just started keeps its STOP, as in door_close()
+  if (host.close_delayed_ && this->cancel_delayed_action_() && *host.door_state != DoorState::CLOSED) {
+    this->drop_move_();
+  }
+}
+
 template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
   auto &host = *this->host_();
   if (host.closing_delay_ != 0 && (closes || (action == DoorAction::TOGGLE && *host.door_state != DoorState::CLOSED))) {
     host.door_action_delayed = DoorActionDelayed::YES;
-    host.set_timeout(TIMEOUT_DOOR_ACTION, host.closing_delay_ * 1000, [this, action, closes] {
-      // The protocol says whether to drop the Close of a door that closes or has closed. A move to a position is
+    host.close_delayed_ = closes;
+    host.set_timeout(TIMEOUT_DOOR_ACTION, host.closing_delay_ * 1000, [this, action] {
+      // The protocol says whether to drop the Close of a door that moves or has closed. A move to a position is
       // always dropped then: its STOP, timed from the press, would come at the wrong place
-      if (closes && (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
-                     (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
-        this->cancel_delayed_action_();
-        if (*this->host_()->door_state != DoorState::CLOSED) {
-          this->drop_move_();  // at CLOSED a move up that has just started keeps its STOP, as in door_close()
-        }
+      if (this->host_()->close_delayed_ &&
+          (protocol_t<Host>::drops_delayed_close(*this->host_()) ||
+           (this->host_()->flags_.move_to_position && closing_or_closed(*this->host_()->door_state)))) {
+        this->drop_delayed_close_();
         return;
       }
       this->host_()->door_action_delayed = DoorActionDelayed::NO;
@@ -664,7 +671,7 @@ template<typename Host> void DoorControl<Host>::set_duration_(bool opens, float 
 
 template<typename Host> void DoorControl<Host>::cancel_position_sync_callbacks() {
   auto &host = *this->host_();
-  if (host.door_start_moving == 0) {
+  if (!this->move_timed_()) {
     return;
   }
   ESP_LOGD(TAG, "Cancelling position callbacks");

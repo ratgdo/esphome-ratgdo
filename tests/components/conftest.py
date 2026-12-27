@@ -43,6 +43,37 @@ ratgdo:
     mode: INPUT_PULLUP
 """
 
+# The same for an ESP8266, whose Security+ needs UART_YAML
+ESP8266_YAML = f"""
+esphome:
+  name: test
+esp8266:
+  board: d1_mini
+external_components:
+  - source:
+      type: local
+      path: {COMPONENTS}
+logger:
+ratgdo:
+  output_gdo_pin: D1
+  input_gdo_pin: D2
+  input_obst_pin: D7
+"""
+
+# The uart: block of an ESP8266 board, on the hub's own pins; tests append the baud rate
+UART_YAML = """
+uart:
+  tx_pin:
+    number: D1
+    inverted: true
+    allow_other_uses: true
+  rx_pin:
+    number: D2
+    inverted: true
+    mode: INPUT_PULLUP
+    allow_other_uses: true
+"""
+
 # After HUB_YAML: dry contact with its two limit switches
 LIMIT_SWITCHES = """\
   protocol: drycontact

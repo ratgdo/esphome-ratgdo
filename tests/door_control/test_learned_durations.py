@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, known_bug, set_up
+from .door import Door, set_up
 
 # Boards whose door state comes from reports: the opener's, or the limit switches'
 REPORTING = ("dry", "sp1", "sp2", "sp1_enc", "sp2_enc")
@@ -101,9 +101,6 @@ def test_the_encoder_shows_a_full_move(dc: Door, at: int, way: int) -> None:
 
 
 @pytest.mark.parametrize("now", [2**31 + 77, 2**32 - 5000], ids=["25-days", "rollover"])
-@known_bug(
-    "a float start time is 0.1 s off after 25 days, and -4294955 s over a rollover"
-)
 @on_reports
 @both_ways
 def test_a_full_move_after_weeks_without_a_restart_is_learned(
@@ -115,7 +112,6 @@ def test_a_full_move_after_weeks_without_a_restart_is_learned(
     assert door.duration(closing=way is CLOSES) == pytest.approx(12.4)
 
 
-@known_bug("the time since the start is learned, stop or not")
 def test_a_move_a_stop_went_out_for_is_not_learned(dry: Door) -> None:
     """The opener may have stopped the door, and someone else started it again before it settled."""
     dry.close_limit(True).open().close_limit(False).wait(5000)
@@ -124,7 +120,6 @@ def test_a_move_a_stop_went_out_for_is_not_learned(dry: Door) -> None:
     assert dry.duration() == 0
 
 
-@known_bug("the read during a move also counts for the next one")
 def test_the_move_after_a_status_read_during_a_move_is_learned(sp2: Door) -> None:
     """The opener ignores the STOP, so ratgdo reads the status while the door closes: that move may
     have begun earlier, the next one has not."""

@@ -1,0 +1,55 @@
+name: Lint
+
+# The checks that need ESPHome installed; the others are in .pre-commit-config.yaml
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: pylint, ty and ESPHome's rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: '**/requirements*.txt'
+
+      - name: Install dependencies
+        # One version of ESPHome, so that a release of it cannot fail the checks here
+        run: uv pip install --system -r requirements-test.txt esphome==2026.12.2
+
+      # Each runs although one before it found something
+      - name: Run pylint
+        if: ${{ !cancelled() }}
+        run: pylint components/ratgdo scripts toggle_env.py
+
+      - name: Run ty
+        if: ${{ !cancelled() }}
+        run: ty check --output-format github components scripts toggle_env.py
+
+      - name: Run ESPHome's rules
+        if: ${{ !cancelled() }}
+        run: python3 scripts/esphome_lint.py
