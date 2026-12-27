@@ -77,7 +77,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void door_command_removed(DoorAction removed);
   void door_action(DoorAction action);
   void door_move_to_position(float position);
-  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
+  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING, so
+  // a Stop right after it stops the door)
   DoorState effective_door_state();
   // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
   bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }

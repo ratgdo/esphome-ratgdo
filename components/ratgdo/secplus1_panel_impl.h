@@ -40,11 +40,9 @@ template<typename Host> void Secplus1Panel<Host>::panel_step_(size_t index) {
       ESP_LOGD(TAG, "Forced wall panel emulation mode.");
       // The first byte still waits for the next check, so the opener has settled after boot
       this->emulation_state_ = WallPanelEmulationState::RUNNING;
-    } else {
-      if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
-        ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
-        this->emulation_state_ = WallPanelEmulationState::RUNNING;
-      }
+    } else if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
+      ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
+      this->emulation_state_ = WallPanelEmulationState::RUNNING;
     }
   } else {
     if (this->late_panel_.window_slots-- == 0) {

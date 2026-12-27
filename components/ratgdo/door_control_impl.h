@@ -531,7 +531,6 @@ template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
   this->send_or_hold_back_(action, action == DoorAction::CLOSE);
 }
 
-// The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
 template<typename Host> DoorState DoorControl<Host>::effective_door_state() {
   return protocol_t<Host>::door_state_ahead(*this->host_());
 }
