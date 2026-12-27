@@ -965,20 +965,24 @@ def test_stop_at_the_top_whose_release_is_lost_does_not_close_the_door(
 
 
 @known_bug("the door closes, as the Open behind the Stop is dropped")
+@pytest.mark.parametrize("after", [100, 1000, 1900])
 def test_open_behind_a_stop_whose_press_is_lost_opens_the_door(
-    sp1: Door, loses_bytes: type[LosesBytes]
+    sp1: Door, loses_bytes: type[LosesBytes], after: int
 ) -> None:
     opener = _closing(sp1, loses_bytes)
     sp1.stop()
+    opener.run(after)
     sp1.open()
     opener.ends("OPEN")
 
 
+@pytest.mark.parametrize("after", [100, 1000, 1900])
 def test_close_behind_a_stop_whose_press_is_lost_closes_the_door(
-    sp1: Door, loses_bytes: type[LosesBytes]
+    sp1: Door, loses_bytes: type[LosesBytes], after: int
 ) -> None:
     opener = _closing(sp1, loses_bytes)
     sp1.stop()
+    opener.run(after)
     sp1.close()
     opener.ends("CLOSED")
 
@@ -991,6 +995,21 @@ def test_door_someone_stops_after_a_lost_stop_stays_stopped(
     sp1.stop()
     opener.run(after)
     opener.wall_press()
+    opener.ends("STOPPED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
+class TogglesVeryLate(_ActsLate, ToggleOpener):
+    LAG_MS = 1700
+
+
+def test_stop_an_opener_acts_on_very_late_is_not_pressed_again(sp1: Door) -> None:
+    """A second press would start the door again."""
+    opener = TogglesVeryLate(sp1, last_direction=1)
+    sp1.close()
+    opener.run(4000)
+    opener.expect("CLOSING", "CLOSING", presses=1)
+    sp1.stop()
     opener.ends("STOPPED")
     assert opener.presses == 2, sp1.trace(opener.mark)
 
