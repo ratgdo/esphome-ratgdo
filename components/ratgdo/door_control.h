@@ -133,12 +133,18 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   DoorAction close_action_();
 #ifdef RATGDO_USE_CLOSING_DELAY
   bool cancel_delayed_action_();
+  // Whether the closing delay holds back a close or a toggle
+  bool action_delayed_() { return *this->host_()->door_action_delayed == DoorActionDelayed::YES; }
+  // Drops the Close or the move down the closing delay holds back, if there is one
+  void drop_delayed_close_();
   // Sends a press, after the closing delay if it closes or may close the door. closes: it is a Close, also as
   // its TOGGLE fallback, and may be dropped as the delay ends
   void send_or_hold_back_(DoorAction action, bool closes);
 #else
   // nothing is ever held back
   bool cancel_delayed_action_() { return false; }
+  bool action_delayed_() { return false; }
+  void drop_delayed_close_() {}
   void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
   bool moving_(DoorState state);

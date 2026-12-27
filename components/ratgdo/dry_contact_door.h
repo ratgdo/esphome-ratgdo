@@ -92,13 +92,12 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // With a close output
   bool closes_without_sensors() { return this->has_output_for(DoorAction::CLOSE); }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  // The one button would open the closed door, or stop the one that closes. A close output does neither: its
+  // The one button would open the closed door, or stop the one that moves. A close output does neither: its
   // press is dropped only at CLOSED, where it has nothing to do
   template<typename Door> static bool drops_delayed_close(Door &door) {
-    // moving_(): neither a one-step wobble nor a press at OPEN whose switch has not released is a closing door
+    // moving_(): neither a one-step wobble nor a press at OPEN whose switch has not released is a moving door
     const DoorState state = *door.door_state;
-    return state == DoorState::CLOSED ||
-           (door.moving_(state) && door_motion(door) == DoorState::CLOSING && !door.protocol_.closes_without_sensors());
+    return state == DoorState::CLOSED || (door.moving_(state) && !door.protocol_.closes_without_sensors());
   }
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   // No opener reports: how long the count moves before a door at rest counts as moving
@@ -119,6 +118,11 @@ template<typename Host> class DryContactDoor : public DryContactSource {
   // A gap that ended before the close is not what the opener reverses the door for
   template<typename Door> static void door_state_changing(Door &door, DoorState state, uint32_t now) {
     DryContactSource::door_state_changing(door, state, now);
+    // Opened from elsewhere during the closing delay of a Close: the last press wins, and the one button would
+    // stop the door or close it again. Limit switches can show OPEN without OPENING before it
+    if (opening_or_open(state) && !door.protocol_.closes_without_sensors()) {
+      door.drop_delayed_close_();
+    }
     if (state == DoorState::CLOSING) {
       door.obstruction_input_.forget_gap();
     }

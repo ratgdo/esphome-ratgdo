@@ -270,7 +270,8 @@ class RATGDOComponent : public Component,
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef RATGDO_USE_CLOSING_DELAY
-  uint8_t closing_delay_{0};  // seconds; only its number sets it
+  uint8_t closing_delay_{0};   // seconds; only its number sets it
+  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   ShortTime wall_button_ms_;  // when a different wall button read first appeared (here to fill padding)

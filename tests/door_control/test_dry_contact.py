@@ -18,7 +18,6 @@ from .door import (
     WRONG_WAY_MAX_MS,
     Door,
     flickers,
-    known_bug,
     learn_obstruction_rate,
     opener_presses,
     set_up,
@@ -640,12 +639,6 @@ def test_close_goes_out_at_open_after_the_closing_delay_with_a_beam_sensor(
     assert dry_delay.actions(m) == ["CLOSE"], dry_delay.trace(m)
 
 
-HELD_CLOSE_TO_AN_OPENED_DOOR = known_bug(
-    "a Close held by the closing delay goes out although the door was opened meanwhile"
-)
-
-
-@HELD_CLOSE_TO_AN_OPENED_DOOR
 def test_held_back_close_is_dropped_for_a_door_closed_and_opened_again(
     dry_delay: Door,
 ) -> None:
@@ -658,7 +651,6 @@ def test_held_back_close_is_dropped_for_a_door_closed_and_opened_again(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@HELD_CLOSE_TO_AN_OPENED_DOOR
 def test_held_back_close_is_dropped_for_a_door_turned_back_open(
     dry_delay: Door,
 ) -> None:
@@ -669,7 +661,6 @@ def test_held_back_close_is_dropped_for_a_door_turned_back_open(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@HELD_CLOSE_TO_AN_OPENED_DOOR
 def test_held_back_close_is_dropped_for_a_door_opened_from_partway(
     dry_delay: Door,
 ) -> None:
@@ -682,7 +673,6 @@ def test_held_back_close_is_dropped_for_a_door_opened_from_partway(
     assert dry_delay.actions(m) == [], dry_delay.trace(m)
 
 
-@HELD_CLOSE_TO_AN_OPENED_DOOR
 def test_held_back_close_at_closed_is_dropped_once_the_door_opens(
     dry_delay: Door,
 ) -> None:
@@ -1859,7 +1849,6 @@ def test_a_move_from_an_unknown_position_ends_with_its_stop(dry: Door) -> None:
     assert dry.actions(m) == ["OPEN"], dry.trace(m)
 
 
-@HELD_CLOSE_TO_AN_OPENED_DOOR
 def test_a_held_back_close_dropped_as_the_door_opens_leaves_a_moves_stop(
     dry_delay: Door,
 ) -> None:
