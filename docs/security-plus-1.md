@@ -54,7 +54,7 @@ The difference between the two stopped answers fits every recording that shows w
 
 What the other bits mean isn't known, and they can change from one move to the next on the same opener.
 
-There is one known exception: [some openers](https://github.com/ratgdo/esphome-ratgdo/issues/582) mostly answer `0x51` while the door is closed, although its last three bits say opening. In a log in the same issue, another opener with the door standing still mostly answers `0xB1` and sometimes `0xB5`. That looks like the same thing, but the log doesn't say whether the door was closed.
+There are two known exceptions, both from [one issue](https://github.com/ratgdo/esphome-ratgdo/issues/582): some openers mostly answer `0x51` or `0xB1` while the door is closed, although the last three bits say opening. In between they sometimes answer `0x55` or `0xB5`, which say closed. ratgdo reads `0x51` and `0xB1` as closed. For `0xB1` that is inferred, not confirmed by its owner: in a log of 27 minutes the door never moves, and the only other answer is `0xB5`. What that opener answers while the door opens is not known.
 
 ### Obstruction beam
 
@@ -152,7 +152,7 @@ Reading `0x52` as bits gives `0101 0010`. The last three are `010`, which is ope
 
 ## Not settled yet
 
-- **The other bits in the door's answer,** and why some openers answer `0x51` when closed.
+- **The other bits in the door's answer,** and why some openers answer `0x51` or `0xB1` when closed.
 - **`0x37` and `0x53`:** what they ask for. The answers differ by opener: `0x02`, `0x06` and `0x08` were recorded for `0x37`, and one opener didn't answer it. For `0x53` they were `0x20`, `0x21` and `0x01`. An 889LM also sends `0x53` when it powers up.
 - **An answer that looks like a button:** gdolib has a recording of an opener that answered `0x38` with `0x30` (stopped) when it refused to close. That is the same byte as a press of the door button.
 - **The light button on older wall controls that aren't digital,** such as the 78LM: how it signals the opener.
