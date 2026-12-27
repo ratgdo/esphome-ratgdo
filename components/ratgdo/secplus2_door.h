@@ -125,7 +125,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // Secplus2::sync() calls this before its first sync_pass_()
   void sync_started() {
     this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false;
-    this->sync_retries_ = 0;
+    this->door_flags_.sync_retries = 0;
   }
   // A reply to a sync query: the opener accepts the code, so no jump for the rest of the sync
   void sync_reply_received() {
@@ -241,19 +241,19 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
 
   // Two bytes of flags
   struct DoorFlags {
-    bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
-    bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
-    bool sync_settled : 1;              // this sync got a reply or moved the rolling code on: no jump now
-    ClosedMark closed_mark : 2;         // the door was seen leaving CLOSED, or not
     BatteryState battery_reported : 4;  // the opener's last battery report, shown yet or not
+    ClosedMark closed_mark : 2;         // the door was seen leaving CLOSED, or not
     bool beam_reported : 1;             // an OBST_1 said broken once, see beam_received_()
     bool beam_broken : 1;               // the last OBST_1 said broken, less than BEAM_STATUS_LAG_MS ago
+    uint8_t sync_retries : 5;           // how often this sync has asked again
+    bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
+    bool sync_settled : 1;              // this sync got a reply or moved the rolling code on: no jump now
+    bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
   };
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
   DoorFlags door_flags_{};
   ShortTime sync_probe_ms_;
-  uint8_t sync_retries_{0};  // how often this sync has asked again
 };
 
 }  // namespace esphome::ratgdo::secplus2
