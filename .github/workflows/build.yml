@@ -262,10 +262,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Update external_components ref to current branch
-        if: github.ref != 'refs/heads/main'
+      - name: Build the component of this checkout
+        # Main too: GitHub sometimes refuses to let the build clone the repository again
+        env:
+          RELEASED: ${{ github.ref == 'refs/heads/main' && '--keep-dashboard-import' || '' }}
         run: |
-          python3 scripts/update_refs_for_ci.py
+          python3 scripts/update_refs_for_ci.py $RELEASED
           echo ""
           echo "Changes made:"
           git diff --color=always
