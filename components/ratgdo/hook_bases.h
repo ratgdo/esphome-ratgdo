@@ -12,11 +12,12 @@ namespace esphome::ratgdo {
 
 // No correction of a door that goes the wrong way, as DryContactEncoder makes it
 struct NoWrongWayCorrection {
+  static constexpr bool CORRECTS_DIRECTION = false;
   template<typename Door> static void direction_intended(Door &, int8_t) {}
   template<typename Door> static void correction_dir_set(Door &, DoorPending) {}
   template<typename Door> static constexpr bool correction_goes_way(Door &, DoorPending, DoorAction) { return false; }
   template<typename Door> static void correction_called_off(Door &) {}
-  template<typename Door> static void correct_direction(Door &, DoorState) {}
+  template<typename Door> static void correct_direction(Door &) {}
 };
 
 // No planning of presses from the last state, as DryContactSwitches does it: DoorControl goes on with the command

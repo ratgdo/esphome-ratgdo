@@ -48,12 +48,8 @@ class EncoderTracker {
   // Consecutive steps the other way that confirm a reversal mid-travel, not an oscillation
   static constexpr int8_t REVERSAL_STEPS = 3;
 
-  // The count now is count. Returns the steps since the last one, for step() if not 0
-  int16_t count_to(int16_t count) {
-    const int16_t steps = static_cast<int16_t>(count - this->last_);
-    this->last_ = count;
-    return steps;
-  }
+  // Counts steps; step() then takes them as the door's
+  void add(int16_t steps) { this->last_ += steps; }
 
   // The count changed by steps (not 0) at now. Returns whether this began a move
   bool step(int16_t steps, uint32_t now) {

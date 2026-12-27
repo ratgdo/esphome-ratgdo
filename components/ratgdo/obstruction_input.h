@@ -54,7 +54,7 @@ class ObstructionInput {
 #endif
     }
     const bool awake = now - this->last_asleep_ms_ > ASLEEP_SETTLE_MS;
-    if (door.obstruction_check(pulses, elapsed_ms, gap_us, awake, now, [this] { return this->line_high_(); })) {
+    if (door.obstruction_check(pulses, elapsed_ms, gap_us, awake, [this] { return this->line_high_(); })) {
       this->last_asleep_ms_ = now;
     }
     this->last_check_ms_.set(now);

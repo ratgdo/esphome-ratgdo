@@ -41,12 +41,17 @@ inline constexpr DoorState way_from(DoorState end) { return way_for(end != DoorS
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
 ENUM(LightState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
+inline constexpr LightState light_for(bool on) { return on ? LightState::ON : LightState::OFF; }
 
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))
+inline constexpr LockState lock_for(bool locked) { return locked ? LockState::LOCKED : LockState::UNLOCKED; }
 
 ENUM(MotionState, uint8_t, (CLEAR, 0), (DETECTED, 1), (UNKNOWN, 2))
 
 ENUM(ObstructionState, uint8_t, (OBSTRUCTED, 0), (CLEAR, 1), (UNKNOWN, 2))
+inline constexpr ObstructionState obstruction_for(bool obstructed) {
+  return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+}
 
 ENUM(MotorState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
@@ -181,6 +186,11 @@ inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState:
 inline constexpr bool ttc_is_disabled(TtcState state) {
   return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
 }
+// Auto close can run: a hold or a release acts in these states only
+inline constexpr bool ttc_is_active(TtcState state) {
+  return state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING ||
+         state == TtcState::TTC_ENABLED_HOLDING;
+}
 // The TTC limit sensor's value: NAN (unknown) until the opener reports it
 inline float ttc_seconds_float(uint16_t seconds) {
   return seconds == TTC_SECONDS_UNKNOWN ? NAN : static_cast<float>(seconds);
@@ -188,8 +198,7 @@ inline float ttc_seconds_float(uint16_t seconds) {
 
 // The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
 inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
-  return state == TtcState::TTC_ENABLED_COUNTING ||
-         (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
+  return state == TtcState::TTC_ENABLED_COUNTING || (seconds != 0 && ttc_is_active(state));
 }
 
 // The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)

@@ -185,7 +185,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
 // repeated command sends nothing and the opposite one changes it back. The buttons only toggle, so
 // nothing is sent while the state is unknown
 template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
-  const LightState asked = on ? LightState::ON : LightState::OFF;
+  const LightState asked = light_for(on);
   ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightState_to_string(asked)));
   if (this->ask_button_(this->light_presses_, this->light_state_, asked, CommandType::TOGGLE_LIGHT_PRESS)) {
     // Not ahead of the previous press's releases: two presses back to back read as one held press
@@ -196,7 +196,7 @@ template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
 }
 
 template<typename Host> void Secplus1Door<Host>::set_lock(bool locked) {
-  const LockState asked = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  const LockState asked = lock_for(locked);
   ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockState_to_string(asked)));
   if (this->ask_button_(this->lock_presses_, this->lock_state_, asked, CommandType::TOGGLE_LOCK_PRESS)) {
     // settle_front_() keeps it behind the last press's release
@@ -455,14 +455,14 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
   } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
     this->poll_0x37_heard_();
   } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
-    LightState light_state = (cmd.resp & OTHER_STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF;
+    LightState light_state = light_for((cmd.resp & OTHER_STATUS_LIGHT_ON) != 0);
 
     this->button_status_(this->light_presses_, light_state, this->maybe_light_state_, this->light_state_);
 
-    LockState lock_state = (cmd.resp & OTHER_STATUS_UNLOCKED) != 0 ? LockState::UNLOCKED : LockState::LOCKED;
+    LockState lock_state = lock_for((cmd.resp & OTHER_STATUS_UNLOCKED) == 0);
     this->button_status_(this->lock_presses_, lock_state, this->maybe_lock_state_, this->lock_state_);
   } else if (cmd.req == CommandType::OBSTRUCTION) {
-    ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
+    ObstructionState obstruction_state = obstruction_for(cmd.resp != 0);
     if (this->flags_.is_0x37_panel) {
       // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
       this->parent_()->received(obstruction_state);

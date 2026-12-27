@@ -19,8 +19,6 @@ class RATGDOComponent;
 
 namespace esphome::ratgdo::dry_contact {
 
-using namespace esphome::gpio;
-
 class DryContact final : public DryContactDoor<DryContact> {
   friend class DryContactDoor<DryContact>;
 

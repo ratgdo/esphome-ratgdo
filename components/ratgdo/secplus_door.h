@@ -29,7 +29,7 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED>, NoWrongWayCorre
   // A brief beam break is not looked for: the opener reports the reversal it causes
   static constexpr bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   // A Toggle drops what was pending
-  template<typename Door> static constexpr bool toggle_pending(Door &) { return false; }
+  template<typename Door> static void toggle_pending(Door &door) { door.clear_pending_(); }
   // 1.0 presses only for a door that has to move (Secplus1Door::door_action()). 2.0 sends no TOGGLE to a door
   // that closes or has closed (Secplus2Door::door_press_due()); a CLOSE still goes out, and does not turn it
   template<typename Door> static constexpr bool drops_delayed_close(Door &) { return false; }

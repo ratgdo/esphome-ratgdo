@@ -212,14 +212,14 @@ template<typename Host> void DoorEncoder<Host>::press_sent_(DoorAction action) {
   }
 }
 
-template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
+template<typename Host> void DoorEncoder<Host>::on_encoder_steps(int16_t steps) {
   auto &host = *this->host_();
   auto &encoder = host.encoder_;
-  const int16_t delta = encoder.count_to(raw);
-  host.encoder_sensor_->publish_state(static_cast<float>(raw));
-  protocol_t<Host>::encoder_step(host, delta);
+  encoder.add(steps);
+  host.encoder_sensor_->publish_state(static_cast<float>(encoder.count()));
+  protocol_t<Host>::encoder_step(host, steps);
 
-  if (encoder.step(delta, millis())) {
+  if (encoder.step(steps, millis())) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       if (command_waits(host.door_pending_)) {
         // A command queued while the door was at rest kept a bounded expiry; now that the door
@@ -229,7 +229,7 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
     }
   }
 
-  ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", raw, encoder.min_count(), encoder.max_count());
+  ESP_LOGD(TAG, "Encoder: step=%d min=%d max=%d", encoder.count(), encoder.min_count(), encoder.max_count());
 
   const bool calibrated = encoder.calibrated();
   if (calibrated) {
@@ -240,16 +240,14 @@ template<typename Host> void DoorEncoder<Host>::on_encoder_update(int16_t raw) {
   const bool report_motion = protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE || calibrated;
   // A step that arms the motion wait records where the door sat before it
   if (host.encoder_motion_onset_ms_ == 0) {
-    encoder.rest_at(static_cast<int16_t>(raw - delta));
+    encoder.rest_at(static_cast<int16_t>(encoder.count() - steps));
   }
   if (report_motion) {
+    // Check if the door moved in the opposite direction from what was commanded
+    protocol_t<Host>::correct_direction(host);
     // The way of the move, not of the latest step, so that oscillation noise does not flip the
     // reported door state or cancel the move-to-position timer
-    const DoorState in_motion = way_for(encoder.opening());
-
-    // Check if the door moved in the opposite direction from what was commanded
-    protocol_t<Host>::correct_direction(host, in_motion);
-    this->encoder_received(in_motion);
+    this->encoder_received(way_for(encoder.opening()));
   }
   // Back where the door sat, still shown at rest: the wait ends, so a move after it times from
   // its own first step
@@ -379,17 +377,6 @@ template<typename Host> void DoorEncoder<Host>::reset_encoder_calibration() {
   this->encoder_save_();
   host.encoder_sensor_->publish_state(0.0f);
   ESP_LOGI(TAG, "Encoder calibration and step counter cleared; will re-learn on next full open/close cycle");
-}
-
-template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
-  auto &host = *this->host_();
-  auto &encoder = host.encoder_;
-  encoder.set_reversed(!encoder.reversed());
-  ESP_LOGI(TAG, "Auto-calibrated encoder direction: reverse_encoder=%d", encoder.reversed());
-
-  if (state_moving(host.encoder_door_state_)) {
-    host.encoder_door_state_ = way_for(host.encoder_door_state_ == DoorState::CLOSING);
-  }
 }
 
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
