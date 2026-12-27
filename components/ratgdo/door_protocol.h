@@ -116,8 +116,8 @@ concept DoorProtocolContract =
       typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
       // The wait behind a STOP starts when the STOP goes out (door_sent_()), and at its end a report at
       // rest from before it counts, unless a later press is unanswered. Otherwise it starts when
-      // DoorControl queues what waits. Also: a move to a position the same way as an unanswered press is sent again,
-      // where otherwise the door is stopped first, as the repeat could stop or turn it
+      // DoorControl queues what waits. A move to a position in the direction of an unanswered press then also sends
+      // that press again; otherwise the door is stopped first, as a repeated press could stop or turn it
       requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
       typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
       // How long that wait runs
