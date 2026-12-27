@@ -142,6 +142,7 @@ Useful entry points:
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/reconfirm_issues.py`                   | asks whether quiet issues still happen, then closes them (`.github/workflows/reconfirm-issues.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `scripts/firmware_size_comment.py`              | writes the comment on a PR with its change in flash and RAM (`.github/workflows/firmware-size-comment.yml`) |
 | `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
 | `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
@@ -188,8 +189,10 @@ The hub function reaches the C++ side through
 pointer and delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
-value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
-`ratgdo.h` and feed its entities through an `ObservingPublisher`.
+value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
+the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
+rolling code counter's is in `secplus2.h`) and feed its entities
+through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "SingleObservable has no room for a subscriber!".
