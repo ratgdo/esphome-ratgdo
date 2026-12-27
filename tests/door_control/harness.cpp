@@ -308,7 +308,6 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
 // stands in for Secplus2::transmit_packet_(): it fails while the line is busy (a collision, or no
 // opener), and otherwise records the packet with the code Secplus2Transmit gives it.
 struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
-                      public secplus2::Secplus2Transmit<FakeProtocol>,
                       public secplus2::Secplus2Receive<FakeProtocol>,
                       public secplus2::Secplus2Ttc<FakeProtocol> {
   friend class secplus2::Secplus2Door<FakeProtocol>;

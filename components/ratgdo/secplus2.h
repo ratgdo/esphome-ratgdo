@@ -35,7 +35,6 @@ static constexpr uint32_t LINE_CHECK_US = 100;
 static constexpr uint32_t ROLLING_CODE_MASK = 0xfffffff;  // 28 bits
 
 class Secplus2 final : public Secplus2Door<Secplus2>,
-                       public Secplus2Transmit<Secplus2>,
                        public Secplus2Receive<Secplus2>,
                        public Secplus2Ttc<Secplus2>,
                        public SecplusUart {

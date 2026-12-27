@@ -20,7 +20,7 @@ template<typename F> void for_each_paired_kind(PairedDevice kind, F f) {
 }
 
 template<typename Host> void Secplus2Door<Host>::door_action(DoorAction action) {
-  this->host_()->queue_command_(door_press(action));
+  this->queue_command_(door_press(action));
 }
 
 template<typename Host> void Secplus2Door<Host>::motor_on_received_() {
@@ -39,7 +39,7 @@ template<typename Host> void Secplus2Door<Host>::read_status_in_(uint32_t delay_
 
 template<typename Host> void Secplus2Door<Host>::query_paired_(PairedDevice kind) {
   ESP_LOGV(TAG, "Query paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
-  this->host_()->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
+  this->queue_command_(Command(CommandType::GET_PAIRED_DEVICES, static_cast<uint8_t>(kind)));
 }
 
 template<typename Host> void Secplus2Door<Host>::query_paired_devices(PairedDevice kind) {
@@ -54,30 +54,26 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   if (kind == PairedDevice::UNKNOWN) {
     return;
   }
-  if (!this->host_()->fits_(kind == PairedDevice::ALL ? CLEAR_ALL_PACKETS : CLEAR_ONE_PACKETS)) {
+  if (!this->fits_(kind == PairedDevice::ALL ? CLEAR_ALL_PACKETS : CLEAR_ONE_PACKETS)) {
     return;
   }
   ESP_LOGW(TAG, "Clear paired devices of type: %s", LOG_STR_ARG(PairedDevice_to_string(kind)));
   // The opener has no clear for all of them: one clear per kind
-  for_each_paired_kind(kind, [this](PairedDevice k) { this->host_()->queue_command_(clear_paired_command(k)); });
+  for_each_paired_kind(kind, [this](PairedDevice k) { this->queue_command_(clear_paired_command(k)); });
   this->query_status();
   this->query_paired_devices(kind);
 }
 
-template<typename Host> void Secplus2Door<Host>::query_status() {
-  this->host_()->queue_command_(CommandType::GET_STATUS);
-}
+template<typename Host> void Secplus2Door<Host>::query_status() { this->queue_command_(CommandType::GET_STATUS); }
 
-template<typename Host> void Secplus2Door<Host>::query_openings() {
-  this->host_()->queue_command_(CommandType::GET_OPENINGS);
-}
+template<typename Host> void Secplus2Door<Host>::query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
 
 template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
-  if (!this->host_()->fits_(LEARN_PACKETS)) {
+  if (!this->fits_(LEARN_PACKETS)) {
     return;
   }
-  this->host_()->queue_command_(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
-  this->host_()->queue_command_(Command(CommandType::LEARN, on ? LEARN_NIBBLE_ACTIVATE : LEARN_NIBBLE_IDLE));
+  this->queue_command_(Command(CommandType::LEARN, LEARN_NIBBLE_IDLE));
+  this->queue_command_(Command(CommandType::LEARN, on ? LEARN_NIBBLE_ACTIVATE : LEARN_NIBBLE_IDLE));
   this->query_status();
 }
 

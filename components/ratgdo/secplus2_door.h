@@ -6,8 +6,8 @@
 #include "esphome/core/helpers.h"
 #include "paired_devices.h"
 #include "ratgdo_state.h"
-#include "secplus2_command.h"
 #include "secplus2_encoder.h"
+#include "secplus2_transmit.h"
 #include "secplus_door.h"
 #include "short_time.h"
 
@@ -24,17 +24,18 @@ enum class ClosedMark : uint8_t {
 };
 
 // Secplus2's commands, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
-// on the device; definitions in secplus2_door_impl.h). Secplus2Transmit (secplus2_transmit.h) sends the commands.
+// on the device; definitions in secplus2_door_impl.h). Secplus2Transmit sends the commands; as the first
+// base it is at the same address, so calling it takes no more flash.
 // The Host's hook: other_packet_received_(cmd) (one handle_command_() does not know).
-template<typename Host> class Secplus2Door : public SecplusSharedHooks {
+template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, public SecplusSharedHooks {
   using Encoder = Secplus2Encoder<ENCODER_FITTED>;
 
  public:
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
   // The nibble names the state: 1 on or locked, 0 off or unlocked
-  void set_light(bool on) { this->host_()->queue_command_(Command(CommandType::LIGHT, on)); }
-  void set_lock(bool locked) { this->host_()->queue_command_(Command(CommandType::LOCK, locked)); }
+  void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
+  void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
   // here say why this protocol's answer differs
   // Nothing is left under way to drop
@@ -134,7 +135,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
 
   void query_status();
   void query_openings();
-  void query_battery() { this->host_()->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
+  void query_battery() { this->queue_command_(Command(CommandType::GET_BATTERY, BATTERY_NIBBLE)); }
   // ALL asks for the total and for every kind
   void query_paired_devices(PairedDevice kind);
   void clear_paired_devices(PairedDevice kind);
@@ -223,7 +224,7 @@ template<typename Host> class Secplus2Door : public SecplusSharedHooks {
     }
   }
   // A packet went out. A sync counts as unanswered only once a sync query did and its answer is overdue
-  void sync_packet_sent_(const Command &cmd, uint32_t now) {
+  inline void ESPHOME_ALWAYS_INLINE sync_packet_sent_(const Command &cmd, uint32_t now) {
     if (is_sync_probe(cmd) && !this->door_flags_.sync_probe_unanswered) {
       this->door_flags_.sync_probe_unanswered = true;
       this->sync_probe_ms_.set(now);
