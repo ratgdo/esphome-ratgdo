@@ -40,6 +40,12 @@ def test_an_esp32_takes_no_uart(refused: Callable[[str], str]) -> None:
     assert "uart_id is only used by Security+ on ESP8266" in out
 
 
+def test_an_esp8266_takes_the_uart_it_names(tmp_path: Path) -> None:
+    named = ESP8266_YAML + "  uart_id: line\n" + UART_YAML
+    main_cpp = generate_cpp(tmp_path, named + "  id: line\n  baud_rate: 9600\n")
+    assert "->set_uart(line);" in main_cpp
+
+
 def test_an_esp8266_needs_a_uart(refused: Callable[[str], str]) -> None:
     assert "ESP8266 boards need a uart: block" in refused(ESP8266_YAML)
 

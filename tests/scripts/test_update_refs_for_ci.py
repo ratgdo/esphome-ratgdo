@@ -65,6 +65,12 @@ class TestGetPRInfo:
             assert branch == "fix-something"
             assert fork_repo == "ratgdo/esphome-ratgdo"
 
+    def test_pull_request_without_its_event(self, monkeypatch):
+        """Test a PR whose event GitHub did not pass on."""
+        monkeypatch.setenv("GITHUB_REF", "refs/pull/123/merge")
+        monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
+        assert update_refs_for_ci.get_pr_info() == ("main", None)
+
     def test_push_to_branch(self):
         """Test push to a branch."""
         with mock.patch.dict(os.environ, {"GITHUB_REF": "refs/heads/develop"}):

@@ -65,6 +65,7 @@ split-on-trailing-comma = false
 # Not the folders one by one: the report would then name the files without theirs
 source = ["."]
 omit = ["tests/*", ".*/*", "venv/*", "toggle_env.py"]
+branch = true
 relative_files = true
 
 [tool.coverage.report]
