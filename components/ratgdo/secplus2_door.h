@@ -26,7 +26,7 @@ enum class ClosedMark : uint8_t {
 // Secplus2's commands, sync and what the opener's packets say, split out for the host tests (CRTP; Secplus2
 // on the device; definitions in secplus2_door_impl.h). Secplus2Transmit sends the commands; as the first
 // base it is at the same address, so calling it takes no more flash.
-// The Host's hook: other_packet_received_(cmd) (one handle_command_() does not know).
+// It passes a packet handle_command_() does not know to Secplus2Ttc.
 template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, public SecplusSharedHooks {
   using Encoder = Secplus2Encoder<ENCODER_FITTED>;
 
@@ -95,6 +95,13 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
     return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
   }
 
+  // A sync asks for what is still unknown, then again up to SYNC_RETRIES times; it gives up at the last one,
+  // after 35 s. The first SYNC_RETRIES_PER_DELAY waits are SYNC_DELAY_START_MS; after as many retries the wait
+  // grows by half each time
+  static constexpr uint8_t SYNC_RETRIES = 16;
+  static_assert(SYNC_RETRIES < 32, "DoorFlags::sync_retries has five bits");
+  static constexpr uint32_t SYNC_DELAY_START_MS = 750;
+  static constexpr uint8_t SYNC_RETRIES_PER_DELAY = 3;
   // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
   static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
   // How long the opener has to report Charging or no battery before it shows, see battery_received_():
@@ -119,7 +126,9 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // Codes that can go out between two flash saves of the counter (flash_write_interval 1min)
   static constexpr uint8_t MAX_CODES_WITHOUT_FLASH_WRITE = 60;
 
-  // Secplus2::sync() calls this before its first sync_pass_()
+  // Asks for every value still unknown, and again until all are known or the tries run out
+  void sync();
+  // sync() calls this before sync_helper_()
   void sync_started() {
     this->door_flags_.sync_probe_unanswered = this->door_flags_.sync_settled = false;
     this->door_flags_.sync_retries = 0;
@@ -200,6 +209,8 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // power gets the battery asked for, once the opener had time to report it by itself
   inline void ESPHOME_ALWAYS_INLINE check_battery_(uint8_t status_byte1);
 
+  // One try of a sync, and the next one if something is still unknown
+  void sync_helper_();
   // Queues a query for every value still unknown; false once all are known, and then asks for the
   // battery state once: an opener without a battery may never answer, so no sync waits for it
   bool sync_pass_();
