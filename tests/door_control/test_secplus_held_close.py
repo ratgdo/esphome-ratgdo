@@ -83,7 +83,7 @@ def test_secplus1_held_close_after_a_stop_is_dropped_once_the_door_opens(
     """A Close while the door opens stops it, and somebody opens it again during the delay."""
     sp1_delay.opener("OPENING").closing_delay(5)
     m = sp1_delay.mark()
-    sp1_delay.close().wait(500).opener("STOPPED").wait(2000)
+    sp1_delay.close().wait(500).opener("STOPPED").wait(2500)
     set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
     sp1_delay.opener("OPENING").wait(5000)
     assert sp1_delay.transmits(m) == ["TOGGLE_DOOR_PRESS"], sp1_delay.trace(m)
@@ -179,7 +179,7 @@ def test_secplus2_held_close_after_a_stop_is_dropped_once_the_door_opens(
     """A Close while the door opens stops it, and somebody opens it again during the delay."""
     sp2_delay.received("OPENING").closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(500).received("STOPPED").wait(2000)
+    sp2_delay.close().wait(500).received("STOPPED").wait(2500)
     set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
     sp2_delay.received("OPENING").wait(5000)
     assert sp2_delay.actions(m) == ["STOP"], sp2_delay.trace(m)
