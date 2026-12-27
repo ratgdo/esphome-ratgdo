@@ -1014,6 +1014,19 @@ def test_stop_an_opener_acts_on_very_late_is_not_pressed_again(sp1: Door) -> Non
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
+def test_lost_stop_of_an_opening_door_does_not_stop_a_later_move(
+    sp1: Door, loses_bytes: type[LosesBytes]
+) -> None:
+    """The door opens fully, and someone closes it from the wall."""
+    opener = _opening(sp1, loses_bytes)
+    opener.lost = "30"
+    sp1.stop()
+    opener.ends("OPEN")
+    opener.wall_press()
+    opener.ends("CLOSED")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
 def test_opener_that_ignores_a_stop_gets_two_presses_at_most(sp1: Door) -> None:
     opener = _closing(sp1, LosesBytes)
     opener.deaf = True
