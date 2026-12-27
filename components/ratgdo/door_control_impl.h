@@ -105,8 +105,11 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
     this->freeze_estimate_();
   }
   host.door_start_moving = began_ms;
+  if (this->position_measured_()) {
+    return;
+  }
   host.door_start_position = host.door_position;
-  if (this->duration_(to == DoorState::OPENING) != 0 && !this->position_measured_()) {
+  if (this->duration_(to == DoorState::OPENING) != 0) {
     host.schedule_door_position_sync();
   }
 }
@@ -676,10 +679,11 @@ template<typename Host> void DoorControl<Host>::end_timed_move_() {
   }
   ESP_LOGD(TAG, "Cancelling position callbacks");
   host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
-  host.cancel_interval(INTERVAL_POSITION_SYNC);
-
   host.door_start_moving = 0;
-  host.door_start_position = DOOR_POSITION_UNKNOWN;
+  if (!this->position_measured_()) {
+    host.cancel_interval(INTERVAL_POSITION_SYNC);
+    host.door_start_position = DOOR_POSITION_UNKNOWN;
+  }
   // The encoder's intended direction is not cleared here: this also runs when a move turns
   // around or a press stops it (freeze_estimate_()), and the command behind that keeps its direction. It ends
   // with the move, in move_ended_() or check_encoder_stopped()

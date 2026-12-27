@@ -36,13 +36,16 @@ static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 1;  // each preamble is waited f
 static constexpr uart_port_t UART_PORT = UART_NUM_1;
 static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 
+// One copy of what ESP_ERROR_CHECK adds to each call. The backtrace of the abort shows which call failed
+static void __attribute__((noinline)) check(esp_err_t err) { ESP_ERROR_CHECK(err); }
+
 void RatgdoUART::start_(int rx_pin) {
 #ifdef PROTOCOL_SECPLUSV1
   // Keep the bus pull-down transistor off until inverted UART TX takes over.
   // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
   // the RMT channel created below holds it low until the UART takes it.
-  ESP_ERROR_CHECK(gpio_set_level(this->tx_pin_, 0));
-  ESP_ERROR_CHECK(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
+  check(gpio_set_level(this->tx_pin_, 0));
+  check(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
   // Some pins start with another function than GPIO, which the matrix does not reach
   esp_rom_gpio_pad_select_gpio(this->tx_pin_);
 #endif
@@ -55,15 +58,15 @@ void RatgdoUART::start_(int rx_pin) {
   uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
   uart_config.source_clk = UART_SCLK_DEFAULT;
 
-  ESP_ERROR_CHECK(uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
-  ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
+  check(uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
+  check(uart_param_config(UART_PORT, &uart_config));
 
 #ifdef PROTOCOL_SECPLUSV1
   // Security+ 1.0 uses 1- and 2-byte messages at 1200 baud (9.17ms/byte).
   // The default 10-frame RX timeout delays 1-byte commands (like 0x37) by
   // ~92ms, causing injected 0x38 queries to miss their window and collide
   // with the wall panel. Wake on every byte instead.
-  ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_PORT, 1));
+  check(uart_set_rx_full_threshold(UART_PORT, 1));
 #endif
 
   // Wake the main loop from the UART rx ISR so bytes are consumed on the
@@ -78,22 +81,22 @@ void RatgdoUART::start_(int rx_pin) {
   tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
   tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
   tx_chan_config.flags.invert_out = 0;
-  ESP_ERROR_CHECK(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
+  check(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
 
   rmt_copy_encoder_config_t copy_encoder_config = {};
-  ESP_ERROR_CHECK(rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
+  check(rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
 
-  ESP_ERROR_CHECK(rmt_enable(this->rmt_chan_handle_));
+  check(rmt_enable(this->rmt_chan_handle_));
 
   // Cache the channel ID for GPIO matrix switching during preamble.
   // The RMT driver allocates channels dynamically, so we query it once
   // here rather than relying on the private esp_private/rmt.h API at runtime.
-  ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
+  check(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
 #endif
 
   // RX is inverted in the UART, TX in the GPIO matrix
-  ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
-  ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+  check(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
+  check(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
   // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
   // can take as a press of the wall button
