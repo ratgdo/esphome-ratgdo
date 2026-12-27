@@ -142,6 +142,11 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
 }
 
 bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
+  // Encoded before the check for a quiet line and logged after the send: between the two, another device could
+  // start to send
+  WirePacket packet;
+  this->encode_packet_(cmd, rolling_code, packet);
+
   InternalGPIOPin *rx_pin = this->ratgdo_->input_gdo_pin();
   auto now = micros();
 
@@ -152,13 +157,8 @@ bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
     delayMicroseconds(LINE_CHECK_US);
   }
 
-  // Encoded now, with the code Secplus2Transmit picked as it goes out
-  WirePacket packet;
-  this->encode_packet_(cmd, rolling_code, packet);
-
   this->uart_.transmit_secplus2_preamble();
   this->uart_.write(packet, PACKET_LENGTH);
-  // After sending: logging takes time in which another device could start to send
   this->print_packet_(LOG_STR("Sending packet"), packet);
   return true;
 }
