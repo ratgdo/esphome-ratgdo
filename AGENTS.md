@@ -136,7 +136,7 @@ Useful entry points:
 | `base{,_secplusv1,_drycontact}.yaml`, `base{,_secplusv1,_drycontact}_enc.yaml` | shared YAML fragments included by board configs, `_enc` for a board with an encoder |
 | `v*board*.yaml`, `v25iboard*.yaml`, `v32*.yaml` | per-board top-level configs; the build matrix in CI enumerates these                |
 | `static/`                                       | Web Installer assets (HTML, images) and the per-board YAMLs; those at the repo root are symlinks to them |
-| `scripts/update_refs_for_ci.py`                 | rewrites `external_components` refs to local paths during CI builds                 |
+| `scripts/update_refs_for_ci.py`                 | rewrites the board YAMLs' refs to this repository to local paths during CI builds  |
 | `scripts/set_release_version.py`                | puts the release number into the board YAMLs for the web installer's firmware (main branch builds only) |
 | `scripts/release_notes.py`                      | writes each release's notes from the pull requests merged since the last one; the PR's label or the files it changed pick the section |
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
