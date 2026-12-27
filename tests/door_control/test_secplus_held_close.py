@@ -8,14 +8,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .door import BEAM_SENSOR_OR_NONE, Door, known_bug, set_up
-
-held_close_sent = known_bug(
-    "a Close held back by the closing delay goes out to a door opened in the meantime"
-)
+from .door import BEAM_SENSOR_OR_NONE, Door, set_up
 
 
-@held_close_sent
 @BEAM_SENSOR_OR_NONE
 def test_secplus1_held_close_is_dropped_once_the_door_opens(
     sp1_delay: Door, fit: Callable[[Door], Door]
@@ -27,7 +22,6 @@ def test_secplus1_held_close_is_dropped_once_the_door_opens(
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus1_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     sp1_delay: Door,
 ) -> None:
@@ -42,7 +36,6 @@ def test_secplus1_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus1_held_close_is_dropped_for_a_door_opened_and_stopped_within_the_delay(
     sp1_delay: Door,
 ) -> None:
@@ -54,7 +47,6 @@ def test_secplus1_held_close_is_dropped_for_a_door_opened_and_stopped_within_the
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus1_held_close_at_closed_is_dropped_once_the_door_opens(
     sp1_delay: Door,
 ) -> None:
@@ -65,7 +57,6 @@ def test_secplus1_held_close_at_closed_is_dropped_once_the_door_opens(
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus1_held_move_down_is_dropped_once_the_door_opens(
     sp1_delay: Door,
 ) -> None:
@@ -76,14 +67,13 @@ def test_secplus1_held_move_down_is_dropped_once_the_door_opens(
     assert sp1_delay.transmits(m) == [], sp1_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus1_held_close_after_a_stop_is_dropped_once_the_door_opens(
     sp1_delay: Door,
 ) -> None:
     """A Close while the door opens stops it, and somebody opens it again during the delay."""
     sp1_delay.opener("OPENING").closing_delay(5)
     m = sp1_delay.mark()
-    sp1_delay.close().wait(500).opener("STOPPED").wait(2000)
+    sp1_delay.close().wait(500).opener("STOPPED").wait(2500)
     set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
     sp1_delay.opener("OPENING").wait(5000)
     assert sp1_delay.transmits(m) == ["TOGGLE_DOOR_PRESS"], sp1_delay.trace(m)
@@ -111,7 +101,6 @@ def test_secplus1_held_toggle_goes_out_while_the_door_opens(sp1_delay: Door) -> 
     assert sp1_delay.transmits(m) == ["TOGGLE_DOOR_PRESS"], sp1_delay.trace(m)
 
 
-@held_close_sent
 @BEAM_SENSOR_OR_NONE
 def test_secplus2_held_close_is_dropped_once_the_door_opens(
     sp2_delay: Door, fit: Callable[[Door], Door]
@@ -123,7 +112,6 @@ def test_secplus2_held_close_is_dropped_once_the_door_opens(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus2_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     sp2_delay: Door,
 ) -> None:
@@ -138,7 +126,6 @@ def test_secplus2_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus2_held_close_is_dropped_for_a_door_opened_and_stopped_within_the_delay(
     sp2_delay: Door,
 ) -> None:
@@ -150,7 +137,6 @@ def test_secplus2_held_close_is_dropped_for_a_door_opened_and_stopped_within_the
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus2_held_close_at_closed_is_dropped_once_the_door_opens(
     sp2_delay: Door,
 ) -> None:
@@ -161,7 +147,6 @@ def test_secplus2_held_close_at_closed_is_dropped_once_the_door_opens(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus2_held_move_down_is_dropped_once_the_door_opens(
     sp2_delay: Door,
 ) -> None:
@@ -172,14 +157,13 @@ def test_secplus2_held_move_down_is_dropped_once_the_door_opens(
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
-@held_close_sent
 def test_secplus2_held_close_after_a_stop_is_dropped_once_the_door_opens(
     sp2_delay: Door,
 ) -> None:
     """A Close while the door opens stops it, and somebody opens it again during the delay."""
     sp2_delay.received("OPENING").closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(500).received("STOPPED").wait(2000)
+    sp2_delay.close().wait(500).received("STOPPED").wait(2500)
     set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
     sp2_delay.received("OPENING").wait(5000)
     assert sp2_delay.actions(m) == ["STOP"], sp2_delay.trace(m)

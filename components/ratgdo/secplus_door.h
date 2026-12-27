@@ -33,6 +33,15 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED>, NoWrongWayCorre
   // 1.0 presses only for a door that has to move (Secplus1Door::door_action()). 2.0 sends no TOGGLE to a door
   // that closes or has closed (Secplus2Door::door_press_due()); a CLOSE still goes out, and does not turn it
   template<typename Door> static constexpr bool drops_delayed_close(Door &) { return false; }
+  // Opened from elsewhere during the closing delay of a Close: the last press wins, and the held one would stop
+  // the door or turn it. Not a door ratgdo's own press may have opened: the Close came after that
+  template<typename Door> static void door_state_changing(Door &door, DoorState state, uint32_t now) {
+    SecplusEncoderHooks::door_state_changing(door, state, now);
+    if (opening_or_open(state) &&
+        !door.protocol_.press_out_.sent_within(now, decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS)) {
+      door.drop_delayed_close_();
+    }
+  }
   // At rest, 1.0 makes no toggle of a STOP (Secplus1Door::door_action()) and the 2.0 opener ignores one
   template<typename Door> static constexpr bool stop_starts_door(Door &) { return false; }
   // The protocol queues its own presses when its line is busy
