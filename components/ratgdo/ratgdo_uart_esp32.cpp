@@ -42,14 +42,18 @@ static void __attribute__((noinline)) check(esp_err_t err) { ESP_ERROR_CHECK(err
 void RatgdoUART::begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
 #ifdef PROTOCOL_SECPLUSV1
-  // Keep the bus pull-down transistor off until inverted UART TX takes over.
-  // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
-  // the RMT channel created below holds it low until the UART takes it.
+  // Keep the bus pull-down transistor off until inverted UART TX takes over
   check(gpio_set_level(this->tx_pin_, 0));
   check(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
   // Some pins start with another function than GPIO, which the matrix does not reach
   esp_rom_gpio_pad_select_gpio(this->tx_pin_);
+#else
+  // A low output, and the RMT channel created below holds it low until the UART takes it
+  tx_pin->setup();
+  tx_pin->pin_mode(gpio::FLAG_OUTPUT);
 #endif
+  rx_pin->setup();
+  rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 
   uart_config_t uart_config = {};
   uart_config.baud_rate = RATGDO_UART_BAUD_RATE;
@@ -81,7 +85,6 @@ void RatgdoUART::begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
   tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
   tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
-  tx_chan_config.flags.invert_out = 0;
   check(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
 
   rmt_copy_encoder_config_t copy_encoder_config = {};
@@ -123,7 +126,6 @@ void RatgdoUART::transmit_secplus2_preamble() {
   symbols[0].level1 = 0;
 
   rmt_transmit_config_t transmit_config = {};
-  transmit_config.loop_count = 0;
   rmt_transmit(this->rmt_chan_handle_, this->rmt_copy_encoder_, symbols, sizeof(symbols), &transmit_config);
   rmt_tx_wait_all_done(this->rmt_chan_handle_, -1);
 

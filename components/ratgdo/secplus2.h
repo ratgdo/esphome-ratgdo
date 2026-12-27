@@ -38,15 +38,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   friend class Secplus2Ttc<Secplus2>;
 
  public:
-  void setup_pins(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
-#ifndef USE_ESP8266  // the uart: block already set both pins up
-    // TX is a low output before RatgdoUART::begin(), which relies on it
-    tx_pin->setup();
-    tx_pin->pin_mode(gpio::FLAG_OUTPUT);
-    rx_pin->setup();
-    rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
-#endif
-  }
   void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
   // Inline: an idle pass makes one driver call for buffered bytes
   void loop() {

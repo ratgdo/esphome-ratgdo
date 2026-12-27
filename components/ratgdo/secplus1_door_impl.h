@@ -5,7 +5,7 @@
 // Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(), transmit_byte_(),
 // emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received() for each state,
 // obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
-// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
+// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_door_state() and
 // door_command_removed().
 
 #ifdef RATGDO_IMPL
@@ -61,7 +61,7 @@ template<typename Host> void Secplus1Door<Host>::drop_sequence() {
 template<typename Host> bool Secplus1Door<Host>::door_press_ruled_out() {
   auto &door = *this->parent_();
   if (*door.obstruction_state != ObstructionState::OBSTRUCTED ||
-      !beam_rules_out(this->press_for_, {.state = door.effective_state_(),
+      !beam_rules_out(this->press_for_, {.state = door.effective_door_state(),
                                          .came_down = this->moved_down_,
                                          .own_stop = this->correcting_,
                                          .next = door.door_pending_})) {
@@ -240,7 +240,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_(uint32_t now) 
     this->parent_()->received(DoorState::STOPPED);
   }
   // Where it sends the door. UNKNOWN from CLOSING: some openers stop the door, others turn it
-  const DoorState from = this->parent_()->effective_state_();
+  const DoorState from = this->parent_()->effective_door_state();
   DoorState direction = from == DoorState::OPENING ? DoorState::STOPPED : DoorState::UNKNOWN;
   if (state_at_rest(from)) {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
@@ -256,7 +256,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_(uint32_t now) 
 // The door is left as it is, also by the STOP of a move to a position
 template<typename Host> void Secplus1Door<Host>::give_up_press_() {
   this->cancel_queued_door_commands();
-  this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+  this->parent_()->cancel_move_stop_();
 }
 
 // DoorControl's timers for the command, from now. Each press of a move to a position times it again:
@@ -349,7 +349,7 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_confirmed_(Door
     // A move that ended, also from the wall, is over. A slow opener can still answer its press
     this->to_position_ = false;
     if (!this->press_out_.unanswered()) {
-      this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+      this->parent_()->cancel_move_stop_();
     }
   }
   this->parent_()->received(door_state);
@@ -364,7 +364,7 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::position_move_reported_(Do
   const bool asked = opens == (this->press_for_ == DoorAction::OPEN);
   if (opens && !asked) {
     // A STOP would leave it further away, on its way open. One that closes is stopped
-    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    this->parent_()->cancel_move_stop_();
   }
   if (before == way_for(!opens)) {
     if (asked && this->press_out_.before() == before) {
