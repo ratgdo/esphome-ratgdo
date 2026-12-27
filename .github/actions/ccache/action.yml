@@ -1,0 +1,52 @@
+name: ccache
+description: Keeps compiled objects between runs, for this job and the build action's container
+
+# Only main saves them: a pull request reads main's, and compiles again just what it changes. Saved for
+# every pull request too, they pass GitHub's 10 GB limit within a few runs and push main's out
+
+inputs:
+  name:
+    description: Which objects; one name for each job that compiles something else
+    required: true
+  host:
+    description: Set to true to use ccache for the compilers of the runner too
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Use ccache for the compilers of the runner
+      if: inputs.host == 'true'
+      shell: bash
+      # Without ccache the job only takes longer
+      run: |
+        if sudo apt-get install -y -q ccache; then
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+        fi
+
+    - name: Restore the objects, and save them after the job
+      if: github.ref == 'refs/heads/main'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/esphome-ccache
+        key: ccache-${{ inputs.name }}-${{ github.run_id }}
+        restore-keys: ccache-${{ inputs.name }}-
+
+    - name: Restore the objects
+      if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/esphome-ccache
+        key: ccache-${{ inputs.name }}-${{ github.run_id }}
+        restore-keys: ccache-${{ inputs.name }}-
+
+    - name: Set up ccache
+      shell: bash
+      # The build action passes CCACHE_DIR to its container, where the folder has the same path.
+      # compiler_check: each ESP-IDF build writes a compiler specs file, and its new time alone made every
+      # object miss (esphome/esphome#24657). max_size: about three builds of the largest board
+      run: |
+        dir="$HOME/.cache/esphome-ccache"
+        mkdir -p "$dir"
+        printf '%s\n' 'compiler_check = content' 'max_size = 150M' > "$dir/ccache.conf"
+        echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
