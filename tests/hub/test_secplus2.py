@@ -756,7 +756,13 @@ def test_a_door_stopped_during_a_restart_can_be_closed(
         opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)
         opener.received.clear()
         opener.command("Door", 0).wait(1000)
-        assert DOOR_ACTION in opener.commands
+        # Without a beam sensor a Close goes out as a TOGGLE: its press and its release
+        assert [
+            packet for packet in opener.received if packet.command == DOOR_ACTION
+        ] == [
+            Packet(DOOR_ACTION, 2, 1, 1),
+            Packet(DOOR_ACTION, 2, 0, 1),
+        ]
 
 
 def test_a_closed_door_that_answers_stopped_after_a_restart_is_shown_closed(
