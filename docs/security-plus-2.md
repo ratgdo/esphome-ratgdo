@@ -112,7 +112,7 @@ The beam bit can be about 4 seconds late. It can also say blocked with nothing i
 | `0x280` | Door button | To opener | `nibble`: 0 close, 1 open, 2 toggle, 3 stop<br>`byte1`: 1 pressed, 0 released<br>`byte2`: 1 |
 | `0x284` | The motor started | From opener | |
 
-Some openers ignore a close when no obstruction sensors are connected, and some ignore a stop while the door closes.
+Some openers ignore a close when no obstruction sensors are connected, and some ignore a stop while the door closes. One was seen ignoring a close while the door opened.
 
 ### Light, lock and motion
 
@@ -146,7 +146,7 @@ The opener also sends the battery state by itself when it changes.
 | `0x02` | Just connected |
 | `0x03` | In use, and running low |
 | `0x04` | In use |
-| `0x05` | The power just went out; `0x04` or `0x03` follows about 2 seconds later |
+| `0x05` | The power just went out; `0x04` or `0x03` can follow, from about 2 to 20 seconds later |
 | `0x06` | Charging |
 | `0x07` | Charging just started, after the opener restarted or a battery was connected |
 | `0x08` | Full |
@@ -178,8 +178,10 @@ While it counts down, the opener sends the time left about once a minute.
 | `0x0a` | On hold |
 | `0x0b` | About to close: the lights flash and the opener beeps |
 | `0x0c` | On, not counting |
-| `0x0d` | On, after the opener restarted |
-| `0x0e` | Off, after the opener restarted |
+| `0x0d` | On, but can't run: the beam is blocked, the power is out, or the opener just restarted |
+| `0x0e` | Off, and couldn't run either, for the same reasons |
+
+When the beam is blocked for about 4 seconds, `0x0d` or `0x0e` comes together with the `0x084` that has `byte2` `0x01`. A normal state follows when the beam clears: `0x02` or `0x0c` with auto close on, `0x09` with it off. gdolib reads `0x0e` as a blocked beam and `0x09` as a clear one, which only works while auto close is off.
 
 The opener sends `0x0a0` itself when the countdown starts, and again about 10 seconds before it ends, to check that a wall control is there. If nothing answers with `0x0a1` and `byte1` `0x01`, it turns auto close off.
 
@@ -204,28 +206,27 @@ Someone presses open on the wall control, and the opener reports that the door i
 | --- | --- | --- | --- |
 | 1 | Wall control | `0x280` door button | `nibble` 1 (open), `byte1` 1 (pressed), `byte2` 1 |
 | 2 | Wall control | `0x280` door button | `nibble` 1 (open), `byte1` 0 (released), `byte2` 1 |
-| 3 | Opener | `0x081` status | `nibble` 4 (opening), `byte1` `0x40` (beam clear), `byte2` `0x02` (light on) |
+| 3 | Opener | `0x081` status | `nibble` 4 (opening), `byte1` `0x60` (beam clear, and a bit that is always set), `byte2` `0x02` (light on) |
 
 On the wires, and unscrambled:
 
 ```text
-1: 55 01 00 82 1D 67 90 ED 64 92 5C A1 14 48 41 94 AB E4 97
-   rolling=0000100 fixed=0212345539 data=0101b180
+1: 55 01 00 82 1D 67 90 ED 64 92 5C A1 14 49 61 B2 AB E4 97
+   rolling=0000100 fixed=0212345908 data=0101b180
 
-2: 55 01 00 82 1D 67 90 ED 64 92 58 A1 14 48 41 94 AB A4 97
-   rolling=0000100 fixed=0212345539 data=0100a180
+2: 55 01 00 82 1D 67 90 ED 64 92 58 A1 14 49 61 B2 AB A4 97
+   rolling=0000100 fixed=0212345908 data=0100a180
 
-3: 55 01 00 25 3D F7 FD CD BE 5B 0C 55 1B BF FF 7B 73 EB A8
-   rolling=0002000 fixed=00abcdef01 data=0240b481
+3: 55 01 00 25 3D F7 FD CD BF 5B 0C 55 1B BF FF 7B 72 EB A8
+   rolling=0002000 fixed=00abcdef01 data=02609481
 ```
 
 Reading `data` in the first one from left to right: `01` is `byte2`, `01` is `byte1`, `b` is the check digit, `1` is `nibble`, and `80` is the end of the command. The `2` near the start of `fixed` is its first digit, which makes `0x280`.
 
 ## Not settled yet
 
-- **`0x0a1` and the beam:** gdolib reads `0x0e` as a beam that has been blocked for a few seconds, and `0x09` as clear again. The table above has them as auto close states, as ratgdo does.
-- **`0x391`, `0x392` and `0x393`:** these have been seen, but what they do isn't known. ratgdo calls the last two a ping and its reply; secplus calls them part of learning.
-- **Other bits in a status:** `byte1` `0x20`, and `byte2` `0x04` and `0x10`, aren't known.
+- **`0x391`, `0x392` and `0x393`:** these have been seen, `0x392` from a wall control, but what they do isn't known. ratgdo calls the last two a ping and its reply; secplus calls them part of learning.
+- **Other bits in a status:** `byte1` `0x20` was set in every status recorded so far, but what it means isn't known. Neither are `byte2` `0x04` and `0x10`.
 - **The release of a door press:** some European openers ignore door commands. One idea is that they want a new rolling code for the release, see [#703](https://github.com/ratgdo/esphome-ratgdo/issues/703).
 
 The sources are in the [overview](README.md#sources).
