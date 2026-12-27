@@ -9,6 +9,7 @@
 
 #include "common.h"
 #include "dry_contact_door.h"
+#include "line_release_esp8266.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 
@@ -18,14 +19,13 @@ class RATGDOComponent;
 
 namespace esphome::ratgdo::dry_contact {
 
-using namespace esphome::gpio;
-
 class DryContact final : public DryContactDoor<DryContact> {
   friend class DryContactDoor<DryContact>;
 
  public:
   void setup_pins(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
     setup_released(tx_pin);
+    LineRelease::setup();
     rx_pin->setup();
     rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
   }

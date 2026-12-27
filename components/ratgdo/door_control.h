@@ -41,20 +41,16 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is
   // nothing more to estimate
   bool door_position_update();
-  // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
-  void cancel_position_sync_callbacks();
 
   // An obstruction state the opener reported: shown only until the beam pin is detected
   void received(ObstructionState obstruction_state);
   // A beam pin reading; a clear one (pulses) shows the sensor is wired
   void pin_obstruction(bool obstructed);
-  // One obstruction check from ObstructionInput::loop() at now: pulses counted over elapsed_ms, awake when
+  // One obstruction check from ObstructionInput::loop(): pulses counted over elapsed_ms, awake when
   // the sensor has not read asleep for the last ASLEEP_SETTLE_MS, and line_high reads the line when
   // no pulse came. gap_us as in ObstructionInput. Returns whether the sensor read asleep
   template<typename ReadLine>
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
-                         ReadLine &&line_high) {
-    protocol_t<Host>::obstruction_checked(*this->host_(), now);
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, ReadLine &&line_high) {
     bool asleep = false;
     if (this->host_()->protocol_.beam_break(pulses, elapsed_ms, gap_us, awake)) {
       this->pin_obstruction(true);
@@ -151,6 +147,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // A move is under way and timed. On dry contact without an encoder no longer once a press that stops the
   // door has gone out, nor when one turned it back to an open limit it had not left
   bool move_timed_() { return this->host_()->door_start_moving != 0; }
+  // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
+  void end_timed_move_();
   // How long a full move that way takes, in seconds; 0 for unknown
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
@@ -159,7 +157,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // Settle the position estimate where the door is now, and run it on no further
   inline void ESPHOME_ALWAYS_INLINE freeze_estimate_() {
     this->host_()->door_position_update();
-    this->host_()->cancel_position_sync_callbacks();
+    this->host_()->end_timed_move_();
   }
 };
 

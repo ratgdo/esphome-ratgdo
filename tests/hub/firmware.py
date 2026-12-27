@@ -259,7 +259,7 @@ def replace_saved(saved: Path, old: float, new: float) -> None:
 MINUTE_MS = 60_000
 SAVED_MS = MINUTE_MS  # ESPHome writes what changed to flash once a minute
 
-UNKNOWN, OPEN, CLOSED, OPENING, CLOSING = 0, 1, 2, 4, 5  # door_state()
+UNKNOWN, OPEN, CLOSED, STOPPED, OPENING, CLOSING = range(6)  # door_state()
 
 
 class Board:

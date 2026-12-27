@@ -52,10 +52,12 @@
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
+#include "line_release_esp8266.h"
 #endif
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
+#include "secplus2_transmit.h"
 #include "secplus2_ttc.h"
 #endif
 
@@ -276,6 +278,13 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   }
 };
 #elif defined(PROTOCOL_DRYCONTACT)
+// In place of line_release_esp8266.cpp and its timer; never armed in a build without LineRelease
+static bool g_line_release_armed = false;
+#ifdef RATGDO_USE_LINE_RELEASE
+void LineRelease::arm(uint32_t) { g_line_release_armed = true; }
+void LineRelease::disarm() { g_line_release_armed = false; }
+#endif
+
 // An output pin; every write is an event
 struct FakePin {
   const char *name;
@@ -305,28 +314,26 @@ struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
 #elif defined(PROTOCOL_SECPLUSV2)
 // Secplus2 with the members its door commands, command queue and sync use. transmit_packet_()
 // stands in for Secplus2::transmit_packet_(): it fails while the line is busy (a collision, or no
-// opener), and otherwise records the packet with the code Secplus2Door gives it.
+// opener), and otherwise records the packet with the code Secplus2Transmit gives it.
 struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
                       public secplus2::Secplus2Receive<FakeProtocol>,
                       public secplus2::Secplus2Ttc<FakeProtocol> {
   friend class secplus2::Secplus2Door<FakeProtocol>;
+  friend class secplus2::Secplus2Transmit<FakeProtocol>;
   friend class secplus2::Secplus2Receive<FakeProtocol>;
   friend class secplus2::Secplus2Ttc<FakeProtocol>;
   using Door = secplus2::Secplus2Door<FakeProtocol>;
+  using Transmit = secplus2::Secplus2Transmit<FakeProtocol>;
   using Receive = secplus2::Secplus2Receive<FakeProtocol>;
   using Ttc = secplus2::Secplus2Ttc<FakeProtocol>;
   using Receive::read_command_;
   using Door::BATTERY_REPORT_LAG_MS;
   using Door::BATTERY_SETTLED_MS;
   using Door::BEAM_STATUS_LAG_MS;
-  using Door::has_queued_packet_;
-  using Door::queue_command_;
+  using Transmit::has_queued_packet_;
+  using Transmit::TX_MIN_GAP_MS;
+  using Transmit::queue_command_;
   using Door::sync_pass_;
-  // Secplus2Door's hooks, as Secplus2 forwards them
-  bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
-  void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
-  void queue_flushed_() { this->ttc_queue_flushed_(); }
-  void other_packet_received_(const secplus2::Command &cmd) { this->ttc_received_(cmd); }
   using Ttc::sync_ttc;
 
   // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
@@ -724,6 +731,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // Only noted, so a test's queue holds what the test puts there
   void query_openings() { event("query_openings"); }
   void query_paired_devices() { event("query_paired_devices"); }
+  void sync_failed() {}  // sync_helper_() needs it to compile; tests/hub runs the retries
 #endif
 
  private:
@@ -783,6 +791,7 @@ template class DryContactDoor<FakeProtocol>;
 
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_command_queue_impl.h"
+#include "secplus2_transmit_impl.h"
 #include "secplus2_receive_impl.h"
 #include "secplus2_door_impl.h"
 #include "secplus2_ttc_impl.h"
@@ -790,6 +799,7 @@ template class DryContactDoor<FakeProtocol>;
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<FakeProtocol>;
+template class Secplus2Transmit<FakeProtocol>;
 template class Secplus2Receive<FakeProtocol>;
 template class Secplus2Ttc<FakeProtocol>;
 }  // namespace esphome::ratgdo::secplus2
@@ -900,6 +910,9 @@ int dc_const(const char *name) {
 FakeHost *dc_new() {
   esphome::g_now = 1000;
   esphome::g_events.clear();
+#ifdef PROTOCOL_DRYCONTACT
+  esphome::ratgdo::g_line_release_armed = false;
+#endif
   return new FakeHost();
 }
 
@@ -942,15 +955,14 @@ struct BeamCheck {
   bool asleep;
   uint32_t *out;
   bool made{false};
-  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake, uint32_t now,
+  bool obstruction_check(uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, bool awake,
                          const std::function<bool()> &line_high) {
     this->made = true;
     this->out[0] = pulses;
     this->out[1] = elapsed_ms;
     this->out[2] = awake;
     this->out[3] = line_high();
-    this->out[4] = now;
-    this->out[5] = gap_us;
+    this->out[4] = gap_us;
     return this->asleep;
   }
 };
@@ -1107,8 +1119,10 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 // One obstruction check, as ObstructionInput::loop() makes it every 50 ms: line_high is what the line
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
-  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, esphome::millis(),
-                              [line_high]() { return line_high != 0; });
+#ifdef PROTOCOL_SECPLUSV1
+  h->protocol_.timed_loop();  // which loop() runs more often than the check
+#endif
+  return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
@@ -1166,7 +1180,7 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
     h->protocol_.transmit_if_due_();
-    h->protocol_.button_loop();
+    h->protocol_.timed_loop();
     h->advance(1);
   }
 }
@@ -1220,7 +1234,7 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can
 void dc_sp2_advance_code(FakeHost *h, int delta) { h->protocol_.increment_rolling_code_counter_(delta); }
-// What sync() does before its first pass, and one pass of Secplus2::sync_helper_(); 1 while
+// What sync() does before its first pass, and one pass of Secplus2Door::sync_pass_(); 1 while
 // something is still unknown
 void dc_sp2_sync_start(FakeHost *h) { h->protocol_.sync_started(); }
 int dc_sp2_sync_pass(FakeHost *h) { return h->protocol_.sync_pass_(); }
@@ -1271,7 +1285,7 @@ void dc_cq_dump(FakeHost *h) {
 void dc_sp2_arrive(FakeHost *h, int type, int nibble, int byte1, int byte2) {
   h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2));
 }
-// What Secplus2::sync() does for the TTC state after its first pass
+// What Secplus2Door::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc(FakeHost *h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost *h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
@@ -1303,6 +1317,7 @@ void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
   h->protocol_.read_wall_button(esphome::millis());
 }
+int dc_dry_line_release_armed(FakeHost *) { return esphome::ratgdo::g_line_release_armed; }
 // The optional discrete close output, with the open one or alone
 void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
   h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
@@ -1352,7 +1367,7 @@ void pr_save_other_value(uint32_t value) { g_other_value.save(&value); }
 void dc_set_reverse(FakeHost *h, int reverse) { h->encoder_.set_reversed(reverse); }
 int dc_reverse(FakeHost *h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost *h, int delta) { h->on_encoder_update(h->encoder_.count() + delta); }
+void dc_step(FakeHost *h, int delta) { h->on_encoder_steps(static_cast<int16_t>(delta)); }
 void dc_recalculate(FakeHost *h) { h->recalculate_encoder_state(); }
 float de_sensor_shown(FakeHost *h) { return h->sensor_.shown; }
 void dc_reset_calibration(FakeHost *h) { h->reset_encoder_calibration(); }
@@ -1401,7 +1416,7 @@ int et_moving_at(EncoderTracker *t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker *t) { return t->steady(); }
 int et_opening(EncoderTracker *t) { return t->opening(); }
 uint32_t et_stopped_wait_ms(EncoderTracker *t) { return t->stopped_wait_ms(); }
-int et_count_to(EncoderTracker *t, int count) { return t->count_to(static_cast<int16_t>(count)); }
+void et_add(EncoderTracker *t, int steps) { t->add(static_cast<int16_t>(steps)); }
 void et_learn_end(EncoderTracker *t, int lower) { t->learn_end(lower); }
 int et_end_known(EncoderTracker *t, int lower) { return t->end_known(lower); }
 int et_ends_known(EncoderTracker *t) { return t->ends_known(); }

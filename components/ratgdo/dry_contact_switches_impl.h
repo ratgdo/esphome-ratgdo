@@ -41,7 +41,7 @@ template<typename Door> void DryContactSwitches::limit_reported(Door &door, Door
   // The switch can release after the press that stopped the door went out. That report has just started a
   // position estimate, which is ended here
   if (door.door_command_pending() && door.protocol_.waiting_ != DoorAction::STOP) {
-    door.cancel_position_sync_callbacks();
+    door.end_timed_move_();
   }
 }
 
@@ -59,7 +59,7 @@ template<typename Door> DoorState DryContactSwitches::state_after_press(Door &do
     case DoorState::CLOSING:
       return door.protocol_.stop_reverses_while_closing_ ? DoorState::OPENING : DoorState::STOPPED;
     default:
-      return door.protocol_.stopped_from_ == DoorState::OPENING ? DoorState::CLOSING : DoorState::OPENING;
+      return way_for(door.protocol_.stopped_from_ != DoorState::OPENING);
   }
 }
 
@@ -99,8 +99,8 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
         door.clear_pending_();
       }
       door.set_resolved_door_state(after);
-      if (await_limit) {                        // the open limit's switch has not released yet, and may never do
-        door.cancel_position_sync_callbacks();  // the position is still 100%: nothing to count
+      if (await_limit) {         // the open limit's switch has not released yet, and may never do
+        door.end_timed_move_();  // the position is still 100%: nothing to count
         door.protocol_.at_limit_ = DoorState::UNKNOWN;  // a late release is no new close
       }
     } else {
@@ -108,7 +108,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP && !door.door_command_pending()) {
+      if (action != DoorAction::STOP) {
         door.set_pending_(DoorPending::STOP);
       }
     }
@@ -176,7 +176,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
   return true;
 }
 
-template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
+template<typename Door> void DryContactSwitches::toggle_pending(Door &door) {
   // A STOP pulse has gone out and the door is stopping: the toggle is a press on a stopped
   // door, which reverses its last move
   const DoorState moving = *door.door_state;
@@ -185,7 +185,6 @@ template<typename Door> bool DryContactSwitches::toggle_pending(Door &door) {
   if (settling) {
     door.set_resolved_door_state(DoorState::STOPPED);
   }
-  return true;
 }
 
 }  // namespace esphome::ratgdo::dry_contact

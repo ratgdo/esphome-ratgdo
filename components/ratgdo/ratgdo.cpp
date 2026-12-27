@@ -43,11 +43,13 @@ void RATGDOComponent::setup() {
 
   // many things happening at startup, use some delay for sync
   this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
-  ESP_LOGD(TAG, " _____ _____ _____ _____ ____  _____ ");
-  ESP_LOGD(TAG, "| __  |  _  |_   _|   __|    \\|     |");
-  ESP_LOGD(TAG, "|    -|     | | | |  |  |  |  |  |  |");
-  ESP_LOGD(TAG, "|__|__|__|__| |_| |_____|____/|_____|");
-  ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/");
+  // One message; the first line follows the tag, so the picture starts below it. Each line starts with a space for the
+  // log viewer
+  ESP_LOGD(TAG, "https://paulwieland.github.io/ratgdo/\n"
+                "  _____ _____ _____ _____ ____  _____ \n"
+                " | __  |  _  |_   _|   __|    \\|     |\n"
+                " |    -|     | | | |  |  |  |  |  |  |\n"
+                " |__|__|__|__| |_| |_____|____/|_____|");
 
 #ifdef RATGDO_USE_ENTITY_PUBLISHERS
   if (this->entity_setup_publisher_ != nullptr)
@@ -57,8 +59,8 @@ void RATGDOComponent::setup() {
 
 void RATGDOComponent::loop() {
   const uint32_t now = App.get_loop_component_start_time();
-  // Ahead of protocol_.loop(), which blocks for about 23 ms when Security+ 2.0 sends a packet: the pulses
-  // counted meanwhile would not match the time up to now
+  // Ahead of protocol_.loop(), which blocks while Security+ 2.0 sends a packet, about 23 ms on ESP8266 and
+  // 3 ms on ESP32: the pulses counted meanwhile would not match the time up to now
   this->obstruction_input_.loop(now, *this);
   this->protocol_.loop();
   this->encoder_loop_(now);
@@ -139,13 +141,13 @@ void RATGDOComponent::sync() { this->protocol_.sync(); }
 
 #ifndef PROTOCOL_DRYCONTACT
 void RATGDOComponent::set_light(bool on) {
-  this->light_state = on ? LightState::ON : LightState::OFF;
+  this->light_state = light_for(on);
   this->protocol_.set_light(on);
 }
 
 // Lock functions
 void RATGDOComponent::set_lock(bool locked) {
-  this->lock_state = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  this->lock_state = lock_for(locked);
   this->protocol_.set_lock(locked);
 }
 #endif  // PROTOCOL_DRYCONTACT
@@ -155,7 +157,7 @@ static LightState light_state_toggle(LightState state) {
   if (state == LightState::UNKNOWN) {
     return LightState::UNKNOWN;
   }
-  return state == LightState::ON ? LightState::OFF : LightState::ON;
+  return light_for(state == LightState::OFF);
 }
 
 void RATGDOComponent::received(const LightAction light_action) {

@@ -1,4 +1,4 @@
-"""Tests for the sources each build compiles: other protocols' and unused TTC files are left out."""
+"""Tests for the sources each build compiles: those its config does not use are left out."""
 
 from collections.abc import Callable
 
@@ -8,6 +8,8 @@ import pytest
 
 from components.ratgdo import FILTER_SOURCE_FILES as hub_filter
 from components.ratgdo.select import FILTER_SOURCE_FILES as select_filter
+from components.ratgdo.sensor import FILTER_SOURCE_FILES as sensor_filter
+from components.ratgdo.switch import FILTER_SOURCE_FILES as switch_filter
 from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_filter
 
 
@@ -99,14 +101,30 @@ def test_text_sensor_builds_close_at_only_when_configured(
 
 
 @pytest.mark.parametrize(
-    ("types", "excluded"),
+    ("platform", "source_filter", "types", "excluded"),
     [
-        pytest.param(["log_level"], ["ratgdo_select.cpp"], id="log-level-only"),
-        pytest.param(["log_level", "ttc_limit"], [], id="ttc-limit"),
+        ("select", select_filter, ["log_level"], ["ratgdo_select.cpp"]),
+        ("select", select_filter, ["log_level", "ttc_limit"], []),
+        (
+            "sensor",
+            sensor_filter,
+            ["openings"],
+            ["ratgdo_distance_sensor.cpp", "ratgdo_encoder_sensor.cpp"],
+        ),
+        ("sensor", sensor_filter, ["distance"], ["ratgdo_encoder_sensor.cpp"]),
+        ("sensor", sensor_filter, ["encoder"], ["ratgdo_distance_sensor.cpp"]),
+        ("sensor", sensor_filter, ["distance", "encoder"], []),
+        ("switch", switch_filter, [], ["ratgdo_switch.cpp"]),
+        ("switch", switch_filter, ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"]),
+        ("switch", switch_filter, ["learn", "led"], []),
+        ("switch", switch_filter, ["reverse_encoder"], []),
     ],
 )
-def test_select_builds_the_auto_close_time_only_when_configured(
-    types: list[str], excluded: list[str]
+def test_platform_builds_only_the_sources_of_its_types(
+    platform: str,
+    source_filter: Callable[[], list[str]],
+    types: list[str],
+    excluded: list[str],
 ) -> None:
-    CORE.config = {"select": [{"platform": "ratgdo", "type": t} for t in types]}
-    assert select_filter() == excluded
+    CORE.config = {platform: [{"platform": "ratgdo", "type": t} for t in types]}
+    assert source_filter() == excluded

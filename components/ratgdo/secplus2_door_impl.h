@@ -77,13 +77,32 @@ template<typename Host> void Secplus2Door<Host>::set_learn(bool on) {
   this->query_status();
 }
 
-// A sequence goes out whole or not at all: half a clear or a learn press leaves the opener half done
-template<typename Host> bool Secplus2Door<Host>::fits_(size_t packets) {
-  if (this->queue_.room() < packets) {
-    ESP_LOGW(TAG, "Queue too full for %u commands", static_cast<unsigned>(packets));
-    return false;
+template<typename Host> void Secplus2Door<Host>::sync() {
+  this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_SYNC);
+  this->sync_started();
+  this->sync_helper_();
+  this->host_()->sync_ttc();
+}
+
+template<typename Host> void Secplus2Door<Host>::sync_helper_() {
+  if (!this->sync_pass_()) {
+    return;
   }
-  return true;
+
+  // Still not synced at the last retry: notify failure
+  const uint8_t retries = this->door_flags_.sync_retries;
+  if (retries == SYNC_RETRIES) {
+    ESP_LOGW(TAG, "Triggering sync failed actions.");
+    this->parent_()->sync_failed();
+    return;
+  }
+  uint32_t delay_ms = SYNC_DELAY_START_MS;
+  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= retries; i += SYNC_RETRIES_PER_DELAY) {
+    delay_ms += delay_ms / 2;
+  }
+  this->door_flags_.sync_retries = retries + 1;
+  // Capture only this so the callback stays within the scheduler's inline storage
+  this->parent_()->set_timeout(scheduler_ids::TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
 }
 
 template<typename Host> bool Secplus2Door<Host>::sync_pass_() {
@@ -126,102 +145,6 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
   return false;
 }
 
-template<typename Host> void Secplus2Door<Host>::apply_(DoorAction removed) {
-  if (removed != DoorAction::UNKNOWN) {
-    this->parent_()->door_command_removed(removed);
-  }
-  this->clear_line_busy_if_idle_();
-}
-
-template<typename Host> void Secplus2Door<Host>::queue_command_(const Command &cmd) {
-  ESP_LOGV(TAG, "Send command: %s, data: %02X.%02X.%02X", LOG_STR_ARG(CommandType_to_string(cmd.type())), cmd.byte2,
-           cmd.byte1, cmd.nibble());
-  const bool was_idle = !this->has_queued_packet_();
-  this->apply_(this->queue_.add(cmd));
-  if (was_idle) {
-    // Only loop() sends: wake it rather than wait a loop interval
-    this->host_()->wake_loop_();
-  }
-}
-
-template<typename Host> DoorAction Secplus2Door<Host>::cancel_queued_door_commands() {
-  const DoorAction removed = this->queue_.cancel_door();
-  this->apply_(removed);
-  return removed;
-}
-
-template<typename Host> void Secplus2Door<Host>::line_busy_(uint32_t now) {
-  if (!this->door_flags_.line_busy) {
-    this->door_flags_.line_busy = true;
-    this->door_flags_.collision_logged = false;
-    this->line_busy_since_ms_.set(now);
-  } else if (this->line_busy_since_ms_.age(now) >= LINE_BUSY_WARN_MS) {
-    // The opener is gone: nothing queued is wanted by the time it is back. Not latched: each wait
-    // warns again
-    static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
-    ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
-    if (this->door_flags_.release_pending) {
-      // The opener saw the press's code: the next command takes the one after it
-      this->door_flags_.release_pending = false;
-      this->host_()->increment_rolling_code_counter_(1);
-    }
-    this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
-    this->host_()->queue_flushed_();
-  }
-}
-
-template<typename Host> bool Secplus2Door<Host>::transmit_queued_(uint32_t now) {
-  if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
-    return true;
-  }
-  // The release keeps the press's code: a sync can move the counter in between
-  Command cmd;
-  uint32_t code;
-  DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before DoorControl picked what goes out
-  if (this->door_flags_.release_pending) {
-    cmd = door_release(this->door_flags_.press_nibble);
-    code = this->press_code_;
-  } else {
-    cmd = this->queue_.next();
-    code = this->host_()->rolling_code_();
-    if (!this->send_due_(cmd, intent)) {
-      return true;
-    }
-  }
-  const bool probe = is_sync_probe(cmd);  // a release is a DOOR_ACTION
-  if (!this->host_()->transmit_packet_(cmd, code)) {
-    this->line_busy_(now);
-    if (!this->door_flags_.collision_logged) {
-      // Once per wait; a wait to read first is no collision
-      this->door_flags_.collision_logged = true;
-      ESP_LOGD(TAG, "Collision detected, waiting to send packet");
-    }
-    return false;
-  }
-  this->last_tx_ms_.set(now);
-  this->door_flags_.line_busy = false;
-  if (probe && !this->door_flags_.sync_probe_unanswered) {
-    // A sync counts as unanswered only once a sync query went out and its answer is overdue
-    this->door_flags_.sync_probe_unanswered = true;
-    this->sync_probe_ms_.set(now);
-  }
-  if (this->door_flags_.release_pending) {
-    this->door_flags_.release_pending = false;
-  } else {
-    this->queue_.pop_next();
-  }
-  this->host_()->packet_sent_(cmd);
-  if (cmd.is_door_press()) {
-    this->door_flags_.release_pending = true;
-    this->door_flags_.press_nibble = cmd.nibble();
-    this->press_code_ = code;
-    door_press_sent(*this->parent_(), intent, now);
-  } else {
-    this->host_()->increment_rolling_code_counter_(1);
-  }
-  return false;
-}
-
 template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
   auto *ratgdo = this->parent_();
   switch (cmd.type()) {
@@ -258,7 +181,7 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       ratgdo->close_refused = (cmd.byte2 & CLOSE_REFUSED) != 0 ? CloseRefusedState::YES : CloseRefusedState::NO;
       return;
     default:
-      this->host_()->other_packet_received_(cmd);
+      this->host_()->ttc_received_(cmd);
       return;
   }
 }
@@ -268,10 +191,9 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   this->sync_reply_received();  // asked for or not, the opener is listening
   const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
   ratgdo->received(door_state);
-  ratgdo->received((cmd.byte2 & STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF);
-  ratgdo->received((cmd.byte2 & STATUS_LOCKED) != 0 ? LockState::LOCKED : LockState::UNLOCKED);
-  const ObstructionState obstruction =
-      (cmd.byte1 & STATUS_BEAM_CLEAR) != 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
+  ratgdo->received(light_for((cmd.byte2 & STATUS_LIGHT_ON) != 0));
+  ratgdo->received(lock_for((cmd.byte2 & STATUS_LOCKED) != 0));
+  const ObstructionState obstruction = obstruction_for((cmd.byte1 & STATUS_BEAM_CLEAR) == 0);
   if (!this->door_flags_.beam_reported ||
       (obstruction == ObstructionState::CLEAR && !this->door_flags_.beam_broken)) {  // see beam_received_()
     ratgdo->received(obstruction);
@@ -290,10 +212,13 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
 
 template<typename Host> void Secplus2Door<Host>::count_received_(const Command &cmd) {
   this->sync_reply_received();
-  if (cmd.type() == CommandType::OPENINGS) {
-    this->parent_()->received(Openings{encode_uint16(cmd.byte1, cmd.byte2), cmd.nibble()});
+  auto *ratgdo = this->parent_();
+  if (cmd.type() == CommandType::PAIRED_DEVICES) {
+    ratgdo->received(PairedDeviceCount{to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2});
+  } else if (cmd.nibble() == 0 || *ratgdo->openings != 0) {
+    ratgdo->received(Openings{encode_uint16(cmd.byte1, cmd.byte2)});
   } else {
-    this->parent_()->received(PairedDeviceCount{to_PairedDevice(cmd.nibble(), PairedDevice::UNKNOWN), cmd.byte2});
+    ESP_LOGD(TAG, "Ignoring openings, not from our request");
   }
 }
 
@@ -346,26 +271,6 @@ template<typename Host> void Secplus2Door<Host>::check_battery_(uint8_t status_b
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_BATTERY_QUERY, BATTERY_REPORT_LAG_MS,
                                  [this] { this->query_battery(); });
   }
-}
-
-template<typename Host> bool Secplus2Door<Host>::send_due_(Command &cmd, DoorAction &intent) {
-  if (cmd.type() == CommandType::DOOR_ACTION) {
-    // door_press_due() picks what goes out, or cancels it
-    intent = cmd.door_action();
-    const DoorAction due = door_press_due(*this->parent_(), intent);
-    if (due != DoorAction::UNKNOWN) {
-      cmd = door_press(due);
-      return true;
-    }
-    this->apply_(this->queue_.cancel_door());
-    return false;
-  }
-  if (this->host_()->packet_due_(cmd)) {
-    return true;
-  }
-  this->queue_.pop_next();
-  this->clear_line_busy_if_idle_();
-  return false;
 }
 
 }  // namespace esphome::ratgdo::secplus2

@@ -52,39 +52,10 @@ void Secplus2::dump_config() {
                 *this->rolling_code_counter_, this->client_id_);
 }
 
-void Secplus2::sync_helper_() {
-  // Queues a query for every value still unknown
-  if (!this->sync_pass_()) {
-    return;
-  }
-
-  // Still not synced at the last retry: notify failure
-  if (this->sync_retries_ == SYNC_RETRIES) {
-    ESP_LOGW(TAG, "Triggering sync failed actions.");
-    this->ratgdo_->sync_failed();
-    return;
-  }
-  uint32_t delay_ms = SYNC_DELAY_START_MS;
-  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= this->sync_retries_; i += SYNC_RETRIES_PER_DELAY) {
-    delay_ms += delay_ms / 2;
-  }
-  this->sync_retries_++;
-  // Capture only this so the callback stays within the scheduler's inline storage
-  this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
-}
-
-void Secplus2::sync() {
-  this->ratgdo_->cancel_timeout(TIMEOUT_SYNC);
-  this->sync_started();
-  this->sync_helper_();
-  this->sync_ttc();
-}
-
 void Secplus2::start_status_watchdog_() {
   this->ratgdo_->set_interval(INTERVAL_STATUS_WATCHDOG, STATUS_WATCHDOG_POLL, [this]() {
-    // Rollover-safe: unsigned subtraction wraps correctly across millis() overflow.
     const uint32_t now = this->loop_time_();
-    if (static_cast<uint32_t>(now - this->last_status_ms_) > STATUS_WATCHDOG_TIMEOUT) {
+    if (now - this->last_status_ms_ > STATUS_WATCHDOG_TIMEOUT) {
       ESP_LOGW(TAG, "No status received in 6 minutes, querying status");
       this->query_status();
       this->last_status_ms_ = now;
@@ -142,23 +113,24 @@ void Secplus2::encode_packet_(Command command, uint32_t rolling_code, WirePacket
 }
 
 bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
+  // Encoded before the check for a quiet line and logged after the send: between the two, another device could
+  // start to send
+  WirePacket packet;
+  this->encode_packet_(cmd, rolling_code, packet);
+
   InternalGPIOPin *rx_pin = this->ratgdo_->input_gdo_pin();
   auto now = micros();
 
   while (micros() - now < LINE_QUIET_US) {
     if (rx_pin->digital_read()) {
-      return false;  // a collision: Secplus2Door retries on a later loop()
+      return false;  // a collision: Secplus2Transmit retries on a later loop()
     }
     delayMicroseconds(LINE_CHECK_US);
   }
 
-  // Encoded now, with the code Secplus2Door picked as it goes out
-  WirePacket packet;
-  this->encode_packet_(cmd, rolling_code, packet);
-  this->print_packet_(LOG_STR("Sending packet"), packet);
-
   this->uart_.transmit_secplus2_preamble();
   this->uart_.write(packet, PACKET_LENGTH);
+  this->print_packet_(LOG_STR("Sending packet"), packet);
   return true;
 }
 
@@ -176,9 +148,10 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 }  // namespace esphome::ratgdo::secplus2
 
 #define RATGDO_IMPL
-// Secplus2's command queue, door commands and packet handling (secplus2_command_queue.h,
-// secplus2_door.h); they use TAG above
+// Secplus2's command queue and sending, door commands and packet handling (secplus2_command_queue.h,
+// secplus2_transmit.h, secplus2_door.h); they use TAG above
 #include "secplus2_command_queue_impl.h"
+#include "secplus2_transmit_impl.h"
 #include "secplus2_door_impl.h"
 // Secplus2's packet reader (secplus2_receive.h)
 #include "secplus2_receive_impl.h"
@@ -186,6 +159,7 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<Secplus2>;
+template class Secplus2Transmit<Secplus2>;
 template class Secplus2Receive<Secplus2>;
 template class Secplus2Ttc<Secplus2>;
 }  // namespace esphome::ratgdo::secplus2

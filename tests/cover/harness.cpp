@@ -32,6 +32,7 @@ void cover_door_state(int state, float position) {
   g_cover->on_door_state(static_cast<DoorState>(state));
 }
 float cover_position() { return g_cover->position; }
+float cover_saved() { return g_cover->last_saved; }
 float cover_hub_restored() { return g_hub.restored; }
 int cover_operation() { return static_cast<int>(g_cover->current_operation); }
 int cover_publishes() { return g_cover->publishes; }
