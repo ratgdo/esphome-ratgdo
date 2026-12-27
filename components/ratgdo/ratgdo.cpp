@@ -57,7 +57,7 @@ void RATGDOComponent::setup() {
 
 void RATGDOComponent::loop() {
   const uint32_t now = App.get_loop_component_start_time();
-  // Ahead of protocol_.loop(), which blocks for about 23 ms when Security+ 2.0 sends a packet: the pulses
+  // Ahead of protocol_.loop(), which blocks for up to 23 ms when Security+ 2.0 sends a packet: the pulses
   // counted meanwhile would not match the time up to now
   this->obstruction_input_.loop(now, *this);
   this->protocol_.loop();

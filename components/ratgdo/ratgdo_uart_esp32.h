@@ -25,6 +25,7 @@ class RatgdoUART {
     this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
     this->start_(rx_pin->get_pin());
   }
+  // On Security+ 2.0 it returns while the packet, about 20 ms, still goes out
   void write(const uint8_t *data, size_t len);
   void write(uint8_t data);
   int available();
