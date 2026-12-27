@@ -686,21 +686,6 @@ async def to_code(config: ConfigType) -> None:
             params=[],  # a plain function, also for actions that need objects
         )
 
-    if CORE.is_esp32 and not CORE.using_arduino:
-        from esphome.components import esp32
-
-        esp32.include_builtin_idf_component("esp_driver_rmt")
-        esp32.add_idf_component(
-            name="secplus",
-            repo="https://github.com/ratgdo/secplus.git",
-            ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
-        )
-    else:
-        cg.add_library(
-            name="secplus",
-            repository="https://github.com/ratgdo/secplus#dbf83626dd3c26b892d4ff6d3b2fc752c38be4ea",
-            version=None,
-        )
     if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
         # The Security+ 2.0 preamble holds TX at the break level
         uart.request_tx_break()
@@ -718,6 +703,21 @@ async def to_code(config: ConfigType) -> None:
 
     cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+        if CORE.is_esp32 and not CORE.using_arduino:
+            from esphome.components import esp32
+
+            esp32.include_builtin_idf_component("esp_driver_rmt")
+            esp32.add_idf_component(
+                name="secplus",
+                repo="https://github.com/ratgdo/secplus.git",
+                ref="a4036e02b5d4c834961eced034773088074efb00",  # add-esp-idf-support
+            )
+        else:
+            cg.add_library(
+                name="secplus",
+                repository="https://github.com/ratgdo/secplus#dbf83626dd3c26b892d4ff6d3b2fc752c38be4ea",
+                version=None,
+            )
         # The auto close time select's times, for ttc_limit_option_seconds()
         cg.add_define(
             "RATGDO_TTC_LIMIT_MINUTES", cg.ArrayInitializer(*TTC_LIMIT_MINUTES)

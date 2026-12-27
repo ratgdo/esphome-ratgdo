@@ -108,7 +108,7 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
       // STOP would
       door.freeze_estimate_();
-      if (action != DoorAction::STOP && !door.door_command_pending()) {
+      if (action != DoorAction::STOP) {
         door.set_pending_(DoorPending::STOP);
       }
     }

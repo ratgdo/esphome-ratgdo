@@ -36,7 +36,6 @@ from tests.door_control.door import (
     TTC_SET_LIMIT,
     TTC_STATE,
     TTC_UNDECODED,
-    known_bug,
     seconds_bytes,
 )
 
@@ -722,9 +721,6 @@ def saved_closed_then_opening(firmware: ctypes.CDLL) -> Opener:
     return opener
 
 
-@known_bug(
-    "the position is saved at rest only, so the CLOSED from before the move counts"
-)
 def test_a_door_stopped_during_a_restart_is_not_shown_closed(
     library: Path, tmp_path: Path
 ) -> None:
@@ -737,7 +733,6 @@ def test_a_door_stopped_during_a_restart_is_not_shown_closed(
         assert opener.firmware.door_state() == STOPPED
 
 
-@known_bug("without a learned duration the position stays 0, and that is saved")
 def test_a_door_stopped_before_a_restart_is_not_shown_closed(
     library: Path, tmp_path: Path
 ) -> None:
@@ -751,7 +746,6 @@ def test_a_door_stopped_before_a_restart_is_not_shown_closed(
         assert opener.firmware.door_state() == STOPPED
 
 
-@known_bug("the Close is held back for a door taken as closed")
 def test_a_door_stopped_during_a_restart_can_be_closed(
     library: Path, tmp_path: Path
 ) -> None:
