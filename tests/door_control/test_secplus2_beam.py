@@ -25,6 +25,18 @@ def test_a_short_break_shows(sp2: Door) -> None:
     assert sp2.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp2.trace(m)
 
 
+def test_repeated_reports_of_the_beam_are_logged_once(sp2: Door) -> None:
+    """While the beam stays broken the opener reports it again, also in the door status."""
+    m = sp2.mark()
+    sp2.beam(BROKEN).wait(180).beam(STILL_BROKEN).wait(170)
+    sp2.sp2_status("OPEN", obstructed=True).wait(4000)
+    sp2.beam(CLEAR).wait(250).sp2_status("OPEN")
+    assert sp2.log_texts("Obstruction state=", m) == [
+        "D Obstruction state=OBSTRUCTED",
+        "D Obstruction state=CLEAR",
+    ], sp2.trace(m)
+
+
 def test_a_steady_block_shows_until_it_clears(sp2: Door) -> None:
     """STATUS follows a steady block 4.4 s late; the state must not go back to clear before it."""
     sp2.sp2_status("OPEN")
