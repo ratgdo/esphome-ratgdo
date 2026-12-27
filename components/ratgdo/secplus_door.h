@@ -33,12 +33,17 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED>, NoWrongWayCorre
   // 1.0 presses only for a door that has to move (Secplus1Door::door_action()). 2.0 sends no TOGGLE to a door
   // that closes or has closed (Secplus2Door::door_press_due()); a CLOSE still goes out, and does not turn it
   template<typename Door> static constexpr bool drops_delayed_close(Door &) { return false; }
-  // Opened from elsewhere during the closing delay of a Close: the last press wins, and the held one would stop
-  // the door or turn it. Not a door ratgdo's own press may have opened: the Close came after that
+  // Opened from elsewhere while a Close is held back: the last press wins, and the Close would stop or turn the
+  // door. Not soon after a press of ratgdo's own that may have opened it (any but a STOP): the Close came after
+  // that. Not press_unanswered(): this report has just answered it. A first report, or the end of a move up,
+  // is nobody's new press
   template<typename Door> static void door_state_changing(Door &door, DoorState state, uint32_t now) {
     SecplusEncoderHooks::door_state_changing(door, state, now);
-    if (opening_or_open(state) &&
-        !door.protocol_.press_out_.sent_within(now, decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS)) {
+    const DoorState from = *door.door_state;
+    const DoorPressSent &press = door.protocol_.press_out_;
+    if (opening_or_open(state) && from != DoorState::UNKNOWN && from != DoorState::OPENING &&
+        (press.direction() == DoorState::STOPPED ||
+         !press.sent_within(now, decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS))) {
       door.drop_delayed_close_();
     }
   }
