@@ -74,6 +74,20 @@ uart:
     allow_other_uses: true
 """
 
+# A whole ESP8266 config of each Security+ version
+ESP8266_SECPLUS1 = (
+    ESP8266_YAML
+    + "  protocol: secplusv1\n"
+    + UART_YAML
+    + "  baud_rate: 1200\n  parity: EVEN\n"
+)
+ESP8266_SECPLUS2 = (
+    ESP8266_YAML
+    + "  protocol: secplusv2\n"
+    + UART_YAML
+    + "  baud_rate: 9600\n  auto_baud_sync_byte: 0x55\n"
+)
+
 # After HUB_YAML: dry contact with its two limit switches
 LIMIT_SWITCHES = """\
   protocol: drycontact
