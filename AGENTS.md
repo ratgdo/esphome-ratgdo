@@ -110,7 +110,7 @@ Useful entry points:
 | `components/ratgdo/secplus2_command{,_queue,_queue_impl}.h` | Security+ 2.0 `Command`, as it goes over the wire, and its types; `CommandQueue`: those waiting to go out, the door's first, and which one a newer one replaces |
 | `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it), whether the door was seen leaving CLOSED, and the status read when the report of a move may be lost; compiled with DoorControl by `door_control.cpp` |
-| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device; `store_paired_count()` stores a reported one |
+| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device |
 | `components/ratgdo/secplus2_transmit{,_impl}.h` | Security+ 2.0 sending (the command queue, the gap between packets, a press and its release, a busy line), the base of `Secplus2Door` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
@@ -142,6 +142,7 @@ Useful entry points:
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/reconfirm_issues.py`                   | asks whether quiet issues still happen, then closes them (`.github/workflows/reconfirm-issues.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `scripts/firmware_size_comment.py`              | writes the comment on a PR with its change in flash and RAM (`.github/workflows/firmware-size-comment.yml`) |
 | `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
 | `.github/workflows/build.yml`                   | runs pytest and `esphome config` for every board, then builds every board YAML via `ratgdo/esphome-build-action`; a PR leaves out the `main_only` boards, and all of them when it cannot change the firmware |
@@ -190,8 +191,10 @@ The hub function reaches the C++ side through
 pointer and delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
-value, add its name to `OPTIONAL_OBSERVABLES`, use the define in
-`ratgdo.h` and feed its entities through an `ObservingPublisher`.
+value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
+the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
+rolling code counter's is in `secplus2.h`) and feed its entities
+through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "SingleObservable has no room for a subscriber!".
