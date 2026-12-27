@@ -315,8 +315,9 @@ inline void ESPHOME_ALWAYS_INLINE DoorEncoder<Host>::check_ends_at_stop_(bool de
 
 template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
   auto &host = *this->host_();
-  ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", host.encoder_.count(), host.encoder_.min_count(),
-           host.encoder_.max_count(), host.encoder_.direction());
+  auto &encoder = host.encoder_;
+  ESP_LOGI(TAG, "Encoder stopped: step=%d min=%d max=%d dir=%d", encoder.count(), encoder.min_count(),
+           encoder.max_count(), encoder.direction());
   if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
     // Called before its time: shown as arrived, or a press starts the next move
     host.cancel_timeout(TIMEOUT_ENCODER_STOPPED);
@@ -327,27 +328,27 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
 
   // Use the direction of the move rather than of its last step, so that
   // magnet-hover oscillations at a limit do not corrupt boundary classification.
-  const bool decreasing = host.encoder_.direction() < 0;
-  const DoorState boundary_state = end_for(host.encoder_.opening());
+  const bool decreasing = encoder.direction() < 0;
+  const DoorState boundary_state = end_for(encoder.opening());
 
   // A stop ratgdo sent (Stop, a pulse while the door moves, a position timer, a correction) is
   // mid-travel
-  const bool stop_commanded = host.encoder_.take_stop_sent();
+  const bool stop_commanded = encoder.take_stop_sent();
   // None: the calibration was reset with the door at rest (reset_encoder_calibration())
-  const bool moved = host.encoder_.moving();
+  const bool moved = encoder.moving();
   // While calibrating, a wobble's few steps learn no end
-  const bool wobble = !host.encoder_.end_move(stop_commanded);
+  const bool wobble = !encoder.end_move(stop_commanded);
 
   // A stale intent from a previous ratgdo command must not trigger the wrong-direction correction
   // on a subsequent wall-control command
   protocol_t<Host>::direction_intended(host, 0);
 
-  const bool calibrating = !host.encoder_.ends_known();
+  const bool calibrating = !encoder.ends_known();
   if (!moved || (calibrating && (stop_commanded || wobble))) {
     // Calibrating: an end is only learned where a move stopped by itself, and not from a door at
     // rest that shifted a step or two, still where it is shown. The count is saved, so a reboot
     // resumes from where the door is
-    host.encoder_.position_stop_called_off();
+    encoder.position_stop_called_off();
     const DoorState shown = *host.door_state;
     this->encoder_received(moved && (stop_commanded || !state_at_rest(shown)) ? DoorState::STOPPED : shown);
   } else if (calibrating) {
@@ -393,7 +394,7 @@ template<typename Host> void DoorEncoder<Host>::turn_direction_around_() {
 
 template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
   auto &host = *this->host_();
-  auto &encoder = host.encoder_;
+  const auto &encoder = host.encoder_;
   if (!encoder.calibrated()) {
     if constexpr (protocol_t<Host>::ENCODER_IS_ONLY_DOOR_SOURCE) {
       // With one end learned, the door at rest at an end is there
@@ -418,19 +419,20 @@ template<typename Host> void DoorEncoder<Host>::recalculate_encoder_state() {
 
 template<typename Host> void DoorEncoder<Host>::encoder_sync() {
   auto &host = *this->host_();
+  auto &encoder = host.encoder_;
   // Power-loss detection: if the saved position is outside calibrated bounds,
   // the door was moved while powered off. Clear calibration and re-learn.
   // The ends are the lowest and highest step counts whatever encoder_.reversed()
   // says; it only picks which of them is the closed end.
-  if (host.encoder_.take_first_update()) {
-    if (host.encoder_.outside_ends()) {
+  if (encoder.take_first_update()) {
+    if (encoder.outside_ends()) {
       ESP_LOGW(TAG, "Encoder moved while powered off; clearing calibration");
       this->reset_encoder_calibration();
     }
     // Publish the NVS-restored position
-    host.encoder_sensor_->publish_state(static_cast<float>(host.encoder_.count()));
+    host.encoder_sensor_->publish_state(static_cast<float>(encoder.count()));
   }
-  if (host.encoder_.calibrated()) {
+  if (encoder.calibrated()) {
     this->recalculate_encoder_state();
   } else {
     ESP_LOGD(TAG, "Encoder not yet calibrated; door state unknown");
