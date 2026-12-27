@@ -327,7 +327,7 @@ template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
 
 template<typename Host> bool DoorControl<Host>::close_keeps_countdown_() {
   auto &host = *this->host_();
-  const DoorState state = this->effective_state_();
+  const DoorState state = this->effective_door_state();
   return this->action_delayed_() && host.close_delayed_s_ != 0 && host.close_delayed_s_ == host.closing_delay_ &&
          !host.flags_.move_to_position && (state == DoorState::OPEN || state == DoorState::STOPPED) &&
          !this->move_starting_();
