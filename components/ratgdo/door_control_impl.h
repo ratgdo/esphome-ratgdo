@@ -315,7 +315,7 @@ template<typename Host> typename DoorControl<Host>::CalledOff DoorControl<Host>:
 // elsewhere; true when there was one
 template<typename Host> bool DoorControl<Host>::cancel_delayed_action_() {
   auto &host = *this->host_();
-  if (*host.door_action_delayed != DoorActionDelayed::YES) {
+  if (!this->action_delayed_()) {
     return false;
   }
   ESP_LOGD(TAG, "Delayed action cancelled");

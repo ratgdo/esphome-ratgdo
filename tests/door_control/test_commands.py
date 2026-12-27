@@ -207,13 +207,30 @@ def test_held_back_close_is_dropped_once_the_door_opens(dc_delay: Door) -> None:
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
 
 
+def test_held_back_close_after_a_missed_one_is_dropped_once_the_door_opens(
+    dc_delay: Door,
+) -> None:
+    """The opener missed the first Close, and a remote opens the door during the delay of the second:
+    not the wrong way for a Close that has not gone out."""
+    dc_delay.calibrated(at=50).closing_delay(5)
+    dc_delay.close().wait(8000)
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).steps(50, +1, 300).wait(5000)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+    assert dc_delay.state == "OPEN", dc_delay.trace(m)
+
+
 def test_held_back_close_is_dropped_for_a_door_that_opened_within_the_delay(
     dc_delay: Door,
 ) -> None:
     """A press would close it on whoever has just opened it."""
     dc_delay.calibrated(at=80).closing_delay(9)
     m = dc_delay.mark()
-    dc_delay.close().wait(1000).steps(20, +1, 150).wait(9000)
+    dc_delay.close().wait(1000)
+    set_up(dc_delay, dc_delay.timer_pending("door_action"))
+    dc_delay.steps(20, +1, 150)
+    assert not dc_delay.timer_pending("door_action")  # the warning ends at once
+    dc_delay.wait(9000)
     set_up(dc_delay, dc_delay.states(m) == ["OPENING", "OPEN"])
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
 

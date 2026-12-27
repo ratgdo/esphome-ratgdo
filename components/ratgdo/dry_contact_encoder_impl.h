@@ -77,6 +77,9 @@ template<typename Door> void DryContactEncoder::correction_called_off(Door &door
 }
 
 template<typename Door> void DryContactEncoder::correct_direction(Door &door, DoorState in_motion) {
+  if (door.action_delayed_()) {
+    return;  // its press is still to go out: someone else moves the door
+  }
   int8_t intended = door.encoder_.intended();
   if (door.encoder_.stop_missed()) {
     // The press sent to stop the door did not, or started it: what waits says the way, not once the door has
