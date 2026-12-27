@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, set_up
+from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -248,6 +248,51 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP"], dc.trace(m)
     dc.wait(12_000)
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
+
+
+@known_bug("a missed press is waited for without end, so a remote's move is corrected")
+@pytest.mark.parametrize(
+    ("command", "way", "end"),
+    [("close", +1, "OPEN"), ("open", -1, "CLOSED")],
+    ids=["close", "open"],
+)
+def test_a_remote_move_after_a_missed_press_is_not_corrected(
+    dc: Door, command: str, way: int, end: str
+) -> None:
+    """The door never moved after the press: what moves it later is not that press."""
+    dc.calibrated(at=50)
+    getattr(dc, command)().wait(2100)
+    set_up(dc, len(dc.actions()) == 1 and dc.state == "STOPPED")
+    m = dc.mark()
+    dc.soft_stop_steps(50, way).wait(12_000)
+    assert dc.actions(m) == [], dc.trace(m)
+    assert dc.state == end, dc.trace(m)
+
+
+@pytest.mark.parametrize(
+    ("command", "way", "again"),
+    [("close", -1, "CLOSE"), ("open", +1, "OPEN")],
+    ids=["close", "open"],
+)
+def test_a_door_that_starts_late_and_then_turns_is_still_corrected(
+    dc: Door, command: str, way: int, again: str
+) -> None:
+    """Its first step comes before the press counts as missed: the press was answered."""
+    dc.calibrated(at=50)
+    getattr(dc, command)().wait(1800)
+    m = dc.mark()
+    dc.steps(1, way, 300).steps(8, -way, 300).wait(12_000)
+    assert dc.actions(m) == ["STOP", again], dc.trace(m)
+
+
+def test_a_remote_move_after_a_missed_correction_is_not_corrected(dc: Door) -> None:
+    """The opener takes the correction's STOP and misses the press after it."""
+    dc.calibrated(at=50)
+    dc.close().wait(300).steps(8, +1, 150).wait(12_000)
+    set_up(dc, dc.actions() == ["TOGGLE", "STOP", "CLOSE"])
+    m = dc.mark()
+    dc.soft_stop_steps(42, +1).wait(12_000)
+    assert dc.actions(m) == [], dc.trace(m)
 
 
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
