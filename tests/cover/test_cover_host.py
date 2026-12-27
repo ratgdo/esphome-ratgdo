@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
 
 # DoorState values (ratgdo_state.h)
-DOOR_UNKNOWN, DOOR_OPEN, DOOR_CLOSED, DOOR_OPENING = 0, 1, 2, 4
+DOOR_UNKNOWN, DOOR_OPEN, DOOR_CLOSED, DOOR_OPENING, DOOR_CLOSING = 0, 1, 2, 4, 5
 OPEN, HALFWAY, CLOSED = 1.0, 0.5, 0.0
 IDLE, OPENING = 0, 1  # CoverOperation
 
@@ -46,7 +46,7 @@ def _load(out: Path, protocol: str) -> ctypes.CDLL:
     lib = ctypes.CDLL(str(_build(out, protocol)))
     lib.cover_boot.argtypes = [ctypes.c_float]
     lib.cover_door_state.argtypes = [ctypes.c_int, ctypes.c_float]
-    for name in ("cover_position", "cover_hub_restored"):
+    for name in ("cover_position", "cover_saved", "cover_hub_restored"):
         getattr(lib, name).restype = ctypes.c_float
     return lib
 
@@ -92,6 +92,32 @@ def test_a_door_no_longer_known_ends_the_move(secplus: ctypes.CDLL) -> None:
     assert secplus.cover_operation() == OPENING
     secplus.cover_door_state(DOOR_UNKNOWN, HALFWAY)
     assert (secplus.cover_operation(), secplus.cover_position()) == (IDLE, HALFWAY)
+
+
+def test_an_opening_door_is_no_longer_saved_as_closed(secplus: ctypes.CDLL) -> None:
+    """Saved once, as it starts: the flash is not written for each position of a move."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, CLOSED)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+    secplus.cover_door_state(DOOR_OPENING, HALFWAY)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+    secplus.cover_door_state(DOOR_OPEN, OPEN)
+    assert secplus.cover_saved() == OPEN
+
+
+def test_a_door_no_longer_known_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
+    """No opening duration is learned, so the position is still 0."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, CLOSED)
+    secplus.cover_door_state(DOOR_UNKNOWN, CLOSED)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+
+
+def test_a_closing_door_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPEN, OPEN)
+    secplus.cover_door_state(DOOR_CLOSING, CLOSED)
+    assert secplus.cover_saved() == OPEN
 
 
 def test_first_start_reads_open(secplus: ctypes.CDLL) -> None:
