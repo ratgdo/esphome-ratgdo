@@ -38,7 +38,9 @@ def test_secplus1_held_back_close_is_dropped_for_a_door_that_reads_open(
     """The OPENING was lost. A press would close the door on whoever has just opened it."""
     sp1_delay.opener("STOPPED").closing_delay(9)
     m = sp1_delay.mark()
-    sp1_delay.close().run(5000).opener("OPEN").run(6000)
+    sp1_delay.close().run(5000)
+    set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
+    sp1_delay.opener("OPEN").run(6000)
     assert sp1_delay.presses(m) == 0, sp1_delay.trace(m)
 
 
@@ -49,7 +51,9 @@ def test_secplus1_held_back_close_at_closed_is_dropped_once_the_door_opens(
     """Such as a nightly Close of a door that is closed already."""
     sp1_delay.obstruction_sensor().opener("CLOSED").closing_delay(5)
     m = sp1_delay.mark()
-    sp1_delay.close().run(3000).opener("OPENING").run(5000)
+    sp1_delay.close().run(3000)
+    set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
+    sp1_delay.opener("OPENING").run(5000)
     assert sp1_delay.presses(m) == 0, sp1_delay.trace(m)
 
 
@@ -60,7 +64,9 @@ def test_secplus1_held_back_move_down_is_dropped_once_the_door_opens(
     """With the STOP it planned: the door goes on to the open end."""
     sp1_delay.opener("OPEN").durations(10, 10).opener("STOPPED").closing_delay(5)
     m = sp1_delay.mark()
-    sp1_delay.position(0.2).run(3000).opener("OPENING").run(12000)
+    sp1_delay.position(0.2).run(3000)
+    set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
+    sp1_delay.opener("OPENING").run(12000)
     assert sp1_delay.presses(m) == 0, sp1_delay.trace(m)
 
 
@@ -139,7 +145,9 @@ def test_secplus2_held_back_close_is_dropped_for_a_door_that_reads_open(
     """The OPENING was lost. A press would close the door on whoever has just opened it."""
     sp2_delay.received("STOPPED").closing_delay(9)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(5000).received("OPEN").wait(6000)
+    sp2_delay.close().wait(5000)
+    set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
+    sp2_delay.received("OPEN").wait(6000)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
@@ -150,7 +158,9 @@ def test_secplus2_held_back_close_at_closed_is_dropped_once_the_door_opens(
     """Such as a nightly Close of a door that is closed already."""
     sp2_delay.obstruction_sensor().received("CLOSED").closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(3000).received("OPENING").wait(5000)
+    sp2_delay.close().wait(3000)
+    set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
+    sp2_delay.received("OPENING").wait(5000)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
@@ -161,7 +171,9 @@ def test_secplus2_held_back_move_down_is_dropped_once_the_door_opens(
     """With the STOP it planned: the door goes on to the open end."""
     sp2_delay.received("OPEN").durations(10, 10).received("STOPPED").closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.position(0.2).wait(3000).received("OPENING").wait(12000)
+    sp2_delay.position(0.2).wait(3000)
+    set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
+    sp2_delay.received("OPENING").wait(12000)
     assert sp2_delay.actions(m) == [], sp2_delay.trace(m)
 
 
