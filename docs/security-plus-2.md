@@ -7,6 +7,7 @@ The wall control and the opener share one signal wire and take turns. Each messa
 - [The wires](#the-wires)
 - [The message](#the-message)
 - [Rolling codes](#rolling-codes)
+- [The sender's ID](#the-senders-id)
 - [Commands](#commands)
 - [Example](#example)
 - [Not settled yet](#not-settled-yet)
@@ -60,6 +61,13 @@ Some values need both bytes, such as the number of openings. Those are `byte1` Ã
 - A press of the door button is two messages, a press and a release. A recorded wall control nearly always used the same code for both.
 - The opener can send the same message more than once, about 70 ms apart and with the same code. It can also use that code for different messages in a row.
 
+## The sender's ID
+
+The last 12 bits of the ID can change how other devices react. Two endings are known to matter:
+
+- **`0x539`:** a safe choice for door commands. Some openers [didn't accept every close](https://github.com/ratgdo/esphome-ratgdo/issues/89) from other endings.
+- **`0x908`:** an ending that wall controls use, and the better choice for light commands. On a LiftMaster 8550, a light command from an ID ending in `0x539` made the wall control [stop showing the right lock state](https://github.com/ratgdo/esphome-ratgdo/pull/1064).
+
 ## Commands
 
 "To opener" is sent by a wall control or a device acting like one. "From opener" is sent by the opener. Values that aren't listed are 0 or not known to matter. Not every opener has every feature.
@@ -95,7 +103,7 @@ The rest is in single bits of `byte1` and `byte2`:
 | `byte2` `0x02` | The light is on |
 | `byte2` `0x20` | Learn mode is on |
 
-The beam bit can be about 4 seconds late.
+The beam bit can be about 4 seconds late. It can also say blocked with nothing in the way: after the opener restarts, until the door has closed once, and while the door moves on the battery.
 
 ### Door
 
@@ -118,8 +126,8 @@ Some openers ignore a close when no obstruction sensors are connected, and some 
 
 | Command | Meaning | Direction | Values |
 | --- | --- | --- | --- |
-| `0x084` | The beam changed | From opener | `byte2`: `0x08` when it breaks, `0x01` once it has been broken for about 4 seconds, 0 when it clears |
-| `0x085` | Follows `0x084` | From opener | `byte2`: `0x20` if the opener refused to close because the beam was blocked |
+| `0x084` | The beam changed | From opener | `byte2`: `0x08` when it breaks, `0x01` once it has been broken for about 4 seconds, both (`0x09`) if it breaks again then, 0 when it clears |
+| `0x085` | Follows `0x084` | From opener | `byte2`: `0x20` if the opener refused to close because the beam was blocked. It stays set until the door has closed |
 
 Some openers send 0 in `0x084` both when the beam breaks and when it clears.
 
@@ -186,7 +194,7 @@ The opener sends `0x0a0` itself when the countdown starts, and again about 10 se
 
 The numbers in `0x30d` are one lower than in `0x307`, so 0 erases the remotes. No command is known that erases everything at once.
 
-The count of wall controls may include other devices on the wires, such as a ratgdo. One opener with a single known wall control and a ratgdo reports 2, but this isn't proven, and [other reports](https://github.com/ratgdo/esphome-ratgdo/issues/266) don't all fit it.
+The count of wall controls may include other devices on the wires, such as a ratgdo. One opener with a single known wall control and a ratgdo reports 2. But another opener's count [didn't change](https://github.com/ratgdo/esphome-ratgdo/pull/1064) when it got messages from a new ID, so this isn't settled.
 
 ## Example
 
