@@ -260,8 +260,9 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
       return;
     }
-    // ratgdo's own, so with the beam blocked it leaves a door that opens. By the time the press goes out the door can
-    // be at the top, where it would close it. With a command behind the STOP, beam_rules_out() holds it back already
+    // ratgdo's own: with the beam blocked it is not sent to a door that opens, which can be at the top, unreported,
+    // where it would close it. Not with a command behind the STOP: beam_rules_out() holds that back already, and
+    // door_state_changed_() would drop the command if someone stops the door first
     door.correcting_ |= closes || !command_waits(door.parent_()->door_pending_);
     door.ask_after_release_();
     door.toggle_door_(DoorAction::STOP);
