@@ -311,10 +311,57 @@ def test_only_a_device_that_says_goodbye_restarted(monkeypatch, capsys, expected
     assert end in capsys.readouterr().out.splitlines()[-1]
 
 
+def travel_client(counts):
+    """Each press of a travel button reports the next list of encoder values."""
+    client = FakeClient(entities=[*ENTITIES, "enc_fwd", "enc_back"])
+
+    def press(key):
+        client.sent.append(f"press {client.entities[key].object_id}")
+        for value in counts.pop(0):
+            client.on_state(SimpleNamespace(key=1, state=value))
+
+    client.button_command = press
+    return client
+
+
+@pytest.mark.parametrize(
+    ("plan", "counts", "missed"),
+    [
+        ("fwd", [[]], "fwd"),
+        ("fwd,up", [[]], "fwd"),
+        ("fwd,reset", [[], [0.0]], "fwd"),
+        ("fwd,back", [[-118.0], []], "back"),
+        ("fwd,back", [[], [-118.0]], "fwd"),
+    ],
+)
 def test_a_fake_travel_that_the_encoder_never_counted_is_incomplete(
-    monkeypatch, capsys
+    monkeypatch, capsys, plan, counts, missed
 ):
-    client = FakeClient(entities=[*ENTITIES, "enc_fwd"])
+    client = travel_client(counts)
+    client.entities.append(
+        SimpleNamespace(
+            object_id=drive.ENTITY["reset"], key=len(client.entities), options=[]
+        )
+    )
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, plan))
+    assert f"counted no step of the fake travel {missed}\n" in capsys.readouterr().out
+
+
+def test_fake_travels_that_count_pass(monkeypatch):
+    client = travel_client([[-118.0], [-117.0]])
+    asyncio.run(run_plan(monkeypatch, client, "fwd,back"))
+
+
+def test_the_first_encoder_report_is_no_fake_travel(monkeypatch, capsys):
+    client = travel_client([[-117.0]])
+    subscribe = client.subscribe_states
+
+    def without_encoder(cb):
+        subscribe(lambda s: cb(s) if s.key != 1 else None)
+        client.on_state = cb
+
+    client.subscribe_states = without_encoder
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "fwd"))
     assert "counted no step" in capsys.readouterr().out

@@ -91,6 +91,8 @@ ENTITY = {
 STEP_VERBS = {"dn", "up"}
 # Verbs that change the encoder count other than by single steps
 ENCODER_VERBS = {*BURSTS, "rev", "reset"}
+# Verbs that move the count themselves
+COUNT_VERBS = {*BURSTS, *STEP_VERBS, "reset"}
 # Verbs that can set the door moving; a plan that fails after one sends Stop
 DOOR_VERBS = {"open", "close", "pos", "toggle"}
 # Buttons that pulse the door; press= of any other button is not a door command
@@ -220,7 +222,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
     action_verbs: list[str] = []  # the action each of those lines names, in order
-    burst_counts = [None]  # encoder changes since the plan's first fake travel
+    # Each fake travel's own encoder changes, up to the next verb that moves the count
+    travels: list[dict] = []
     door_ops: list[
         str
     ] = []  # the cover's operation after each of those changes, in order
@@ -259,8 +262,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         track.update(moved=True, stop=None, reversal=False, want=None)
             state[obj] = value
             if obj == "encoder":
-                if burst_counts[0] is not None:
-                    burst_counts[0] += 1
+                # The first report only says where the count stands
+                if travels and travels[-1]["open"] and "encoder_start" in state:
+                    travels[-1]["changes"] += 1
                 state.setdefault("encoder_start", value)
             saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
@@ -465,8 +469,10 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"CHECK {shown()}")
-        if burst_counts[0] == 0:
-            raise RunFailed("the encoder counted no step of the fake travels")
+        if still := [t["text"] for t in travels if not t["changes"]]:
+            raise RunFailed(
+                f"the encoder counted no step of the fake travel {', '.join(still)}"
+            )
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
                 "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
@@ -574,13 +580,15 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         "end_acts": None,
                     }
                 )
+            if travels and verb in COUNT_VERBS:
+                travels[-1]["open"] = False
+            if verb in BURSTS:
+                travels.append({"text": step.text, "changes": 0, "open": True})
             if verb in ("open", "close", "stop"):
                 door_command(client, key["door"], verb)
             elif verb == "pos":
                 client.cover_command(key["door"], position=int(value) / 100)
             elif verb in BUTTONS or verb in BURSTS:
-                if verb in BURSTS and burst_counts[0] is None:
-                    burst_counts[0] = 0
                 if verb == "restart":
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
