@@ -462,6 +462,13 @@ def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> N
     assert garage.songs_in(10_000) == 0
 
 
+def test_the_closing_delay_beeps_with_beep_on_arrival_off(garage: Garage) -> None:
+    """The switch is for a car that arrives; the warning before the door closes stays."""
+    garage.firmware.beep_on_arrival(False)
+    garage.opened().closes_after(10)
+    assert garage.songs_in(9900) == 4
+
+
 @pytest.mark.parametrize(
     ("delay", "songs"), [(11, 0), (20, 1)], ids=["delay_over", "delay_still_on"]
 )
