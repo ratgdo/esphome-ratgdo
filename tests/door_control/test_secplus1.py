@@ -28,6 +28,9 @@ from .door import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+# Answers of openers whose door is at rest at CLOSED
+CLOSED_AS_001 = pytest.mark.parametrize("resp", [0x51, 0xB1])
+
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
     sp1.opener("CLOSED")
@@ -50,9 +53,16 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
     assert sp1.states(m) == ["OPENING"]
 
 
-@pytest.mark.parametrize("resp", [0x51, 0xB1])
+@CLOSED_AS_001
+def test_closed_at_rest_as_001_after_boot(sp1: Door, resp: int) -> None:
+    """Some openers report closed at rest with low bits 001, also as the first answer (#582)."""
+    sp1.status(resp).status(resp)
+    assert sp1.state == "CLOSED"
+
+
+@CLOSED_AS_001
 def test_closed_at_rest_as_001_or_101(sp1: Door, resp: int) -> None:
-    """Some openers at rest at CLOSED answer now with low bits 001, now with 101 (#582)."""
+    """The same opener sometimes answers with low bits 101 instead: the door stays CLOSED (#582)."""
     as_101 = resp | 0x04
     sp1.status(as_101).status(as_101)
     set_up(sp1, sp1.state == "CLOSED")
