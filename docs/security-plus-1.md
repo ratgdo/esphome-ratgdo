@@ -43,7 +43,7 @@ The last three bits of the answer to `0x38` are the door:
 
 | Last three bits | Door | Answers seen |
 | --- | --- | --- |
-| `000` (0) | Stopped, for example for a moment when something blocks it | `0x80` |
+| `000` (0) | Stopped, for example for a moment when something blocks it | `0x80`, and `0x30`, which is [also a button](#not-settled-yet) |
 | `001` (1) | Opening | `0x01`, `0x11` |
 | `010` (2) | Open | `0x52`, `0x12` |
 | `100` (4) | Closing | `0x04`, `0x14` |
@@ -83,7 +83,7 @@ With the remotes allowed, recorded answers are `0x58` with the light off and `0x
 
 A digital wall control sends these by itself when someone presses a button. Plain push buttons and remotes send no message on the wires, so what they do only shows up in the opener's next answers.
 
-Every press needs its release before the next press. Otherwise the opener can take two presses for one long one.
+Every press needs its release before the next press. Otherwise the opener can take two presses for one long one. ratgdo sends the door's release 0.5 seconds after the press, and the light's after 0.25 and again after 0.5 seconds.
 
 **Door:** what a press does depends on the door:
 
@@ -115,11 +115,11 @@ Every press needs its release before the next press. Otherwise the opener can ta
 | `0x3A` | The light and the lock, as above |
 | `0x39` | The beam, as above |
 
-None of these say whether the door is open or closed. A device can add its own `0x38`, but not every opener answers it then. [One](https://github.com/ratgdo/esphome-ratgdo/issues/723) never did, and the wires went quiet for about 4 seconds after each try.
+None of these say whether the door is open or closed. A device can add its own `0x38` now and then, but not every opener answers it then. [One](https://github.com/ratgdo/esphome-ratgdo/issues/723) never did, and the wires went quiet for about 4 seconds after each try.
 
 **Plain push buttons** ask nothing. With one of those, or with nothing on the wall, a device has to ask the questions itself.
 
-Only one device should ask. When two did, their messages collided, and [doors were reported moving by themselves](https://github.com/ratgdo/esphome-ratgdo/issues/311).
+Only one device should ask the whole set over and over. When two did, their messages collided, and [doors were reported moving by themselves](https://github.com/ratgdo/esphome-ratgdo/issues/311).
 
 ## Example
 
