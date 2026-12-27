@@ -131,7 +131,8 @@ concept DoorProtocolContract =
       // that the opener does not know of the move, and it counts as manual operation
       requires std::same_as<decltype(T::REPORT_WAIT_MS), const uint32_t>;
       typename std::integral_constant<uint32_t, T::REPORT_WAIT_MS>;
-      // Whether correct_direction() ever sends the command again: a RETRY_ DoorPending
+      // Whether correct_direction() can set a RETRY_ DoorPending, to send the command again. With false
+      // door_at_rest_() does not look for one
       requires std::same_as<decltype(T::CORRECTS_DIRECTION), const bool>;
       typename std::bool_constant<T::CORRECTS_DIRECTION>;
       // Something reports a door that stopped mid-travel; otherwise (limit switches) the end of
