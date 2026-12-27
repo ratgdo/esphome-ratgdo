@@ -243,9 +243,14 @@ def discard(directory: Path, label: str) -> tuple[Path, Path]:
 
 
 def run_step(
-    args: argparse.Namespace, erase: bool, name: str, seconds: int, label: str
+    args: argparse.Namespace,
+    erase: bool,
+    name: str,
+    seconds: int,
+    label: str,
+    log: Path,
+    capture: Path,
 ) -> None:
-    log, capture = discard(args.dir, label)
     result = wait_for_image(args.dir, name, args.wait)
     # Shows an image from an earlier build, for a chain that started before its own
     say(f"step {label} flashes {result['image']}, built {result['built']}")
@@ -297,13 +302,12 @@ def run(args: argparse.Namespace) -> list[str]:
                 while label in labels:
                     n += 1
                     label = f"{name}-{n}"
-                before = labels[-1] if labels else ""
                 labels.append(label)
+                paths = discard(args.dir, label)
                 try:
-                    if how == "over" and before in failed:
-                        discard(args.dir, label)
-                        raise RuntimeError(f"skipped, {before} before it failed")
-                    run_step(args, how == "erase", name, seconds, label)
+                    if how == "over" and labels[-2] in failed:
+                        raise RuntimeError(f"skipped, {labels[-2]} before it failed")
+                    run_step(args, how == "erase", name, seconds, label, *paths)
                     say(f"step {label} finished")
                 except WrongBoard as err:
                     raise SystemExit(

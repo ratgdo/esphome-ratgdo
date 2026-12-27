@@ -163,7 +163,8 @@ row where nobody touches the door: there the Close must still go out.
 | First press missed | Close, missed; Close again, held; then the remote opens | no press, ends OPEN |
 | Limit switches | down and up again before CLOSED; stopped partway, then opened, delay 12 s | no press, ends OPEN |
 | Position move held | to 30 %, opened with a remote, then an Open | no press and no STOP; the Open runs to the end |
-| Toggle and Close | each replaces the other, at OPEN and while a remote opens the door | the last one counts |
+| Close, then Toggle | at OPEN, and while a remote opens the door | the Toggle calls the Close off, no press |
+| Toggle, then Close | the same two | at OPEN one press after a new delay; opened with a remote no press |
 | Closed with a remote | still closing as the delay ends, and CLOSED before | no press |
 | Switch that lets go | at OPEN, off for 300 and 800 ms with a Close held | say what each build does; at 800 ms it is a known limit |
 | Restart during the delay | 2 s into it | no press after the boot |
@@ -219,8 +220,9 @@ Row design:
 
 - **First press missed, then the door moves from a remote**, dry contact with an encoder: `fk::ignore_presses(1)`, an Open or
   Close from partway, and 5 and 60 s later the door starts the other way by itself. It must run to its end with no press.
-  Controls, which must still be turned: a door that starts the wrong way 0.6, 1.9 and 2.3 s after the command, and one that
-  turns 0.8 s after it started right. `main` before ratgdo/esphome-ratgdo#1216 stops the remote's move and turns the door.
+  Controls, which must still be turned: a door that starts the wrong way 0.6 and 1.9 s after the command, and one that
+  turns 0.8 s after it started right. A start 2.3 s after it is left alone, a known limit. `main` before
+  ratgdo/esphome-ratgdo#1216 stops the remote's move and turns the door.
 - **First press missed, then a second command** (Stop, the opposite one, the same one) at 0.5 s, with the beam clear and
   blocked, and with an opener that ignores the beam and one that refuses to close. List every pulse and which way the
   door starts.
@@ -287,7 +289,7 @@ on a board whose code differs.
 
 1. Build both sides from the same ESPHome and the same yamls. When the base lacks a yaml change the PR's
    branch already has, use the PR's yamls on both sides. Compare a stacked PR with its parent's head.
-   Build both from the same folder names too, as paths end up in the image.
+   Build at the same path (SKILL.md, "Reporting"), as paths end up in the image.
 2. `scripts/compare_code.py A B`. "identical" ends it for that variant.
 3. Otherwise `scripts/function_diff.py A B`, and read every function it lists with `--show`. Explain each
    changed value under `constants` too: most are log line numbers, but a timeout or a command looks the same.
@@ -934,9 +936,8 @@ pulses under about 5 µs, or widths that must be exact to less than 0.1 ms on ev
   | interrupts off, or inside an interrupt handler | 8.3 to 8.4 s | 15 ms | hardware watchdog |
   | interrupts on | 1.9 to 3.1 s | 15 ms | software watchdog |
 
-  Hang it at a LOW bit and between two bytes too: TX must stay LOW. Run once with a pull-up to show that the chip drives
-  the LOW. After a hardware watchdog reset nothing drives TX until the UART setup, on any build. For normal use check every
-  bit's edges, the longest HIGH (4.17 ms at 1200 baud), and with a counter build how often the timer was armed and fired
+  Hang it at a LOW bit and between two bytes too: TX must stay LOW. After a hardware watchdog reset nothing drives TX
+  until the UART setup, on any build. For normal use check every bit's edges, the longest HIGH (4.17 ms at 1200 baud), and with a counter build how often the timer was armed and fired
   (0 times). For Wi-Fi load, let a second API client ask for the device info up to 20 times a second.
 - **Let the board run for 65 s before the first forced crash after an OTA.** Under 60 s a crash can bring the old image
   back. Set `safe_mode: num_attempts: 200`, or ten crashes in a row can end in safe mode (SKILL.md, "Invalid runs").

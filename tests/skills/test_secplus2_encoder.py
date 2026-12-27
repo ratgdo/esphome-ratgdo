@@ -1149,11 +1149,11 @@ class FakeClient:
 
 
 @pytest.mark.parametrize(
-    ("drops", "goodbye", "restarted"),
+    ("drops", "goodbye", "proven"),
     [(True, True, True), (True, False, False), (False, True, False)],
 )
 def test_restart_marks_its_own_drop_before_pressing(
-    tmp_path, monkeypatch, drops, goodbye, restarted
+    tmp_path, monkeypatch, drops, goodbye, proven
 ):
     run = new_run(tmp_path)
     dev = run.a
@@ -1181,8 +1181,8 @@ def test_restart_marks_its_own_drop_before_pressing(
         # a reopen task left over from an earlier drop must not race restart's own open()
         stale = asyncio.get_running_loop().create_task(asyncio.sleep(3600))
         dev.reopening = stale
-        await dev.restart()
-        return old, stale
+        said_goodbye = await dev.restart()
+        return old, stale, said_goodbye
 
     real_sleep = asyncio.sleep
     monkeypatch.setattr(run.b, "action", fake_action)
@@ -1193,14 +1193,14 @@ def test_restart_marks_its_own_drop_before_pressing(
         await real_sleep(0)
 
     monkeypatch.setattr(drv.asyncio, "sleep", short_sleep)
-    old, stale = asyncio.run(main())
+    old, stale, said_goodbye = asyncio.run(main())
     run.f.close()
     assert fake_calls == [("ratgdo_reset", [])]
     assert old.pressed == [(9, True)]
     assert old.disconnected
     assert stale.cancelled()
     assert opens == [60]
-    assert dev.restarted is restarted  # its own disconnect is no goodbye of the device
+    assert said_goodbye is proven  # its own disconnect is no goodbye of the device
     assert not dev.closing
     assert not any("connection lost" in e[3] for e in run.events)
 
@@ -1824,7 +1824,7 @@ def test_the_restart_case_records_its_boot(
 
     async def restart():
         calls.append("restart")
-        run.a.restarted = capture
+        return capture
 
     async def sleep(seconds):
         calls.append(seconds)

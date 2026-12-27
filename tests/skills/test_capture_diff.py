@@ -202,6 +202,16 @@ def test_a_restart_row_needs_a_boot_of_its_own(diff, line):
     assert code == 2 and "Z2 Restart, light on' is void, it names a restart" in out
 
 
+def test_only_a_proof_for_restarts_replaces_the_boot_check(diff):
+    row = ROWS.replace("Z2 busy line", "Z2 Restart, light on")
+    counted = row.replace("[W][ratgdo:1]", "app up=900 ms boots=2\n[W][ratgdo:1]")
+    assert diff(counted, counted, "--proof", "Restart=boots=2", end="DONE")[0] == 0
+    code, out = diff(row, row, "--proof", "Restart=boots=2", end="DONE")
+    assert code == 2 and "no line matches 'boots=2'" in out
+    code, out = diff(counted, counted, "--proof", "Z2=boots=2", end="DONE")
+    assert code == 2 and "shows no boot" in out
+
+
 def test_what_sets_up_the_next_row_proves_nothing(diff):
     marked = ROWS.replace(
         "[I][fk:1]: [120]", "[I][fk:1]: [110] ===== SETUP\n[I][fk:1]: [120]"

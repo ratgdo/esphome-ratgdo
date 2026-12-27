@@ -20,7 +20,8 @@ so put `===== SETUP` before what sets up the next one: its lines belong to no ro
 Two rows whose stimulus never acted say the same: nothing. A row with no --only line is void unless it is a case that
 passed or --proof shows its stimulus: `--proof 'beam=BEAM .*blocked'` wants a line that matches
 `BEAM .*blocked` in every row whose name matches `beam`. Name one for each stimulus the rows send. A row with "restart"
-or "reboot" in its name is void without a line of that boot, so take those captures over serial.
+or "reboot" in its name is void without a line of that boot, unless a --proof whose ROW names it too says what
+proves it: `--proof 'restart=boots=2'`.
 
 Exit 0 when the lines are the same, 1 when they differ, 2 when a capture is unreadable, empty or cut off, or a row
 is void.
@@ -50,7 +51,7 @@ NOT_PASSED = re.compile(r"\bEND (?:FAIL|incomplete)\b")
 ROW = re.compile(r"===== (.+)|\bH MARK CASE (\S+)")
 # Marks around the rows, not rows of their own
 NOT_A_ROW = {"START", "SETUP", "END", "DONE"}
-RESTART = re.compile(r"\b(?:restart|reboot)", re.IGNORECASE)
+RESTART = re.compile("restart|reboot", re.IGNORECASE)
 BOOT = re.compile(r"\brst:0x|Rebooting safely|setup\(\) finished")
 RUN_START = re.compile(r"\bRUN START$")
 ROWS_START = re.compile(r"===== START(?:\x1b\[0m)?$")
@@ -105,9 +106,14 @@ def split_rows(lines: list[str]) -> list[tuple[str, str | None, list[str]]]:
 
 def check_row(path: Path, name: str, body: list[str], only, proofs) -> None:
     """Exits 2 when the row shows no sign of its stimulus."""
-    if RESTART.search(name) and not any(BOOT.search(line) for line in body):
+    named = [(which, proof) for which, proof in proofs if which.search(name)]
+    wanted = [proof for _, proof in named]
+    if (
+        RESTART.search(name)
+        and not any(RESTART.search(which.pattern) for which, _ in named)
+        and not any(BOOT.search(line) for line in body)
+    ):
         fail(f"{path}: row {name!r} is void, it names a restart and shows no boot")
-    wanted = [proof for which, proof in proofs if which.search(name)]
     for proof in wanted:
         if not any(proof.search(line) for line in body):
             fail(f"{path}: row {name!r} is void, no line matches {proof.pattern!r}")

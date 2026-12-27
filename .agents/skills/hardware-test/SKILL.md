@@ -78,8 +78,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - Compile one image at a time, under a lock that covers every session on the machine: two ESP8266 compiles
   at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
   download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
-- Check before the run that every image logs the entity its rows judge, at the log level it is built with: beam rows once
-  ran twice, as the first images did not log the beam. `bench_chain.py build --has TEXT` fails an image without the text.
+- Give `bench_chain.py build --has TEXT` the log text that the rows are judged by: an image without it fails there.
 - Limit any other heavy job while a bench run shares the machine: one that used up the memory got a bench run
   killed. The host tests are the usual one, since each pytest process compiles every variant, one compiler per
   core. Run them as one process, or build the variants once into a shared folder with `build()` from
@@ -159,11 +158,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
    no longer turned a closing door.
    Fail a row unless the device logged every stimulus the row meant to send, and at least one: two builds that both
    sat idle match. `capture_diff.py --proof ROW=REGEX` calls such a row void.
-   A restart is a stimulus too: the row must show a boot of its own (`rst:0x`, `Rebooting safely` or `setup() finished`; over
-   the API, `boots=` of `templates/boot_proof.yaml` one higher). In two rounds for one PR the control never restarted.
-   `capture_diff.py` refuses a row named for a restart without one of the first three.
-   Count only what lies between the row's own start and end, not from the start of the log: one row listed 28 triggers,
-   and 2 were its own. Close a row with `===== SETUP` before the set-up of the next one.
+   A restart is a stimulus too: its row must show a boot of its own, and `capture_diff.py` refuses one without it.
+   Count only what lies between a row's own start and end, and mark `===== SETUP` before the set-up of the next one.
    Judge the position during a move, not only at its end: the opener's end report puts a wrong one right
    (`scripts/move_check.py`; `drive.py` does it by itself, and ends incomplete when no move could be judged, unless
    the plan runs with `--no-position-check`).
@@ -230,7 +226,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   `pinMode(13, OUTPUT); digitalWrite(13, LOW);` (D7) in a late `on_boot`. Held low, a Close on Security+
   2.0, or on dry contact without a close output, goes out as a TOGGLE, and only from OPEN or STOPPED: pulse it
   for rows that need a real CLOSE.
-- "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs `Rebooting safely` instead.
+- "No reboot seen" on an ESP8266 because the script looked for `rst:0x`: it logs other lines. `BOOT` in
+  `capture_diff.py` has them.
 - The fake door hit the end of its range before the event under test (the encoder stop came before the
   position timer, or the move ended at a limit), so a different code path ran.
 - A Home Assistant Stop sent before the device reported OPENING or CLOSING: the firmware answers

@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import time
 
-from _api import NO_GOODBYE, connect, door_state, log_text
+from _api import Link, connect, door_state, log_text
 from aioesphomeapi import LogLevel
 
 
@@ -30,18 +30,9 @@ async def run(args: argparse.Namespace) -> None:
             out.write(msg + "\n")
             out.flush()
 
-        # Any drop of the connection in use counts: a reboot closes it with expected=True too, and the
-        # capture ends before this script disconnects
-        dropped = asyncio.Event()
-
-        said_goodbye = False
-
-        async def on_stop(expected: bool) -> None:
-            nonlocal said_goodbye
-            said_goodbye = expected
-            dropped.set()
-
-        client = await connect(args.host, args.key, on_stop=on_stop)
+        # Any drop of the connection in use counts: the capture ends before this script disconnects
+        link = Link()
+        client = await connect(args.host, args.key, on_stop=link.on_stop)
         if args.restart:
             # The press is only proven when the connection it was sent on drops; a reboot fast enough
             # to finish between two probes is still seen this way
@@ -49,19 +40,11 @@ async def run(args: argparse.Namespace) -> None:
             restart = next((e.key for e in ents if e.object_id == "restart"), None)
             if restart is None:
                 raise SystemExit("the build has no Restart button; --restart needs one")
-            client.button_command(restart)
-            try:
-                await asyncio.wait_for(dropped.wait(), 30)
-            except TimeoutError:
-                raise SystemExit(
-                    "the device never dropped the connection after the restart press"
-                ) from None
-            if not said_goodbye:
-                raise SystemExit(NO_GOODBYE)
+            await link.restart(client, restart)
             ev("connection dropped after restart")
             await asyncio.sleep(2)
-            dropped.clear()
-            client = await connect(args.host, args.key, on_stop=on_stop)
+            link = Link()
+            client = await connect(args.host, args.key, on_stop=link.on_stop)
             ev("reconnected after restart")
         info = await client.device_info()
         ev(f"DEVICE {info.esphome_version} {info.compilation_time}")
@@ -102,8 +85,8 @@ async def run(args: argparse.Namespace) -> None:
             on_log, log_level=LogLevel.LOG_LEVEL_DEBUG, dump_config=True
         )
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(dropped.wait(), 15)
-        if dropped.is_set():
+            await asyncio.wait_for(asyncio.shield(link.ended), 15)
+        if link.ended.done():
             ev("DISCONNECTED before the 15 s capture ended; the snapshot is incomplete")
             raise SystemExit(1)
         await client.disconnect()

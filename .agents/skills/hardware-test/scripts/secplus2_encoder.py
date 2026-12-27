@@ -828,7 +828,6 @@ class Dev:
         self.st = {}
         self.connected = False
         self.said_goodbye = False  # the device closed the last connection itself
-        self.restarted = False  # it did so after the last restart()
         self.closing = False  # set before this script's own disconnect
         self.reopening = None
         # False while ratgdo's Log level select is known not to be Verbose
@@ -917,8 +916,8 @@ class Dev:
             self.run.ev(self.tag, "API", "reconnected")
             return
 
-    async def restart(self) -> None:
-        """Press Restart and connect again once the device is back."""
+    async def restart(self) -> bool:
+        """Press Restart and connect again once the device is back; whether it closed the connection itself."""
         await self.require_connected("button Restart")
         if self.tag == "A":
             # no reply to an earlier query may reach the restarting board
@@ -940,7 +939,7 @@ class Dev:
             self.run.state_since = len(self.run.events)
         await asyncio.sleep(3)
         # read before this script's own disconnect, which looks the same
-        self.restarted = self.said_goodbye
+        said_goodbye = self.said_goodbye
         with contextlib.suppress(Exception):
             await self.c.disconnect()
         self.connected = False
@@ -956,6 +955,7 @@ class Dev:
             raise SetupError(
                 f"{self.tag}: Log level did not go to Verbose after Restart"
             )
+        return said_goodbye
 
     async def wait_connected(self, timeout: float = 60) -> bool:
         end = time.time() + timeout
@@ -2064,8 +2064,7 @@ class Run:
                         f"serial capture failed / not one full boot (exit={returncode}, lines={len(lines)})"
                     )
             else:
-                await self.a.restart()
-                if not self.a.restarted:
+                if not await self.a.restart():
                     raise SetupError(NO_GOODBYE)
                 await asyncio.sleep(40)
         elif case == "closed":

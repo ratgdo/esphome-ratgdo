@@ -48,7 +48,7 @@ import re
 import time
 
 from _api import (
-    NO_GOODBYE,
+    Link,
     RunFailed,
     connect,
     door_command,
@@ -159,21 +159,15 @@ async def run(args: argparse.Namespace) -> None:
 
 
 async def drive_plan(args: argparse.Namespace, ev) -> None:
-    dropped = asyncio.Event()
+    link = Link()
     restarting = False
 
     closing = False  # set before this script's own disconnect; a device reboot also reports expected=True
 
-    said_goodbye = (
-        False  # the device closed the connection itself, as it does before a reboot
-    )
-
     async def on_stop(expected: bool) -> None:
-        nonlocal said_goodbye
         if closing:
             return
-        said_goodbye = expected
-        dropped.set()
+        await link.on_stop(expected)
         if not restarting:
             ev("DISCONNECTED (unexpected)")
 
@@ -226,8 +220,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
     action_verbs: list[str] = []  # the action each of those lines names, in order
-    encoder_changes = [0]
-    before_bursts = [None]  # that count when the plan's first fake travel was sent
+    burst_counts = [None]  # encoder changes since the plan's first fake travel
     door_ops: list[
         str
     ] = []  # the cover's operation after each of those changes, in order
@@ -266,7 +259,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         track.update(moved=True, stop=None, reversal=False, want=None)
             state[obj] = value
             if obj == "encoder":
-                encoder_changes[0] += 1
+                if burst_counts[0] is not None:
+                    burst_counts[0] += 1
                 state.setdefault("encoder_start", value)
             saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
@@ -416,7 +410,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         for _ in range(24):
             await asyncio.sleep(0.25)
         operation = state.get("door", (0, "IDLE"))[1]
-        if dropped.is_set():
+        if link.ended.done():
             ev(
                 "WARNING: the connection dropped while watching the Stop; the door state is unknown; check it"
             )
@@ -471,7 +465,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"CHECK {shown()}")
-        if before_bursts[0] == encoder_changes[0]:
+        if burst_counts[0] == 0:
             raise RunFailed("the encoder counted no step of the fake travels")
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
@@ -535,7 +529,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         for step in args.steps:
             if step.gap_ms:
                 await asyncio.sleep(step.gap_ms / 1000)
-            if dropped.is_set():
+            if link.ended.done():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
             operation = state.get("door", (0, "IDLE"))[1]
@@ -585,30 +579,22 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             elif verb == "pos":
                 client.cover_command(key["door"], position=int(value) / 100)
             elif verb in BUTTONS or verb in BURSTS:
-                if verb in BURSTS and before_bursts[0] is None:
-                    before_bursts[0] = encoder_changes[0]
+                if verb in BURSTS and burst_counts[0] is None:
+                    burst_counts[0] = 0
                 if verb == "restart":
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
-                    if dropped.is_set():
+                    if link.ended.done():
                         raise RunFailed(
                             "connection lost before the restart; no current state"
                         )
                     end_checks()
-                client.button_command(key[ENTITY[verb]])
-                if verb == "restart":
                     restarting = True
                     ev("SENT restart")
-                    try:
-                        await asyncio.wait_for(dropped.wait(), 30)
-                    except TimeoutError:
-                        raise SystemExit(
-                            "the device never dropped the connection after restart"
-                        ) from None
-                    if not said_goodbye:
-                        raise SystemExit(NO_GOODBYE)
+                    await link.restart(client, key["restart"])
                     ev("END restarted (connection dropped)")
                     return
+                client.button_command(key[ENTITY[verb]])
             elif verb == "press":
                 client.button_command(key[value])
             elif verb in ("rev", "soft"):
@@ -654,7 +640,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         # The settle and the final check stay inside the guard: Ctrl-C or a failed check here
         # still stops a door the plan set moving
         await asyncio.sleep(args.settle)
-        if dropped.is_set():
+        if link.ended.done():
             raise RunFailed("connection lost; no current state")
         end_checks()
     except BaseException:  # includes CancelledError and KeyboardInterrupt
@@ -663,7 +649,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                 f"WARNING: {obj} is left at {state.get(obj)} (was {before}); it is saved on the device,"
                 " set it back"
             )
-        if track["moved"] and dropped.is_set():
+        if track["moved"] and link.ended.done():
             ev("NOT SENT stop: the connection had already dropped; check the door")
         elif track["moved"]:
             try:

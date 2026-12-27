@@ -72,6 +72,8 @@ def no_waits(monkeypatch):
 
 def run(monkeypatch, tmp_path, client, restart=False):
     async def fake_connect(host, key, timeout=60, on_stop=None):
+        # a second connection must not share the first one's end
+        assert client.on_stop is None or client.on_stop.__self__ is not on_stop.__self__
         client.on_stop = on_stop
         return client
 
