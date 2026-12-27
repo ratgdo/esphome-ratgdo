@@ -75,7 +75,7 @@ template<typename Host> bool Secplus2Ttc<Host>::ttc_limit_allowed_or_warn_() {
   if (door != DoorState::CLOSED) {
     why = LOG_STR("the door is ");
     detail = LOG_STR_ARG(DoorState_to_string(door));
-  } else if (this->host_()->door_busy_()) {
+  } else if (ratgdo->door_command_pending() || this->host_()->door_command_in_flight_()) {
     why = LOG_STR("a door command is waiting to go out");
   } else if (*ratgdo->motor_state == MotorState::ON) {
     // Only adds to the rest: not every opener sends MOTOR_ON

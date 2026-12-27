@@ -59,16 +59,17 @@ void Secplus2::sync_helper_() {
   }
 
   // Still not synced at the last retry: notify failure
-  if (this->sync_retries_ == SYNC_RETRIES) {
+  const uint8_t retries = this->door_flags_.sync_retries;
+  if (retries == SYNC_RETRIES) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
     this->ratgdo_->sync_failed();
     return;
   }
   uint32_t delay_ms = SYNC_DELAY_START_MS;
-  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= this->sync_retries_; i += SYNC_RETRIES_PER_DELAY) {
+  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= retries; i += SYNC_RETRIES_PER_DELAY) {
     delay_ms += delay_ms / 2;
   }
-  this->sync_retries_++;
+  this->door_flags_.sync_retries = retries + 1;
   // Capture only this so the callback stays within the scheduler's inline storage
   this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
 }
@@ -147,12 +148,12 @@ bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
 
   while (micros() - now < LINE_QUIET_US) {
     if (rx_pin->digital_read()) {
-      return false;  // a collision: Secplus2Door retries on a later loop()
+      return false;  // a collision: Secplus2Transmit retries on a later loop()
     }
     delayMicroseconds(LINE_CHECK_US);
   }
 
-  // Encoded now, with the code Secplus2Door picked as it goes out
+  // Encoded now, with the code Secplus2Transmit picked as it goes out
   WirePacket packet;
   this->encode_packet_(cmd, rolling_code, packet);
   this->print_packet_(LOG_STR("Sending packet"), packet);
@@ -176,9 +177,10 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 }  // namespace esphome::ratgdo::secplus2
 
 #define RATGDO_IMPL
-// Secplus2's command queue, door commands and packet handling (secplus2_command_queue.h,
-// secplus2_door.h); they use TAG above
+// Secplus2's command queue and sending, door commands and packet handling (secplus2_command_queue.h,
+// secplus2_transmit.h, secplus2_door.h); they use TAG above
 #include "secplus2_command_queue_impl.h"
+#include "secplus2_transmit_impl.h"
 #include "secplus2_door_impl.h"
 // Secplus2's packet reader (secplus2_receive.h)
 #include "secplus2_receive_impl.h"
@@ -186,6 +188,7 @@ void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id;
 
 namespace esphome::ratgdo::secplus2 {
 template class Secplus2Door<Secplus2>;
+template class Secplus2Transmit<Secplus2>;
 template class Secplus2Receive<Secplus2>;
 template class Secplus2Ttc<Secplus2>;
 }  // namespace esphome::ratgdo::secplus2
