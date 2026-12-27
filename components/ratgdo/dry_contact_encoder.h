@@ -23,6 +23,7 @@ namespace esphome::ratgdo::dry_contact {
 class DryContactEncoder : public NoPressPlanning {
  public:
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = true;
+  static constexpr bool CORRECTS_DIRECTION = true;
   // Its stopped watchdog reports a stop mid-travel
   static constexpr bool REPORTS_STOPS = true;
   // The way a press sends it, before the encoder shows that; UNKNOWN for a Toggle from mid-travel
@@ -39,7 +40,7 @@ class DryContactEncoder : public NoPressPlanning {
   }
   template<typename Door> static bool press_unanswered(Door &door) { return door.encoder_.starting(); }
   // The STOP can halt a door before its first step, so no stop follows: what waited runs once the wait ends.
-  // Never while the door moves: the stopped watchdog ends that wait (stop_wait_ms_(), on_encoder_update())
+  // Never while the door moves: the stopped watchdog ends that wait (stop_wait_ms_(), on_encoder_steps())
   template<typename Door> static bool turn_after_unanswered_stop(Door &door, DoorPending) {
     door.door_at_rest_(*door.door_state);
     return true;

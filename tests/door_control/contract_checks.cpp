@@ -49,6 +49,7 @@ struct Probe {
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
   static constexpr bool STOP_WAIT_FROM_SEND = false;
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
+  static constexpr bool CORRECTS_DIRECTION = false;
   static constexpr bool REPORTS_STOPS = true;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
   static constexpr uint32_t REPORT_WAIT_MS = 500;
@@ -344,6 +345,7 @@ REJECTS(
 REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
 REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
 REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_BAD_FLAG(CORRECTS_DIRECTION);
 REJECTS_BAD_FLAG(REPORTS_STOPS);
 REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 
