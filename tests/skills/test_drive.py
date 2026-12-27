@@ -330,6 +330,8 @@ def travel_client(counts):
         ("fwd", [[]], "fwd"),
         ("fwd,up", [[]], "fwd"),
         ("fwd,reset", [[], [0.0]], "fwd"),
+        ("fwd,press=encoder_calibration_reset", [[], [0.0]], "fwd"),
+        ("fwd,press=enc_back", [[-118.0], []], "press=enc_back"),
         ("fwd,back", [[-118.0], []], "back"),
         ("fwd,back", [[], [-118.0]], "fwd"),
     ],
