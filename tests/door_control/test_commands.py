@@ -1,7 +1,6 @@
 """Door commands (cover open, close, stop, position and the toggle button) on dry contact boards.
 
-Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way. Tests marked
-known_bug are cases main gets wrong, written as the behaviour wanted.
+Calibrated range 0 (CLOSED) to 100 (OPEN); durations, where set, are 10 s each way.
 """
 
 from __future__ import annotations
