@@ -487,8 +487,10 @@ than the last gap reports the end one step early and learns
 the wrong end. Do not dismiss an encoder edge case on the
 grounds that door speed is constant.
 
-CI reports to Codecov which lines of the C++ the tests run. To see it
-for your checkout, build with Clang as CI does; with GCC, covered lines
+CI reports to Codecov which lines of the C++ the tests run. The
+`codecov/patch` check turns red when a PR changes a line in that report
+that is missed or only partly covered; it does not block the merge. To
+see the report for your checkout, build with Clang as CI does; with GCC, covered lines
 can show as partial:
 
 ```bash
