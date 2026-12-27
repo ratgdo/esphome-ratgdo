@@ -26,7 +26,7 @@ RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
 SwitchType = ratgdo_ns.enum("SwitchType")
 
 CONF_REVERSE_ENCODER = "reverse_encoder"
-TYPES = SwitchType.options(CONF_LED, CONF_REVERSE_ENCODER, prefix="RATGDO_")
+TYPES = SwitchType.options(CONF_LED, CONF_REVERSE_ENCODER, prefix="RATGDO_")  # ty: ignore[unknown-argument]
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
