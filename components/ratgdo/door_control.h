@@ -133,6 +133,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   bool cancel_delayed_action_();
   // Whether the closing delay holds back a close or a toggle
   bool action_delayed_() { return *this->host_()->door_action_delayed == DoorActionDelayed::YES; }
+  // Whether a repeated Close leaves the countdown of the one held back running: not after the delay was changed,
+  // for a move to a position, or unless the door rests at OPEN or STOPPED
+  inline bool ESPHOME_ALWAYS_INLINE close_keeps_countdown_();
   // Drops the Close or the move down the closing delay holds back, if there is one
   void drop_delayed_close_();
   // Sends a press, after the closing delay if it closes or may close the door. closes: it is a Close, also as
@@ -142,6 +145,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // nothing is ever held back
   bool cancel_delayed_action_() { return false; }
   bool action_delayed_() { return false; }
+  bool close_keeps_countdown_() { return false; }
   void drop_delayed_close_() {}
   void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
