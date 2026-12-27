@@ -54,7 +54,7 @@ The difference between the two stopped answers fits every recording that shows w
 
 What the other bits mean isn't known, and they can change from one move to the next on the same opener.
 
-There are two known exceptions, both from [one issue](https://github.com/ratgdo/esphome-ratgdo/issues/582): some openers mostly answer `0x51` or `0xB1` while the door is closed, although the last three bits say opening. In between they sometimes answer `0x55` or `0xB5`, which say closed. ratgdo reads `0x51` and `0xB1` as closed. For `0xB1` this comes from a log of 27 minutes in which the door never moves; what that opener answers while the door opens is not known.
+There are two known exceptions, both from [one issue](https://github.com/ratgdo/esphome-ratgdo/issues/582): some openers mostly answer `0x51` or `0xB1` while the door is closed, although the last three bits say opening. In between they sometimes answer `0x55` or `0xB5`, which say closed. ratgdo reads `0x51` and `0xB1` as closed. For `0xB1` that is inferred, not confirmed by its owner: in a log of 27 minutes the door never moves, and the only other answer is `0xB5`. What that opener answers while the door opens is not known.
 
 ### Obstruction beam
 
