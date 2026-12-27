@@ -231,8 +231,6 @@ jobs:
         with:
           yaml-file: ${{ matrix.firmware.file }}
           version: latest
-      - name: Show ccache usage
-        run: du -sh "$CCACHE_DIR"
       - name: Copy firmware and manifest
         env:
           BUILD_NAME: ${{ steps.esphome-build.outputs.name }}

@@ -1,8 +1,9 @@
 name: ccache
 description: Keeps compiled objects between runs, for this job and the build action's container
 
-# Only main saves them: a pull request reads main's, and compiles again just what it changes. Saved for
-# every pull request too, they pass GitHub's 10 GB limit within a few runs and push main's out
+# main compiles everything and saves the objects; a pull request reads them and saves nothing. So no
+# released firmware holds an object of an earlier run, an entry stays the size of one build, and pull
+# requests do not push main's entries past GitHub's 10 GB limit
 
 inputs:
   name:
@@ -24,13 +25,12 @@ runs:
           echo /usr/lib/ccache >> "$GITHUB_PATH"
         fi
 
-    - name: Restore the objects, and save them after the job
+    - name: Save the objects after the job
       if: github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/esphome-ccache
-        key: ccache-${{ inputs.name }}-${{ github.run_id }}
-        restore-keys: ccache-${{ inputs.name }}-
+        key: ccache-${{ inputs.name }}-${{ github.run_id }}  # a new one, so it restores nothing
 
     - name: Restore the objects
       if: github.ref != 'refs/heads/main'
@@ -42,11 +42,11 @@ runs:
 
     - name: Set up ccache
       shell: bash
-      # The build action passes CCACHE_DIR to its container, where the folder has the same path.
-      # compiler_check: each ESP-IDF build writes a compiler specs file, and its new time alone made every
-      # object miss (esphome/esphome#24657). max_size: about three builds of the largest board
+      # The build action passes CCACHE_DIR to its container, where the folder has the same path, but no
+      # other setting. compiler_check: each ESP-IDF build writes a compiler specs file, and its new time
+      # alone made every object miss. ESPHome 2026.12.3 sets it itself (esphome/esphome#24657)
       run: |
         dir="$HOME/.cache/esphome-ccache"
         mkdir -p "$dir"
-        printf '%s\n' 'compiler_check = content' 'max_size = 150M' > "$dir/ccache.conf"
+        echo 'compiler_check = content' > "$dir/ccache.conf"
         echo "CCACHE_DIR=$dir" >> "$GITHUB_ENV"
