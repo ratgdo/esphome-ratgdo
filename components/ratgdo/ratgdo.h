@@ -85,8 +85,6 @@ class RATGDOComponent : public Component,
  public:
   using Protocol = ProtocolImpl;  // protocol_t (door_encoder.h)
 
-  RATGDOComponent() {}
-
   void setup() override;
   void loop() override;
   void dump_config() override;

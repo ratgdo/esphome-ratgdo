@@ -1410,7 +1410,7 @@ EncoderTracker *et_new() { return new EncoderTracker(); }
 void et_free(EncoderTracker *t) { delete t; }
 void et_set_reverse(EncoderTracker *t, int reverse) { t->set_reversed(reverse); }
 int et_step(EncoderTracker *t, int steps, uint32_t now) { return t->step(static_cast<int16_t>(steps), now); }
-int et_end_move(EncoderTracker *t) { return t->end_move(); }
+int et_end_move(EncoderTracker *t) { return t->end_move(false); }
 int et_moving(EncoderTracker *t) { return t->moving(); }
 int et_moving_at(EncoderTracker *t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker *t) { return t->steady(); }

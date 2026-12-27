@@ -134,7 +134,7 @@ template<typename Host> void DoorControl<Host>::set_pending_(DoorPending pending
   host.door_pending_ = pending;
   if (pending != DoorPending::STOP) {
     // A queued command replaces a move to a position: its timer would stop the door again
-    host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    host.cancel_move_stop_();
   }
   if constexpr (!protocol_t<Host>::STOP_WAIT_FROM_SEND) {
     this->arm_pending_expiry_();  // else door_sent_() does
@@ -198,7 +198,7 @@ template<typename Host> void DoorControl<Host>::clear_pending_() {
 template<typename Host> void DoorControl<Host>::drop_move_() {
   auto &host = *this->host_();
   protocol_t<Host>::toggle_pending(host);
-  host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  host.cancel_move_stop_();
   protocol_t<Host>::direction_intended(host, 0);  // nothing left to correct
 }
 
@@ -232,7 +232,7 @@ template<typename Host> void DoorControl<Host>::stop_then_(DoorPending next, boo
   if (!asked) {
     if (sends_stop && protocol_t<Host>::own_stop_ruled_out(host)) {
       // Only calls off an earlier move's STOP: it would end the way up once the beam is clear
-      host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+      host.cancel_move_stop_();
       return;
     }
     if (next == DoorPending::STOP) {
@@ -255,7 +255,7 @@ template<typename Host> void DoorControl<Host>::stop_then_(DoorPending next, boo
 // Open while opening, or Close while closing: wait behind a STOP on its way, or else let a move
 // to a position run to the end
 template<typename Host> void DoorControl<Host>::keep_moving_(DoorPending next) {
-  this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  this->host_()->cancel_move_stop_();
   if (this->door_command_pending()) {
     this->set_pending_(next);  // behind a STOP on its way, whose second toggle is still to go
   } else {
@@ -366,17 +366,17 @@ template<typename Host> void DoorControl<Host>::door_open() {
   // Ignored by the opener while opening; behind a STOP on its way a pulse now could restart the
   // door, so open once it is at rest
   if (protocol_t<Host>::correction_goes_way(host, DoorPending::OPEN, cancelled) ||
-      this->effective_state_() == DoorState::OPENING || this->door_command_pending()) {
+      this->effective_door_state() == DoorState::OPENING || this->door_command_pending()) {
     this->keep_moving_(DoorPending::OPEN);
     return;
   }
 
   // Not when the door is already open and nothing will move
-  if (this->effective_state_() != DoorState::OPEN) {
+  if (this->effective_door_state() != DoorState::OPEN) {
     protocol_t<Host>::direction_intended(host, 1);
   }
   // The Open replaces a move to a position: its timer would send a STOP into the new move
-  host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  host.cancel_move_stop_();
   if (protocol_t<Host>::multi_press(host, DoorAction::OPEN, DoorAction::OPEN)) {
     return;
   }
@@ -401,7 +401,7 @@ template<typename Host> void DoorControl<Host>::door_close() {
     return;
   }
   const DoorAction cancelled = this->supersede_unsent_().queued;
-  const DoorState state = this->effective_state_();
+  const DoorState state = this->effective_door_state();
   if (protocol_t<Host>::correction_goes_way(host, DoorPending::CLOSE, cancelled) || state == DoorState::CLOSING) {
     this->keep_moving_(DoorPending::CLOSE);
     return;
@@ -428,7 +428,7 @@ template<typename Host> void DoorControl<Host>::door_close() {
   // Not when the door is already closed and nothing will move: a move to a position that has just
   // started from there keeps its STOP
   if (*host.door_state != DoorState::CLOSED) {
-    host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // as in door_open()
+    host.cancel_move_stop_();  // as in door_open()
     protocol_t<Host>::direction_intended(host, -1);
   }
   // A protocol that picks the TOGGLE fallback as the press goes out (Security+ 2.0, door_press_due()) is
@@ -454,7 +454,7 @@ template<typename Host> void DoorControl<Host>::door_stop() {
   if (this->door_command_pending()) {
     // Drop what was queued behind the STOP on its way, and do not send a second pulse
     ESP_LOGD(TAG, "Stop already sent, waiting for the door to stop");
-  } else if (!this->moving_(this->effective_state_()) && *this->host_()->motor_state != MotorState::ON) {
+  } else if (!this->moving_(this->effective_door_state()) && *this->host_()->motor_state != MotorState::ON) {
     // At rest, unless an unanswered Toggle or a running motor may be moving it
     if (!cancelled) {
       ESP_LOGW(TAG, "The door is not moving.");
@@ -462,7 +462,7 @@ template<typename Host> void DoorControl<Host>::door_stop() {
     this->sends_nothing_();
     return;  // the Stop only calls off what was unsent
   }
-  this->host_()->cancel_timeout(TIMEOUT_MOVE_TO_POSITION);  // its STOP would restart the door
+  this->host_()->cancel_move_stop_();  // its STOP would restart the door
   this->stop_then_(DoorPending::STOP, /* asked= */ true);
 }
 
@@ -532,12 +532,12 @@ template<typename Host> void DoorControl<Host>::door_action(DoorAction action) {
 }
 
 // The door state, or the direction of a press not yet answered: a Stop right after an Open stops it
-template<typename Host> DoorState DoorControl<Host>::effective_state_() {
+template<typename Host> DoorState DoorControl<Host>::effective_door_state() {
   return protocol_t<Host>::door_state_ahead(*this->host_());
 }
 
 template<typename Host> bool DoorControl<Host>::moving_(DoorState state) {
-  // An unanswered Toggle moves the door one way or the other (effective_state_())
+  // An unanswered Toggle moves the door one way or the other (effective_door_state())
   return state_moving(state) || this->move_starting_() ||
          (state == DoorState::UNKNOWN && protocol_t<Host>::press_unanswered(*this->host_()));
 }
@@ -555,7 +555,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // The move replaces what was not sent yet; a position close is held back again
   this->supersede_unsent_();
   const float delta = position - host.door_position;
-  const DoorState state = this->effective_state_();
+  const DoorState state = this->effective_door_state();
   const float operation_time = this->move_ms_(delta);  // 0 with a way to go: no duration is known
   // There, or so near that its STOP would go out before the opener has taken the move, and the door
   // would run to the end
@@ -593,7 +593,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // This calls door_action() itself, not door_open() or door_close(), which would set it
   protocol_t<Host>::direction_intended(host, delta > 0 ? 1 : -1);
   // Its STOP is timed when the command goes out (door_sent_()); an earlier move's goes
-  host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  host.cancel_move_stop_();
   host.door_pending_position_ = position;
   host.flags_.move_to_position = true;
   this->door_action(action_for(delta > 0));
@@ -671,7 +671,7 @@ template<typename Host> void DoorControl<Host>::end_timed_move_() {
     return;
   }
   ESP_LOGD(TAG, "Cancelling position callbacks");
-  host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+  host.cancel_move_stop_();
   host.door_start_moving = 0;
   if (!this->position_measured_()) {
     host.cancel_interval(INTERVAL_POSITION_SYNC);

@@ -721,8 +721,9 @@ async def to_code(config: ConfigType) -> None:
             params=[],  # a plain function, also for actions that need objects
         )
 
-    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
-        # The Security+ 2.0 preamble holds TX at the break level
+    has_uart = await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None
+    if has_uart and config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+        # The preamble holds TX at the break level
         uart.request_tx_break()
 
     if releases_line_in_hang():
