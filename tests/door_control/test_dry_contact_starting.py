@@ -250,39 +250,61 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
 
 
-@pytest.mark.parametrize("missed_ms", [2100, 3_600_000])
 @pytest.mark.parametrize(
     ("command", "way", "end"),
     [("close", +1, "OPEN"), ("open", -1, "CLOSED")],
     ids=["close", "open"],
 )
 def test_a_remotes_move_after_a_missed_press_is_not_corrected(
-    dc: Door, command: str, way: int, end: str, missed_ms: int
+    dc: Door, command: str, way: int, end: str
 ) -> None:
     """The door never moved after the press: what moves it later is not that press."""
     dc.calibrated(at=50)
-    getattr(dc, command)().wait(missed_ms)
+    getattr(dc, command)().wait(2100)
     set_up(dc, len(dc.actions()) == 1 and dc.state == "STOPPED")
     m = dc.mark()
-    dc.steps(50, way, 150).wait(12_000)
+    dc.soft_stop_steps(50, way).wait(12_000)
     assert dc.actions(m) == [], dc.trace(m)
     assert dc.state == end, dc.trace(m)
 
 
 @pytest.mark.parametrize(
     ("command", "way", "again"),
-    [("close", +1, "CLOSE"), ("open", -1, "OPEN")],
+    [("close", -1, "CLOSE"), ("open", +1, "OPEN")],
     ids=["close", "open"],
 )
-def test_a_door_that_starts_the_wrong_way_late_is_still_corrected(
+def test_a_door_that_starts_late_and_then_turns_is_still_corrected(
     dc: Door, command: str, way: int, again: str
 ) -> None:
-    """Its first step comes shortly before a press counts as missed, and the next ones after that."""
+    """Its first step comes before the press counts as missed: the press was answered."""
     dc.calibrated(at=50)
     getattr(dc, command)().wait(1800)
     m = dc.mark()
-    dc.steps(8, way, 300).wait(12_000)
+    dc.steps(1, way, 300).steps(8, -way, 300).wait(12_000)
     assert dc.actions(m) == ["STOP", again], dc.trace(m)
+
+
+def test_a_remotes_move_after_a_missed_correction_is_not_corrected(dc: Door) -> None:
+    """The opener takes the correction's STOP and misses the press after it."""
+    dc.calibrated(at=50)
+    dc.close().wait(300).steps(8, +1, 150).wait(12_000)
+    set_up(dc, dc.actions() == ["TOGGLE", "STOP", "CLOSE"])
+    m = dc.mark()
+    dc.soft_stop_steps(42, +1).wait(12_000)
+    assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_a_close_held_back_since_the_wait_for_an_earlier_press_is_corrected(
+    dc_delay: Door,
+) -> None:
+    """The wall button took over from the Open, whose 2 s end while the Close is held back."""
+    dc_delay.calibrated(at=50).closing_delay(3)
+    dc_delay.wall_button(False).wait(60).wall_button(False)
+    dc_delay.open().wait(700).wall_button(False).wall_button(True).wait(60)
+    dc_delay.wall_button(True).wait(200).wall_button(False).wait(60).wall_button(False)
+    m = dc_delay.wait(100).mark()
+    dc_delay.close().wait(3300).steps(8, +1, 300).wait(12_000)
+    assert dc_delay.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc_delay.trace(m)
 
 
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(

@@ -28,7 +28,7 @@ template<typename Door> void DryContactEncoder::press_going_out(Door &door, Door
       door.encoder_.press_starts();
       door.set_timeout(scheduler_ids::TIMEOUT_DOOR_LEAVING, LEAVING_MS, [&door] {
         if (door.encoder_.starting() && !door.encoder_.moving()) {
-          door.encoder_.intend(0);  // the opener missed the press: what moves the door later is not its answer
+          door.encoder_.intend(0);  // the opener missed the press: a later move is not its answer
         }
         door.encoder_.clear_starting();
       });
