@@ -141,8 +141,11 @@ Useful entry points:
 | `scripts/label_pull_request.py`                 | labels a PR with the type of change ticked in its description (`.github/workflows/pr-type-label.yml`) |
 | `scripts/reconfirm_issues.py`                   | asks whether quiet issues still happen, then closes them (`.github/workflows/reconfirm-issues.yml`) |
 | `scripts/clang_tidy.py`                         | runs clang-tidy on the component as one board's finished build compiles it; CI runs it for a board of each protocol, with and without an encoder |
+| `scripts/esphome_lint.py`                       | runs ESPHome's own code rules (`script/ci-custom.py`) on the component, in a download of ESPHome |
 | `tests/`                                        | pytest suite: the Python codegen and scripts, and the C++ built for the host (see _Tests_) |
-| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`         |
+| `.github/workflows/build.yml`                   | runs pytest, then builds every board YAML via `ratgdo/esphome-build-action`; a PR that cannot change the firmware skips the boards |
+| `.github/workflows/firmware-size.yml`           | builds a few boards with and without a PR; `firmware-size-comment.yml` posts the change in flash and RAM on it |
+| `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
 
 ## Framework: ESP-IDF vs Arduino
@@ -568,6 +571,23 @@ and constants `UPPER_CASE`.
 
 Fix what it finds; use `// NOLINT(<check>)` only for code that is
 meant to be that way.
+
+### pylint, ty and ESPHome's rules
+
+These need ESPHome installed, so `lint.yml` runs them instead of
+pre-commit:
+
+```bash
+pylint components/ratgdo scripts toggle_env.py
+ty check components scripts toggle_env.py
+python3 scripts/esphome_lint.py
+```
+
+The last one downloads the installed version of ESPHome and runs its
+`script/ci-custom.py` on the component. Of the headers, only the
+`_impl.h` files and the two with log macros may log. For code that is
+meant to be that way, ESPHome's rules take `// NOLINT` (`# NOLINT` in
+Python).
 
 ## Web Installer and `static/`
 
