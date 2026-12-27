@@ -88,10 +88,6 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
   // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
-  // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h):
-  // saved with the calibration once learned or changed (flipped), so the next boot knows
-  // which end is closed; definitions in secplus2_press_impl.h
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE encoder_direction_learned(Door &door, bool flipped);
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // The pin counts alone once detected: shown as it is, and none ages out
   template<typename Door> static void obstruction_checked(Door &, uint32_t) {}

@@ -133,9 +133,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   template<typename Door> static void encoder_step(Door &, int16_t) {}
   // The polls read the state again anyway
   template<typename Door> static void encoder_end_inferred(Door &, DoorState) {}
-  // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h) is
-  // not saved
-  template<typename Door> static void encoder_direction_learned(Door &, bool) {}
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
   // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)

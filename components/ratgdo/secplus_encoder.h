@@ -16,8 +16,7 @@ template<bool FITTED> struct SecplusEncoderHooks {
 
 // The definitions are in secplus_encoder_impl.h
 template<> struct SecplusEncoderHooks<true> {
-  // An OPENING or CLOSING the opener reports teaches the encoder's direction, which goes to the
-  // protocol's encoder_direction_learned()
+  // An OPENING or CLOSING the opener reports teaches the encoder's direction
   template<typename Door>
   static inline void ESPHOME_ALWAYS_INLINE door_state_changing(Door &door, DoorState state, uint32_t now);
   // Each state the opener reports, shown or not (door_state_received()): whether the direction
@@ -25,7 +24,8 @@ template<> struct SecplusEncoderHooks<true> {
   template<typename Door> static void encoder_direction_reported(Door &door, DoorState state);
 
  private:
-  // The door opened, or closed, as the count went the way of steps (its sign; not 0)
+  // The door opened, or closed, as the count went the way of steps (its sign; not 0). Saved with the
+  // calibration once learned or changed, so the next boot knows which end is closed
   template<typename Door> static void learn_direction(Door &door, int steps, bool opened);
 };
 

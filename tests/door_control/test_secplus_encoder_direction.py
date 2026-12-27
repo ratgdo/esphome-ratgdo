@@ -20,7 +20,6 @@ from .door import (
     END_STEPS,
     Door,
     EndStep,
-    known_bug,
     saved_calibration,
 )
 
@@ -57,8 +56,7 @@ def wiring(request: pytest.FixtureRequest) -> Wiring:
 
 def _at(d: Door, wiring: Wiring, position: int, *, wrong: bool = False) -> Door:
     """A calibrated door at rest `position` percent open; wrong: its direction set the wrong way."""
-    reverse = wiring.reverse != wrong
-    d.reverse(reverse).calibrated(at=wiring.at(position), reverse=reverse)
+    d.calibrated(at=wiring.at(position), reverse=wiring.reverse != wrong)
     return d.received("STOPPED").wait(1000)
 
 
@@ -69,19 +67,6 @@ def _saved_reverse(d: Door, mark: int) -> bool:
     *_, min_cal, _ = saved_calibration(saves[-1])
     assert min_cal & ENC_SAVED_DIRECTION_KNOWN, d.trace(mark)
     return bool(min_cal & ENC_SAVED_REVERSE)
-
-
-SAVES_THE_DIRECTION = pytest.mark.parametrize(
-    "door",
-    [
-        pytest.param(
-            "secplus1_enc",
-            marks=known_bug("Security+ 1.0 forgets the learned direction at a restart"),
-        ),
-        "secplus2_enc",
-    ],
-    indirect=True,
-)
 
 
 @pytest.mark.parametrize("pause", [500, 1900], ids=["0.5s", "1.9s"])
@@ -230,7 +215,6 @@ def test_door_opened_with_the_direction_wrong_stays_open(
     assert door.door_position == 1.0, door.trace(m)
 
 
-@SAVES_THE_DIRECTION
 def test_direction_learned_at_the_end_of_a_move_is_saved(
     door: Door, wiring: Wiring
 ) -> None:
@@ -404,7 +388,6 @@ def test_direction_is_learned_while_uncalibrated(door: Door, wiring: Wiring) -> 
     assert door.reversed == wiring.reverse, door.trace()
 
 
-@SAVES_THE_DIRECTION
 def test_saved_wrong_direction_is_put_right_and_saved(
     door: Door, wiring: Wiring
 ) -> None:
@@ -417,7 +400,6 @@ def test_saved_wrong_direction_is_put_right_and_saved(
     assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
 
 
-@SAVES_THE_DIRECTION
 def test_direction_an_old_calibration_lacks_is_saved_once(
     door: Door, wiring: Wiring
 ) -> None:
@@ -431,13 +413,12 @@ def test_direction_an_old_calibration_lacks_is_saved_once(
     assert len(door.since(m, "save")) == 1, door.trace(m)
 
 
-@SAVES_THE_DIRECTION
-def test_first_move_after_a_restart_shows_the_right_position(door: Door) -> None:
-    """A reversed encoder whose direction was learned before the restart. The opener reports the
-    first move before its first step, so nothing in that move has taught the direction yet."""
-    wiring = Wiring(-1)
-    door.calibrated(at=wiring.at(0), reverse=True)
-    door.received("CLOSED").wait(1000)
+def test_first_move_after_a_restart_shows_the_right_position(
+    door: Door, wiring: Wiring
+) -> None:
+    """The direction was learned before the restart. The opener reports the first move before
+    its first step, so nothing in that move has taught the direction yet."""
+    _at(door, wiring, 0).received("CLOSED").wait(1000)
     door.received("OPENING").wait(300).steps(20, wiring.up, 150)
     assert door.door_position == 0.2, door.trace()
 
