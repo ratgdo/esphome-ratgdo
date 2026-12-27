@@ -16,6 +16,10 @@ COMPONENT = Path(__file__).resolve().parents[1] / "components" / "ratgdo"
 # Set to 1 to have the builds record which lines the tests run, for gcovr
 COVERAGE_ENV = "RATGDO_COVERAGE"
 
+# The compilers' environment, copied at import. pytest changes os.environ around every test, and on Linux a
+# compiler that a thread starts at that moment with the live one fails with "Bad address"
+ENVIRONMENT = dict(os.environ)
+
 
 def compiler() -> str | None:
     """Return the C++ compiler CXX names, else the first one found, or None without one."""
@@ -66,7 +70,9 @@ def _compile(args: list[str], work: Path, what: str) -> None:
     if cxx is None:
         raise RuntimeError("no C++ compiler")
     cmd = [cxx, "-std=gnu++20", *optimization_flags(), "-fPIC", *args]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False, cwd=work)
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, check=False, cwd=work, env=ENVIRONMENT
+    )
     if result.returncode:
         raise RuntimeError(f"building {what} failed:\n{result.stderr}")
 
