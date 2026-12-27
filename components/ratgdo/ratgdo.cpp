@@ -35,11 +35,9 @@ static constexpr uint32_t LIGHT_BUTTON_RELEASE_MS = 200;  // a wall control send
 using namespace scheduler_ids;
 
 void RATGDOComponent::setup() {
-  this->protocol_.setup_pins(this->input_gdo_pin_, this->output_gdo_pin_);
+  this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
   this->obstruction_input_.setup();
-
-  this->protocol_.setup(this, this->input_gdo_pin_, this->output_gdo_pin_);
 
   // many things happening at startup, use some delay for sync
   this->set_timeout(SYNC_DELAY, [this] { this->sync(); });
