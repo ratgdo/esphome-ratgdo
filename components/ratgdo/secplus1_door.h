@@ -88,7 +88,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   void set_light(bool on);
   void set_lock(bool locked);
   // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
-  // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
+  // of a sequence. Only a STOP already out keeps its second toggle (stop_if_moving())
   DoorAction cancel_queued_door_commands();
   void drop_sequence();
 
@@ -259,19 +259,16 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.correcting_ = true;
     }
   }
-  // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
-  static void stop_if_opening(Secplus1Door &door, DoorState s) {
-    if (s == DoorState::OPENING) {
-      door.toggle_door_(DoorAction::STOP);
+  // For on_door_state(): the STOP's press set the door moving. Some openers turn a closing door on a STOP, or the
+  // door had reached its end, unreported. Stop it, unless it goes down for the Close behind the STOP
+  static void stop_if_moving(Secplus1Door &door, DoorState s) {
+    const bool closes = s == DoorState::CLOSING;
+    if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
+      return;
     }
-  }
-  // For on_door_state(): the door reached OPEN before the STOP's press, unreported, so the press closed it.
-  // Stop it, unless a Close waits behind the STOP
-  static void stop_if_closing(Secplus1Door &door, DoorState s) {
-    if (s == DoorState::CLOSING && door.parent_()->door_pending_ != DoorPending::CLOSE) {
-      door.correcting_ = true;
-      door.toggle_door_(DoorAction::STOP);
-    }
+    // Not on the way up: with the beam blocked, that would hold back a Stop the user asked for
+    door.correcting_ |= closes;
+    door.toggle_door_(DoorAction::STOP);
   }
   // Run action once a report answers the press that is out, or none can any more
   void wait_for_answer_(DoorAction action);

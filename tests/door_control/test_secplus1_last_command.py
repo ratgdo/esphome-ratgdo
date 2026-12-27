@@ -851,29 +851,33 @@ def test_stop_near_the_top_never_closes_the_door_with_a_panel_that_polls_slowly(
     assert opener.position > HALF, sp1.trace(opener.mark)
 
 
-def test_stop_whose_press_waits_while_the_door_opens_stops_it(sp1: Door) -> None:
-    """The bus is busy until after the opener has reported OPEN."""
+def test_stop_whose_press_waits_while_the_door_opens_leaves_it_open(sp1: Door) -> None:
+    """The bus is busy until after the opener has reported OPEN: the press could only close it."""
     opener = _opening(sp1)
     sp1.stop()
     opener.position, opener.direction = FULL, 0
     opener.run(2 * POLL_MS, busy=True)
-    opener.expect("OPEN", "OPEN", presses=1)
-    opener.ends("STOPPED")
-    assert opener.presses == 3, sp1.trace(opener.mark)
+    opener.ends("OPEN")
+    assert opener.presses == 1, sp1.trace(opener.mark)
 
 
-def test_close_that_finds_the_door_at_the_top_takes_one_press(sp1: Door) -> None:
-    """The STOP a Close sends first closes the door already."""
-    opener = _opening(sp1)
-    opener.position, opener.direction = FULL, 0
+def test_door_someone_stops_after_a_stop_turned_it_stays_stopped(sp1: Door) -> None:
+    """The Stop's first press turned the closing door. Someone stops it while the second one waits
+    for the bus, which would close it."""
+    opener = ReversingOpener(sp1)
     sp1.close()
-    opener.ends("CLOSED")
+    opener.run(3000)
+    sp1.stop()
+    opener.run(100)
+    opener.expect("OPENING", "CLOSING", presses=2)
+    opener.run(POLL_MS, busy=True)
+    opener.wall_press()
+    opener.run(2 * POLL_MS, busy=True)
+    opener.ends("STOPPED")
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@pytest.mark.parametrize(
-    ("last", "wanted"), [(Door.open, "OPEN"), (Door.close, "CLOSED")]
-)
+@open_or_close
 def test_command_after_a_stop_that_sent_the_door_down_wins(
     sp1: Door, last, wanted: str
 ) -> None:
@@ -1160,7 +1164,7 @@ def test_command_whose_reports_stop_is_given_up(sp1: Door) -> None:
     assert opener.presses == 2, sp1.trace(opener.mark)
 
 
-@pytest.mark.parametrize("after", [20, 100, 180])
+@pytest.mark.parametrize("after", [0, 20, 100, 180])
 def test_close_just_after_the_door_reached_open_takes_one_press(
     sp1: Door, model, after: int
 ) -> None:
