@@ -24,8 +24,6 @@ template<bool FITTED> class HubEncoder {
 // this pointer is then no longer the component's
 template<> class HubEncoder<true> {
  public:
-  // The count gives the position: none is estimated, and this takes no RAM
-  static constexpr float door_start_position = DOOR_POSITION_UNKNOWN;  // NOLINT(readability-identifier-naming)
   // From the generated code, before any component's setup(): the steps wait for the hub's loop()
   void setup_encoder_pins(InternalGPIOPin *pin_a, InternalGPIOPin *pin_b) { this->encoder_input_.setup(pin_a, pin_b); }
   // Dry contact: the Encoder Reverse switch, at boot and when it is switched. After the latter

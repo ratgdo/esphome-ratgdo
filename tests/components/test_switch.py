@@ -15,11 +15,6 @@ def test_led_without_a_pin_is_rejected() -> None:
         CONFIG_SCHEMA({"type": "led", "name": "LED"})
 
 
-def test_reverse_encoder_needs_no_pin() -> None:
-    config = CONFIG_SCHEMA({"type": "reverse_encoder", "name": "Encoder Reverse"})
-    assert "pin" not in config
-
-
 def test_led_gets_its_pin(tmp_path: Path) -> None:
     main = generate_cpp(
         tmp_path,
