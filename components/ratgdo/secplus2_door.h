@@ -225,10 +225,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
     }
   }
   // A packet went out. A sync counts as unanswered only once a sync query did and its answer is overdue
-  inline void ESPHOME_ALWAYS_INLINE sync_packet_sent_(const Command &cmd) {
+  inline void ESPHOME_ALWAYS_INLINE sync_packet_sent_(const Command &cmd, uint32_t now) {
     if (is_sync_probe(cmd) && !this->door_flags_.sync_probe_unanswered) {
       this->door_flags_.sync_probe_unanswered = true;
-      this->sync_probe_ms_ = this->last_tx_ms_;
+      this->sync_probe_ms_.set(now);
     }
   }
 
@@ -237,15 +237,16 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   static constexpr size_t CLEAR_ONE_PACKETS = 3;   // one clear, the status and its count
 
   // Two bytes of flags
+  // closed_mark first and sync_retries last: the smallest code
   struct DoorFlags {
-    BatteryState battery_reported : 4;  // the opener's last battery report, shown yet or not
     ClosedMark closed_mark : 2;         // the door was seen leaving CLOSED, or not
+    BatteryState battery_reported : 4;  // the opener's last battery report, shown yet or not
     bool beam_reported : 1;             // an OBST_1 said broken once, see beam_received_()
     bool beam_broken : 1;               // the last OBST_1 said broken, less than BEAM_STATUS_LAG_MS ago
-    uint8_t sync_retries : 5;           // how often this sync has asked again
     bool sync_probe_unanswered : 1;     // a sync query went out at sync_probe_ms_ and no reply came since
     bool sync_settled : 1;              // this sync got a reply or moved the rolling code on: no jump now
     bool status_read_armed : 1;         // read_status_unless_at()'s read is still to come
+    uint8_t sync_retries : 5;           // how often this sync has asked again
   };
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 

@@ -59,16 +59,17 @@ void Secplus2::sync_helper_() {
   }
 
   // Still not synced at the last retry: notify failure
-  if (this->door_flags_.sync_retries == SYNC_RETRIES) {
+  const uint8_t retries = this->door_flags_.sync_retries;
+  if (retries == SYNC_RETRIES) {
     ESP_LOGW(TAG, "Triggering sync failed actions.");
     this->ratgdo_->sync_failed();
     return;
   }
   uint32_t delay_ms = SYNC_DELAY_START_MS;
-  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= this->door_flags_.sync_retries; i += SYNC_RETRIES_PER_DELAY) {
+  for (uint8_t i = SYNC_RETRIES_PER_DELAY; i <= retries; i += SYNC_RETRIES_PER_DELAY) {
     delay_ms += delay_ms / 2;
   }
-  this->door_flags_.sync_retries++;
+  this->door_flags_.sync_retries = retries + 1;
   // Capture only this so the callback stays within the scheduler's inline storage
   this->ratgdo_->set_timeout(TIMEOUT_SYNC, delay_ms, [this]() { this->sync_helper_(); });
 }
