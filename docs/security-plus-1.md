@@ -27,7 +27,7 @@ There are two kinds:
 - **A question** is one byte, and the opener answers with one byte. The answer starts almost immediately, so both together take about 20 ms.
 - **A button** is one byte, and the opener doesn't answer it.
 
-Nothing is scrambled, and there is no rolling code or sender's ID. The only check for damage is the parity bit, so wrong bytes do get through. Wait for the same answer twice before believing it.
+Nothing is scrambled, and there is no rolling code or sender's ID. The only check for damage is the parity bit, so wrong bytes do get through. It's safer to wait for the same answer twice before believing it.
 
 ## Questions and answers
 
