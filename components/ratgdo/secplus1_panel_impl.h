@@ -15,11 +15,12 @@ namespace esphome::ratgdo::secplus1 {
 
 template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::start_search_() {
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
-    if (this->emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
-      this->emulation_state_ = WallPanelEmulationState::WAITING;
-      if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::ALWAYS) {
-        ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
-      }
+    if (this->emulation_state_ == WallPanelEmulationState::PANEL_SEEN) {
+      return;
+    }
+    this->emulation_state_ = WallPanelEmulationState::WAITING;
+    if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::ALWAYS) {
+      ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
     }
     this->search_start_.set(millis());
     this->late_panel_ = {};
