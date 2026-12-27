@@ -169,9 +169,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
     }
   } else if (state_moving(state)) {  // STOP
     this->toggle_door_(action);
-    if (state == DoorState::CLOSING) {
-      this->on_door_state(stop_if_opening);
-    }
+    this->on_door_state(state == DoorState::CLOSING ? stop_if_opening : stop_if_closing);
   }
   if (!this->door_press_queued_) {
     // It takes no press. DoorControl queues what waits behind a STOP only after this

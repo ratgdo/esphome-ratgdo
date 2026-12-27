@@ -265,6 +265,14 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.toggle_door_(DoorAction::STOP);
     }
   }
+  // For on_door_state(): the door reached OPEN before the STOP's press, unreported, so the press closed it.
+  // Stop it, unless a Close waits behind the STOP
+  static void stop_if_closing(Secplus1Door &door, DoorState s) {
+    if (s == DoorState::CLOSING && door.parent_()->door_pending_ != DoorPending::CLOSE) {
+      door.correcting_ = true;
+      door.toggle_door_(DoorAction::STOP);
+    }
+  }
   // Run action once a report answers the press that is out, or none can any more
   void wait_for_answer_(DoorAction action);
   // The door reported s, or UNKNOWN for no answer: the sequence's next step, then the waiting command
