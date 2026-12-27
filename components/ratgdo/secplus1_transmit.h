@@ -92,7 +92,7 @@ template<typename Host> class Secplus1Transmit {
   // may go ahead of it)
   optional<CommandType> settle_front_();
   // A press is going out: queue its release(s), and after a door press the query for what it did
-  void enqueue_command_pair_(CommandType cmd);
+  void enqueue_command_pair_(CommandType cmd, uint32_t now);
   // What loop() sends: the earliest due byte, more than TX_GAP_MS after the last byte sent
   void transmit_if_due_();
 

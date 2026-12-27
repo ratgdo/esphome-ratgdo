@@ -157,7 +157,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // Forgets the states and starts the search for a wall panel (secplus1_panel.h), for sync()
   void start_wall_panel_search();
   // A command from the transmit queue goes out
-  void on_send(CommandType cmd);
+  void on_send(CommandType cmd, uint32_t now);
   // From loop()
   void timed_loop() {
     const uint32_t now = millis();
@@ -211,7 +211,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
-  void door_press_sent_();
+  void door_press_sent_(uint32_t now);
   void press_ignored_();
   void time_command_(bool pressed);
   void give_up_press_();
