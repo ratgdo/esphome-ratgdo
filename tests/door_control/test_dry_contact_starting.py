@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import SOFT_STOP_GAPS, Door, known_bug, set_up
+from .door import SOFT_STOP_GAPS, Door, set_up
 
 PRESSED_AGAIN = [
     pytest.param(0, "open", id="open_from_closed"),
@@ -250,7 +250,6 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     assert dc.actions(m) == ["OPEN", "STOP", "STOP", "CLOSE"], dc.trace(m)
 
 
-@known_bug("a missed press is waited for without end, so a remote's move is corrected")
 @pytest.mark.parametrize(
     ("command", "way", "end"),
     [("close", +1, "OPEN"), ("open", -1, "CLOSED")],
@@ -293,6 +292,19 @@ def test_a_remote_move_after_a_missed_correction_is_not_corrected(dc: Door) -> N
     m = dc.mark()
     dc.soft_stop_steps(42, +1).wait(12_000)
     assert dc.actions(m) == [], dc.trace(m)
+
+
+def test_a_close_held_back_since_the_wait_for_an_earlier_press_is_corrected(
+    dc_delay: Door,
+) -> None:
+    """The wall button took over from the Open, whose 2 s end while the Close is held back."""
+    dc_delay.calibrated(at=50).closing_delay(3)
+    dc_delay.wall_button(False).wait(60).wall_button(False)
+    dc_delay.open().wait(700).wall_button(False).wall_button(True).wait(60)
+    dc_delay.wall_button(True).wait(200).wall_button(False).wait(60).wall_button(False)
+    m = dc_delay.wait(100).mark()
+    dc_delay.close().wait(3300).steps(8, +1, 300).wait(12_000)
+    assert dc_delay.actions(m) == ["TOGGLE", "STOP", "CLOSE"], dc_delay.trace(m)
 
 
 def test_a_door_that_coasts_after_the_open_stopped_it_gets_no_second_pulse(
