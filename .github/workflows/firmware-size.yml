@@ -8,6 +8,7 @@ on:
     paths:
       - 'components/**'
       - '*.yaml'
+      - '!.pre-commit-config.yaml'
       - 'static/*.yaml'  # the boards, which the root only links to
       - .github/workflows/firmware-size.yml
 
@@ -58,6 +59,7 @@ jobs:
         env:
           BOARD: ${{ matrix.board }}
           ESPHOME_IDF_DEFAULT_TARGETS: esp32 # leaves out the RISC-V compiler
+        shell: bash  # naming it turns on pipefail, so tee does not hide a failed build
         run: |
           mkdir sizes
           measure() {
