@@ -581,7 +581,7 @@ class Door:
         reverse: bool | None = None,
     ) -> Door:
         """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
-        reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
+        reverse: the direction Security+ saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)
         if reverse is not None:
@@ -599,7 +599,7 @@ class Door:
         self, closed: int = 0, opened: int = 100, at: int = 0, reverse: bool = False
     ) -> Door:
         """Boot with a full saved calibration and the count at `at`, the direction known (on
-        Security+ 2.0); the boot events are dropped."""
+        Security+); the boot events are dropped."""
         self.load(closed, opened, at, True, True, reverse=reverse)
         self.events.clear()
         return self

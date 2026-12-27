@@ -1,7 +1,6 @@
 from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import lock
-import esphome.config_validation as cv
 from esphome.types import ConfigType
 
 from .. import (
@@ -10,8 +9,7 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
-    single_entity_validator,
-    validate_hub_is_secplus,
+    single_secplus_entity,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -28,11 +26,7 @@ publish_lock_state = ratgdo_ns.publish_lock_state
 CONFIG_SCHEMA = lock.lock_schema(RATGDOLock).extend(RATGDO_CLIENT_SCHEMA)
 
 
-def final_validate(config: ConfigType) -> None:
-    validate_hub_is_secplus(config, "lock")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("lock"), final_validate)
+FINAL_VALIDATE_SCHEMA = single_secplus_entity("lock")
 
 
 async def to_code(config: ConfigType) -> None:
