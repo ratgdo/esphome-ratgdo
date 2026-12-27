@@ -100,6 +100,4 @@ if __name__ == "__main__":
         print("Usage: python toggle_env.py [local|remote] [branch_name]")
         sys.exit(1)
 
-    mode = sys.argv[1]
-    ref = sys.argv[2] if len(sys.argv) > 2 else "main"
-    toggle_env(mode, ref)
+    toggle_env(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "main")

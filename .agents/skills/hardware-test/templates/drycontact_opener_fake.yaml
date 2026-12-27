@@ -87,6 +87,7 @@ script:
       - delay: 5s
       - cover.stop: ${id_prefix}_garage_door
       - delay: 4s
+      - lambda: 'fk::mark("SETUP");' # what follows belongs to no row
       - script.execute: fk_reset_open
       - script.wait: fk_reset_open
       - lambda: 'fk::mark("Z6 Close, beam blocked 500 ms at +5 s, the opener reverses by itself");'
