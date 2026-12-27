@@ -137,12 +137,12 @@ void RatgdoUART::transmit_secplus2_preamble() {
 }
 #endif
 
-void RatgdoUART::write(const uint8_t *data, size_t len) {
-  uart_write_bytes(UART_PORT, (const char *) data, len);
+void RatgdoUART::write(const uint8_t *data, size_t len) { uart_write_bytes(UART_PORT, (const char *) data, len); }
+
+void RatgdoUART::write(uint8_t data) {
+  this->write(&data, 1);
   uart_wait_tx_done(UART_PORT, portMAX_DELAY);
 }
-
-void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
 int RatgdoUART::available() {
   size_t length = 0;
@@ -182,6 +182,8 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num, uart_selec
 void RatgdoUART::connect_tx_() { esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, true, false); }
 
 void RatgdoUART::on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *) {
+  // Security+ 2.0's write() does not wait: let the packet on the wire out
+  uart_wait_tx_done(UART_PORT, portMAX_DELAY);
   // Hold TX low through the restart: a released pin can float high, which holds the opener's
   // line low and shuts off the wall control. Unmap the matrix output signal so that UART
   // peripheral resets do not pull the line low either. No gpio_hold_en(): the hold outlives
