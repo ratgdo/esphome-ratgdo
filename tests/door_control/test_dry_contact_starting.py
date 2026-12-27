@@ -255,7 +255,7 @@ def test_close_after_a_missed_open_does_not_wait_for_the_door_to_open(dc: Door) 
     [("close", +1, "OPEN"), ("open", -1, "CLOSED")],
     ids=["close", "open"],
 )
-def test_a_remotes_move_after_a_missed_press_is_not_corrected(
+def test_a_remote_move_after_a_missed_press_is_not_corrected(
     dc: Door, command: str, way: int, end: str
 ) -> None:
     """The door never moved after the press: what moves it later is not that press."""
@@ -284,7 +284,7 @@ def test_a_door_that_starts_late_and_then_turns_is_still_corrected(
     assert dc.actions(m) == ["STOP", again], dc.trace(m)
 
 
-def test_a_remotes_move_after_a_missed_correction_is_not_corrected(dc: Door) -> None:
+def test_a_remote_move_after_a_missed_correction_is_not_corrected(dc: Door) -> None:
     """The opener takes the correction's STOP and misses the press after it."""
     dc.calibrated(at=50)
     dc.close().wait(300).steps(8, +1, 150).wait(12_000)
