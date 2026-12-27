@@ -245,7 +245,7 @@ every protocol:
 
 Security+ 1.0 and dry contact share the rule, `beam_rules_out()`
 (`beam_rule.h`); each asks it as a press is about to go out, in
-`press_ruled_out_()` (`secplus1_door_impl.h`) and in
+`door_press_ruled_out()` (`secplus1_door_impl.h`) and in
 `press_ruled_out()` and `own_stop_ruled_out()`
 (`dry_contact_presses_impl.h`, `dry_contact_door.h`). Security+
 2.0 only holds back ratgdo's own STOP for a door on its way up, in
