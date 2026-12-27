@@ -65,6 +65,12 @@ class TestGetPRInfo:
             assert branch == "fix-something"
             assert fork_repo == "ratgdo/esphome-ratgdo"
 
+    def test_pull_request_without_its_event(self, monkeypatch):
+        """Test a PR whose event GitHub did not pass on."""
+        monkeypatch.setenv("GITHUB_REF", "refs/pull/123/merge")
+        monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
+        assert update_refs_for_ci.get_pr_info() == ("main", None)
+
     def test_push_to_branch(self):
         """Test push to a branch."""
         with mock.patch.dict(os.environ, {"GITHUB_REF": "refs/heads/develop"}):
@@ -263,6 +269,16 @@ button:
         assert "type: local" in updated_content
         assert "lambda: !lambda |-" in updated_content  # ESPHome tag preserved
         assert "id($id_prefix).query_status();" in updated_content
+
+    def test_a_fork_is_named(self, tmp_path, monkeypatch, capsys):
+        """The log says which fork the pull request comes from."""
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+        monkeypatch.setattr(
+            update_refs_for_ci, "get_pr_info", lambda: ("fix", "user/esphome-ratgdo")
+        )
+        assert update_refs_for_ci.main() == 0
+        assert "Fork repository: user/esphome-ratgdo" in capsys.readouterr().out
 
     def test_no_changes_no_write(self, tmp_path):
         """Test that files are not written if no changes are needed."""

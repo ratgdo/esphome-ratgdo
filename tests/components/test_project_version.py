@@ -84,6 +84,15 @@ def test_a_board_version_becomes_the_commit(tmp_path, monkeypatch, name: str) ->
     assert defines()["ESPHOME_PROJECT_VERSION_30"] == '"0123abcd"'
 
 
+def test_a_board_version_stays_outside_a_ratgdo_checkout(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "esphome.git.run_git_command",
+        lambda cmd, **_: "https://github.com/someone/config",
+    )
+    generate_cpp(tmp_path, project_yaml("ratgdo.esphome", "2.0"))
+    assert defines()["ESPHOME_PROJECT_VERSION"] == '"2.0"'
+
+
 def fake_git(cmd: list[str], **_) -> str:
     """Answer as a ratgdo checkout does."""
     return {

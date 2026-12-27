@@ -7,36 +7,7 @@ import pytest
 
 from components.ratgdo import FILTER_SOURCE_FILES
 
-from .conftest import COMPONENTS, defines, generate_cpp
-
-ESP8266_YAML = f"""
-esphome:
-  name: test
-esp8266:
-  board: d1_mini
-external_components:
-  - source:
-      type: local
-      path: {COMPONENTS}
-logger:
-ratgdo:
-  output_gdo_pin: D1
-  input_gdo_pin: D2
-  input_obst_pin: D7
-"""
-
-UART_YAML = """
-uart:
-  tx_pin:
-    number: D1
-    inverted: true
-    allow_other_uses: true
-  rx_pin:
-    number: D2
-    inverted: true
-    mode: INPUT_PULLUP
-    allow_other_uses: true
-"""
+from .conftest import ESP8266_YAML, UART_YAML, defines, generate_cpp
 
 SECPLUS1 = (
     ESP8266_YAML

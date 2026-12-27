@@ -89,8 +89,8 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     return fake
 
 
-def run(dry_run: bool = False, limit: int = 10) -> int:
-    return ri.run(REPO, NOW, dry_run=dry_run, limit=limit, per_page=100)
+def run(limit: int = 10) -> int:
+    return ri.run(REPO, NOW, dry_run=False, limit=limit, per_page=100)
 
 
 @pytest.mark.parametrize(
@@ -249,13 +249,6 @@ def test_change_during_the_run_is_respected(
     assert github.writes == []
 
 
-def test_dry_run_writes_nothing(github: FakeGitHub) -> None:
-    github.issue_pages = [[make_issue()]]
-    github.timelines = {1: [[]]}
-    assert run(dry_run=True) == 0
-    assert github.writes == []
-
-
 def test_limit(github: FakeGitHub) -> None:
     github.issue_pages = [[make_issue(n) for n in (1, 2, 3)]]
     github.timelines = {n: [[]] for n in (1, 2, 3)}
@@ -275,3 +268,22 @@ def test_one_failure_does_not_stop_the_rest(github: FakeGitHub) -> None:
     github.fail_on = {f"repos/{REPO}/issues/1/comments"}
     assert run() == 1
     assert [path for path, _ in github.writes] == [f"repos/{REPO}/issues/2/comments"]
+
+
+def test_main_reads_its_arguments(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.issue_pages = [[make_issue()]]
+    github.timelines = {1: [[]]}
+    assert ri.main(["--repo", REPO, "--dry-run"]) == 0
+    assert "1 issues due" in capsys.readouterr().out
+    assert github.writes == []
+
+
+def test_main_needs_a_repository(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    with pytest.raises(SystemExit):
+        ri.main([])
+    assert "--repo or GITHUB_REPOSITORY is required" in capsys.readouterr().err
