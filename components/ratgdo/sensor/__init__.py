@@ -20,6 +20,7 @@ from .. import (
     ObservingPublisher,
     RATGDOEncoderSensor,
     add_entity_dump,
+    filter_source_files_from_types,
     ratgdo_ns,
     register_ratgdo_child,
     type_requirements,
@@ -36,6 +37,15 @@ RATGDODistanceSensor = ratgdo_ns.class_(
 )
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
+
+# The types with a class of their own
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "sensor",
+    {
+        "ratgdo_distance_sensor.cpp": {CONF_DISTANCE},
+        "ratgdo_encoder_sensor.cpp": {CONF_ENCODER},
+    },
+)
 
 
 def _count(value: str, value_type: cg.MockObj = cg.uint8) -> ObservingPublisher:

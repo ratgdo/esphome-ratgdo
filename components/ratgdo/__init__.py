@@ -1,4 +1,5 @@
 from collections.abc import Callable, Container
+from functools import partial
 import logging
 from pathlib import Path
 
@@ -151,15 +152,6 @@ def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
         platform=DOMAIN,
         keys=(CONF_TYPE,),
         message=f"Only one {platform.replace('_', ' ')} of type '{{type}}' is allowed",
-    )
-
-
-def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
-    """Return a final validator that allows only one ratgdo entity on a platform without types."""
-    return fv.unique_platform_key(
-        domain=platform,
-        platform=DOMAIN,
-        message=f"Only one RATGDO {platform} is allowed",
     )
 
 
@@ -331,6 +323,22 @@ def configured_types(domain: str) -> set[str]:
         for entity in CORE.config.get(domain, [])
         if entity.get(CONF_PLATFORM) == DOMAIN and CONF_TYPE in entity
     }
+
+
+def filter_source_files_from_types(
+    domain: str, files: dict[str, Container[str]]
+) -> Callable[[], list[str]]:
+    """Return a platform's FILTER_SOURCE_FILES: each file is built only for the types it names."""
+
+    def filter_source_files() -> list[str]:
+        types = configured_types(domain)
+        return [
+            file
+            for file, used_by in files.items()
+            if not any(type_ in used_by for type_ in types)
+        ]
+
+    return filter_source_files
 
 
 CONF_DRY_CONTACT_OPEN_SENSOR = "dry_contact_open_sensor"
@@ -582,9 +590,21 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
         raise cv.Invalid(f"The {entity} requires protocol {' or '.join(protocols)}.")
 
 
-def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
+def _validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
+
+
+def single_secplus_entity(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator for a platform with one ratgdo entity, which needs Security+."""
+    return cv.All(
+        fv.unique_platform_key(
+            domain=platform,
+            platform=DOMAIN,
+            message=f"Only one RATGDO {platform} is allowed",
+        ),
+        partial(_validate_hub_is_secplus, entity=platform),
+    )
 
 
 def type_requirements(
@@ -605,7 +625,7 @@ def type_requirements(
         type_ = config[CONF_TYPE]
         entity = f"{type_} {platform.replace('_', ' ')}"
         if type_ in secplus:
-            validate_hub_is_secplus(config, entity)
+            _validate_hub_is_secplus(config, entity)
         if type_ in secplusv2:
             _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV2)
         if type_ in encoder:
