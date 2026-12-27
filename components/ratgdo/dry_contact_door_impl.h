@@ -10,8 +10,11 @@
 
 #include "beam_breaks_impl.h"
 #include "dry_contact_door.h"
+#include "line_release_esp8266.h"
 
 namespace esphome::ratgdo::dry_contact {
+
+static_assert(RELEASE_AFTER_MS <= LineRelease::MAX_MS);
 
 template<typename Host> void DryContactDoor<Host>::read_wall_button(uint32_t now) {
   // ratgdo's own press shorts the same line; ignore it through the release gap
@@ -108,10 +111,12 @@ template<typename Host> void DryContactDoor<Host>::press_(DoorAction action) {
   this->pressed_ = action;
   this->parent_()->flags_.wall_button_pending = false;  // start a fresh debounce after our press
   this->parent_()->flags_.wall_button_held_over = true;
+  LineRelease::arm(RELEASE_AFTER_MS);
   this->write_outputs_(action, /* level= */ true);
   door_press_out(*this->parent_(), action);
   this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_MS, [this] {
     this->write_outputs_(this->pressed_, /* level= */ false);
+    LineRelease::disarm();
     this->parent_()->set_timeout(scheduler_ids::TIMEOUT_DRY_CONTACT_PRESS, PRESS_RELEASE_MS, [this] {
       if (this->waiting_ == DoorAction::UNKNOWN) {
         this->line_free_();  // nothing to hold back

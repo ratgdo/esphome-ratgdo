@@ -277,8 +277,23 @@ _PROTOCOL_SOURCE_FILES = {
 
 
 def releases_line_in_hang() -> bool:
-    """Whether the board gets LineRelease: a Security+ 1.0 opener can take a held line as its wall button."""
-    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] == PROTOCOL_SECPLUSV1
+    """Whether the board gets LineRelease: a hang can hold the line as if the wall button were held."""
+    # Security+ 2.0 rarely sends, and its openers do not take a held line as a press
+    return CORE.is_esp8266 and CORE.config[DOMAIN][CONF_PROTOCOL] != PROTOCOL_SECPLUSV2
+
+
+def line_release_masks(config: ConfigType) -> tuple[int, int]:
+    """Return the GPIOs LineRelease drives low and those it drives high, as register masks."""
+    if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV1:
+        # Low releases the line, whatever the pin's inversion
+        return 1 << config[CONF_OUTPUT_GDO_PIN][CONF_NUMBER], 0
+    # By the pin's inversion: the outputs that are released low, and those released high
+    masks = [0, 0]
+    for key in (CONF_OUTPUT_GDO_PIN, CONF_DISCRETE_OPEN_PIN, CONF_DISCRETE_CLOSE_PIN):
+        # GPIO16 is not in these registers. On the board configs it is the discrete Open, which can only open the door
+        if (pin := config.get(key)) and pin[CONF_NUMBER] < 16:
+            masks[pin[CONF_INVERTED]] |= 1 << pin[CONF_NUMBER]
+    return masks[0], masks[1]
 
 
 def FILTER_SOURCE_FILES() -> list[str]:
@@ -715,6 +730,9 @@ async def to_code(config: ConfigType) -> None:
 
         use_timer1("ratgdo")
         cg.add_define("RATGDO_USE_LINE_RELEASE")
+        low, high = line_release_masks(config)
+        cg.add_define("RATGDO_LINE_RELEASE_LOW", low)
+        cg.add_define("RATGDO_LINE_RELEASE_HIGH", high)
 
     if settings := _UART_SETTINGS.get(config[CONF_PROTOCOL]):
         baud_rate, parity = settings

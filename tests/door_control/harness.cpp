@@ -52,6 +52,7 @@
 #endif
 #ifdef PROTOCOL_DRYCONTACT
 #include "dry_contact_door.h"
+#include "line_release_esp8266.h"
 #endif
 #ifdef PROTOCOL_SECPLUSV2
 #include "secplus2_door.h"
@@ -277,6 +278,13 @@ struct FakeProtocol : public secplus1::Secplus1Door<FakeProtocol>,
   }
 };
 #elif defined(PROTOCOL_DRYCONTACT)
+// In place of line_release_esp8266.cpp and its timer; never armed in a build without LineRelease
+static bool g_line_release_armed = false;
+#ifdef RATGDO_USE_LINE_RELEASE
+void LineRelease::arm(uint32_t) { g_line_release_armed = true; }
+void LineRelease::disarm() { g_line_release_armed = false; }
+#endif
+
 // An output pin; every write is an event
 struct FakePin {
   const char *name;
@@ -902,6 +910,9 @@ int dc_const(const char *name) {
 FakeHost *dc_new() {
   esphome::g_now = 1000;
   esphome::g_events.clear();
+#ifdef PROTOCOL_DRYCONTACT
+  esphome::ratgdo::g_line_release_armed = false;
+#endif
   return new FakeHost();
 }
 
@@ -1306,6 +1317,7 @@ void dc_dry_wall_button(FakeHost *h, int state) {
   h->control_line_.set_level(state);
   h->protocol_.read_wall_button(esphome::millis());
 }
+int dc_dry_line_release_armed(FakeHost *) { return esphome::ratgdo::g_line_release_armed; }
 // The optional discrete close output, with the open one or alone
 void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
   h->protocol_.discrete_open_pin_ = open_fitted ? &h->protocol_.open_pin : nullptr;
