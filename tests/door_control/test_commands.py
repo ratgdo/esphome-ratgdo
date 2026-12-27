@@ -214,10 +214,25 @@ def test_held_back_close_after_a_missed_one_is_dropped_once_the_door_opens(
     not the wrong way for a Close that has not gone out."""
     dc_delay.calibrated(at=50).closing_delay(5)
     dc_delay.close().wait(8000)
+    set_up(dc_delay, dc_delay.actions() == ["TOGGLE"])
     m = dc_delay.mark()
     dc_delay.close().wait(2000).steps(50, +1, 300).wait(5000)
     assert dc_delay.actions(m) == [], dc_delay.trace(m)
     assert dc_delay.state == "OPEN", dc_delay.trace(m)
+
+
+def test_a_remotes_open_is_not_stopped_while_a_close_for_the_close_output_is_held_back(
+    dc_delay: Door,
+) -> None:
+    """The opener missed the first Close: the door a remote opens goes on until the second one goes out."""
+    dc_delay.discrete_pins().calibrated(at=50).closing_delay(5)
+    dc_delay.close().wait(8000)
+    set_up(dc_delay, dc_delay.actions() == ["CLOSE"])
+    m = dc_delay.mark()
+    dc_delay.close().wait(2000).steps(9, +1, 300)
+    assert dc_delay.actions(m) == [], dc_delay.trace(m)
+    dc_delay.wait(100).steps(20, -1, 300).wait(3000)
+    assert dc_delay.actions(m) == ["CLOSE"], dc_delay.trace(m)
 
 
 def test_held_back_close_is_dropped_for_a_door_that_opened_within_the_delay(
