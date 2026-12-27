@@ -28,7 +28,7 @@ def test_secplus1_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     """A press would close it on whoever has just opened it."""
     sp1_delay.opener("STOPPED").closing_delay(9)
     m = sp1_delay.mark()
-    sp1_delay.close().wait(1000)
+    sp1_delay.close().wait(2000)
     set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
     sp1_delay.opener("OPENING")
     assert not sp1_delay.timer_pending("door_action")  # the warning ends at once
@@ -118,7 +118,7 @@ def test_secplus2_held_close_is_dropped_for_a_door_that_opened_within_the_delay(
     """A press would close it on whoever has just opened it."""
     sp2_delay.received("STOPPED").closing_delay(9)
     m = sp2_delay.mark()
-    sp2_delay.close().wait(1000)
+    sp2_delay.close().wait(2000)
     set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
     sp2_delay.received("OPENING")
     assert not sp2_delay.timer_pending("door_action")  # the warning ends at once
