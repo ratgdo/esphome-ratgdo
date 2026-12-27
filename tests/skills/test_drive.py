@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import contextlib
 from types import SimpleNamespace
 
 import drive  # the path comes from conftest.py
@@ -148,6 +149,7 @@ def run_plan(
     position_check=False,
 ):
     async def fake_connect(host, key, timeout=60, on_stop=None):
+        client.on_stop = on_stop
         return client
 
     monkeypatch.setattr(drive, "connect", fake_connect)
@@ -294,6 +296,28 @@ def test_restart_runs_the_checks_first(monkeypatch):
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "open,restart"))
     assert "press restart" not in client.sent
+
+
+@pytest.mark.parametrize(
+    ("expected", "end"),
+    [(True, "END restarted"), (False, "no proof of a restart")],
+)
+def test_only_a_device_that_says_goodbye_restarted(monkeypatch, capsys, expected, end):
+    """A lost link ends the connection too."""
+    client = FakeClient()
+    client.button_command = lambda _key: asyncio.ensure_future(client.on_stop(expected))
+    with contextlib.suppress(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "restart"))
+    assert end in capsys.readouterr().out.splitlines()[-1]
+
+
+def test_a_fake_travel_that_the_encoder_never_counted_is_incomplete(
+    monkeypatch, capsys
+):
+    client = FakeClient(entities=[*ENTITIES, "enc_fwd"])
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "fwd"))
+    assert "counted no step" in capsys.readouterr().out
 
 
 def test_no_starting_state_sends_nothing(monkeypatch):
@@ -879,7 +903,12 @@ def test_a_move_still_going_at_the_end_is_judged_by_the_time_of_the_check(
 def test_a_travel_of_the_fake_encoder_alone_is_incomplete(monkeypatch, capsys):
     """A calibration: no door command, and nothing to judge."""
     client = FakeClient(entities=[*ENTITIES, "enc_fwd"])
-    client.button_command = lambda _key: client.cover_command(0, position=0.0)
+
+    def travel(_key):
+        client.cover_command(0, position=0.0)
+        client.on_state(SimpleNamespace(key=1, state=-237.0))
+
+    client.button_command = travel
     with pytest.raises(SystemExit):
         asyncio.run(run_plan(monkeypatch, client, "fwd", position_check=True))
     assert "judged in no move" in capsys.readouterr().out

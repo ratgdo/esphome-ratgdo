@@ -184,6 +184,34 @@ def test_only_the_rows_after_the_last_start_count(diff):
     assert diff(boot, ROWS, end="DONE")[0] == 1
 
 
+BOOTED = """\
+rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)
+[I][app:125]: setup() finished successfully!
+"""
+
+
+@pytest.mark.parametrize(
+    "line", [*BOOTED.splitlines(), "[I][app:254]: Rebooting safely"]
+)
+def test_a_restart_row_needs_a_boot_of_its_own(diff, line):
+    row = ROWS.replace("Z2 busy line", "Z2 Restart, light on")
+    booted = row.replace("[W][ratgdo:1]", f"{line}\n[W][ratgdo:1]")
+    assert diff(booted, booted, end="DONE")[0] == 0
+    # the boot that began the capture does not count
+    code, out = diff(BOOTED + row, BOOTED + row, end="DONE")
+    assert code == 2 and "Z2 Restart, light on' is void, it names a restart" in out
+
+
+def test_what_sets_up_the_next_row_proves_nothing(diff):
+    marked = ROWS.replace(
+        "[I][fk:1]: [120]", "[I][fk:1]: [110] ===== SETUP\n[I][fk:1]: [120]"
+    )
+    code, out = diff(marked, marked, end="DONE")
+    assert code == 2 and "Z1 beam break' is void" in out
+    quiet = ROWS.replace("[I][fk:1]: [200]", "[I][fk:1]: ===== SETUP\n[I][fk:1]: [200]")
+    assert diff(quiet, quiet, end="DONE")[0] == 0
+
+
 def test_a_proof_for_a_row_that_never_ran_is_an_error(diff):
     code, out = diff(ROWS, ROWS, "--proof", "motion=MOTION", end="DONE")
     assert code == 2 and "no row matches" in out

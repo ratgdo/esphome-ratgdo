@@ -1,6 +1,8 @@
 """_api.connect: retry while the device boots, stop at once on errors a retry cannot clear."""
 
 import asyncio
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
 import _api  # the path comes from conftest.py
@@ -94,3 +96,9 @@ def test_a_run_that_raises_ends_with_one_end_line(error, end):
 
 def test_a_failed_run_exits_1():
     assert _api.RunFailed("x").code == 1
+
+
+def test_no_script_hides_a_module_of_the_standard_library():
+    """A script's own folder comes first: a dis.py there broke the API client."""
+    scripts = {path.stem for path in Path(_api.__file__).parent.glob("*.py")}
+    assert not scripts & sys.stdlib_module_names

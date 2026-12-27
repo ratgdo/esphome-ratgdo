@@ -36,7 +36,7 @@ import subprocess
 import sys
 import time
 
-from _api import RunFailed, connect, end_line, execute, log_text
+from _api import NO_GOODBYE, RunFailed, connect, end_line, execute, log_text
 from aioesphomeapi import (
     APIConnectionError,
     BinarySensorInfo,
@@ -827,6 +827,8 @@ class Dev:
         self.svc = {}
         self.st = {}
         self.connected = False
+        self.said_goodbye = False  # the device closed the last connection itself
+        self.restarted = False  # it did so after the last restart()
         self.closing = False  # set before this script's own disconnect
         self.reopening = None
         # False while ratgdo's Log level select is known not to be Verbose
@@ -866,8 +868,8 @@ class Dev:
         self.log_ok = self.st.get("sel:Log level") == "Verbose"
         return self.log_ok
 
-    async def on_stop(self, _expected: bool) -> None:
-        self.connected = False
+    async def on_stop(self, expected: bool) -> None:
+        self.connected, self.said_goodbye = False, expected
         # this script's own restart moved the window at its press: the boot's serial states come after
         if self.tag == "A" and not self.closing:
             self.run.state_since = len(self.run.events)
@@ -932,10 +934,13 @@ class Dev:
                 await self.reopening
         # until verbose() below, Log level states are the reboot's (log_level_dropped)
         self.run.ev(self.tag, "API", "restarting, reconnecting")
+        self.said_goodbye = False
         self.c.button_command(self.ent["btn:Restart"].key)
         if self.tag == "A":
             self.run.state_since = len(self.run.events)
         await asyncio.sleep(3)
+        # read before this script's own disconnect, which looks the same
+        self.restarted = self.said_goodbye
         with contextlib.suppress(Exception):
             await self.c.disconnect()
         self.connected = False
@@ -2060,6 +2065,8 @@ class Run:
                     )
             else:
                 await self.a.restart()
+                if not self.a.restarted:
+                    raise SetupError(NO_GOODBYE)
                 await asyncio.sleep(40)
         elif case == "closed":
             m = self.mark("CASE closed")

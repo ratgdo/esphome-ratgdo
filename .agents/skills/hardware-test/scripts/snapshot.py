@@ -15,7 +15,7 @@ from pathlib import Path
 import re
 import time
 
-from _api import connect, door_state, log_text
+from _api import NO_GOODBYE, connect, door_state, log_text
 from aioesphomeapi import LogLevel
 
 
@@ -34,7 +34,11 @@ async def run(args: argparse.Namespace) -> None:
         # capture ends before this script disconnects
         dropped = asyncio.Event()
 
-        async def on_stop(_expected: bool) -> None:
+        said_goodbye = False
+
+        async def on_stop(expected: bool) -> None:
+            nonlocal said_goodbye
+            said_goodbye = expected
             dropped.set()
 
         client = await connect(args.host, args.key, on_stop=on_stop)
@@ -52,6 +56,8 @@ async def run(args: argparse.Namespace) -> None:
                 raise SystemExit(
                     "the device never dropped the connection after the restart press"
                 ) from None
+            if not said_goodbye:
+                raise SystemExit(NO_GOODBYE)
             ev("connection dropped after restart")
             await asyncio.sleep(2)
             dropped.clear()

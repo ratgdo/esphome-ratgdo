@@ -27,6 +27,8 @@ PERMANENT = (
     InvalidEncryptionKeyAPIError,
     RequiresEncryptionAPIError,
 )
+# A device that restarts closes its connections first; a lost link does not
+NO_GOODBYE = "the connection was lost after the restart press, but the device did not close it: no proof of a restart"
 # Home Assistant cover commands by verb
 COVER = {"open": {"position": 1.0}, "close": {"position": 0.0}, "stop": {"stop": True}}
 

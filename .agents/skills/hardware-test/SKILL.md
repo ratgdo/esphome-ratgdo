@@ -78,6 +78,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - Compile one image at a time, under a lock that covers every session on the machine: two ESP8266 compiles
   at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
   download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
+- Check before the run that every image logs the entity its rows judge, at the log level it is built with: beam rows once
+  ran twice, as the first images did not log the beam. `bench_chain.py build --has TEXT` fails an image without the text.
 - Limit any other heavy job while a bench run shares the machine: one that used up the memory got a bench run
   killed. The host tests are the usual one, since each pytest process compiles every variant, one compiler per
   core. Run them as one process, or build the variants once into a shared folder with `build()` from
@@ -157,6 +159,11 @@ single-wire bus and anything only a real opener reports must be tested on a real
    no longer turned a closing door.
    Fail a row unless the device logged every stimulus the row meant to send, and at least one: two builds that both
    sat idle match. `capture_diff.py --proof ROW=REGEX` calls such a row void.
+   A restart is a stimulus too: the row must show a boot of its own (`rst:0x`, `Rebooting safely` or `setup() finished`; over
+   the API, `boots=` of `templates/boot_proof.yaml` one higher). In two rounds for one PR the control never restarted.
+   `capture_diff.py` refuses a row named for a restart without one of the first three.
+   Count only what lies between the row's own start and end, not from the start of the log: one row listed 28 triggers,
+   and 2 were its own. Close a row with `===== SETUP` before the set-up of the next one.
    Judge the position during a move, not only at its end: the opener's end report puts a wrong one right
    (`scripts/move_check.py`; `drive.py` does it by itself, and ends incomplete when no move could be judged, unless
    the plan runs with `--no-position-check`).
@@ -207,7 +214,13 @@ log line that shows the stimulus arrived, on the device it was meant for.
 - A noise row on a build with `logger: level: VERBOSE`: it prints every noise byte, and the task watchdog resets the
   board. Build with `level: DEBUG`; a lower level for the one tag is not enough.
 - A capture from an image that was never flashed. Check the flash step's exit code before a capture counts, and
-  stop there when it failed: everything after it runs on the old image.
+  stop there when it failed: everything after it runs on the old image. `bench_chain.py run` does; mark an update that
+  needs the step before it as `over:NAME:SECONDS`, and it is skipped when that step failed.
+- A fake opener that stopped hearing ratgdo: the ESP32's UART driver can stall after a quiet time. Set its receive
+  threshold to 1 byte, as `fake_secplus2.cpp` does, or read the pin by interrupt, and count the packets at both ends.
+- Bytes cut in half by the start of the capture. They are not wrong bytes: judge from the first whole packet.
+- A helper script named like a module of Python's library (`dis.py`): it broke the API client. Give kit files names of
+  their own.
 - A row that started from a wrong position: a report lost in the set-up move left ratgdo showing CLOSED for a
   half-open door. Before the first scored command compare the fake door's real position with the state ratgdo
   shows, and refuse to start when they differ.
@@ -362,7 +375,8 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
 - `scripts/function_diff.py BUILD_A BUILD_B [--moved OLD=NEW]`: which functions of the component differ,
   from its object files, for when the firmware is not identical (recipes.md, "Comparing a refactor").
 - `scripts/capture_diff.py A B --end REGEX`: do two serial captures say the same, apart from their clocks; a
-  capture cut off before the end marker fails, and so does a row that is empty or lacks its `--proof`.
+  capture cut off before the end marker fails, and so does a row that is empty, lacks its `--proof` or is named for a
+  restart and shows no boot.
 - `scripts/move_check.py LOG...`: does the shown position follow the door during each move. Swapped encoder wires end
   every Security+ move at the right place and still fail here. It counts the moves it cannot judge.
 - `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total answers.

@@ -23,7 +23,8 @@ The device log is subscribed at DEBUG and lines matching --filter are printed, a
 change is printed. Dry contact builds log "Door action:" only when the Log level select is Verbose, so
 start a plan with loglevel=Verbose when the pulses matter. The last line of a run that passed its checks is
 "END door=(position, operation) enc=N", or "END restarted (connection dropped)" for a plan that ends with
-restart. A run that failed a check or was cut off ends with "END incomplete: ..." and a non-zero exit.
+restart, once the device closed the connection itself: a lost link proves no restart. A run that failed a check or was
+cut off ends with "END incomplete: ..." and a non-zero exit.
 Keep a raw serial capture as well: a filter that misses a line hides it here.
 
 The run starts only once the door's state has arrived (printed as START). Every open, close, pos or
@@ -47,6 +48,7 @@ import re
 import time
 
 from _api import (
+    NO_GOODBYE,
     RunFailed,
     connect,
     door_command,
@@ -162,9 +164,15 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
 
     closing = False  # set before this script's own disconnect; a device reboot also reports expected=True
 
-    async def on_stop(_expected: bool) -> None:
+    said_goodbye = (
+        False  # the device closed the connection itself, as it does before a reboot
+    )
+
+    async def on_stop(expected: bool) -> None:
+        nonlocal said_goodbye
         if closing:
             return
+        said_goodbye = expected
         dropped.set()
         if not restarting:
             ev("DISCONNECTED (unexpected)")
@@ -218,6 +226,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
         0
     ]  # ratgdo "Door action" log lines: the firmware acting on a command (Verbose)
     action_verbs: list[str] = []  # the action each of those lines names, in order
+    encoder_changes = [0]
+    before_bursts = [None]  # that count when the plan's first fake travel was sent
     door_ops: list[
         str
     ] = []  # the cover's operation after each of those changes, in order
@@ -255,8 +265,9 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         # opener) straight from the old direction: a Stop is safe again
                         track.update(moved=True, stop=None, reversal=False, want=None)
             state[obj] = value
-            if obj == "encoder" and "encoder_start" not in state:
-                state["encoder_start"] = value
+            if obj == "encoder":
+                encoder_changes[0] += 1
+                state.setdefault("encoder_start", value)
             saw(f"STATE {obj}={value}")
             ev(f"STATE {obj}={value}")
 
@@ -460,6 +471,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
     def end_checks() -> None:
         """The run's own checks: net step count, a reaction to every door command, states arrived."""
         ev(f"CHECK {shown()}")
+        if before_bursts[0] == encoder_changes[0]:
+            raise RunFailed("the encoder counted no step of the fake travels")
         if expected_steps is None and verbs & STEP_VERBS:
             ev(
                 "NOTE net step count not checked: the plan also moves the encoder by bursts or reset"
@@ -572,6 +585,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             elif verb == "pos":
                 client.cover_command(key["door"], position=int(value) / 100)
             elif verb in BUTTONS or verb in BURSTS:
+                if verb in BURSTS and before_bursts[0] is None:
+                    before_bursts[0] = encoder_changes[0]
                 if verb == "restart":
                     # The connection ends with the reboot, so the checks run before it
                     await asyncio.sleep(args.settle)
@@ -590,6 +605,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         raise SystemExit(
                             "the device never dropped the connection after restart"
                         ) from None
+                    if not said_goodbye:
+                        raise SystemExit(NO_GOODBYE)
                     ev("END restarted (connection dropped)")
                     return
             elif verb == "press":
