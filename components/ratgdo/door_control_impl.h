@@ -105,12 +105,11 @@ template<typename Host> void DoorControl<Host>::move_started_(DoorState from, Do
     this->freeze_estimate_();
   }
   host.door_start_moving = began_ms;
-  if (this->position_measured_()) {
-    return;
-  }
-  host.door_start_position = host.door_position;
-  if (this->duration_(to == DoorState::OPENING) != 0) {
-    host.schedule_door_position_sync();
+  if (!this->position_measured_()) {
+    host.door_start_position = host.door_position;
+    if (this->duration_(to == DoorState::OPENING) != 0) {
+      host.schedule_door_position_sync();
+    }
   }
 }
 

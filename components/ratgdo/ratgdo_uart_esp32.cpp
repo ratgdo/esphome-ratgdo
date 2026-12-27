@@ -39,7 +39,8 @@ static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 // One copy of what ESP_ERROR_CHECK adds to each call. The backtrace of the abort shows which call failed
 static void __attribute__((noinline)) check(esp_err_t err) { ESP_ERROR_CHECK(err); }
 
-void RatgdoUART::start_(int rx_pin) {
+void RatgdoUART::begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+  this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
 #ifdef PROTOCOL_SECPLUSV1
   // Keep the bus pull-down transistor off until inverted UART TX takes over.
   // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
@@ -96,7 +97,7 @@ void RatgdoUART::start_(int rx_pin) {
 
   // RX is inverted in the UART, TX in the GPIO matrix
   check(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
-  check(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+  check(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin->get_pin(), UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
   // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
   // can take as a press of the wall button
