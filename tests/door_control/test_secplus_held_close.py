@@ -109,7 +109,9 @@ def test_secplus1_held_back_toggle_goes_out_while_the_door_opens(
     """It stops the door, as a Toggle does."""
     sp1_delay.opener("STOPPED").closing_delay(5)
     m = sp1_delay.mark()
-    sp1_delay.toggle().run(3000).opener("OPENING").run(5000)
+    sp1_delay.toggle().run(3000)
+    set_up(sp1_delay, sp1_delay.timer_pending("door_action"))
+    sp1_delay.opener("OPENING").run(5000)
     assert sp1_delay.presses(m) == 1, sp1_delay.trace(m)
 
 
@@ -197,7 +199,9 @@ def test_secplus2_held_back_toggle_goes_out_while_the_door_opens(
     """It stops the door, as a Toggle does."""
     sp2_delay.received("STOPPED").closing_delay(5)
     m = sp2_delay.mark()
-    sp2_delay.toggle().wait(3000).received("OPENING").wait(5000)
+    sp2_delay.toggle().wait(3000)
+    set_up(sp2_delay, sp2_delay.timer_pending("door_action"))
+    sp2_delay.received("OPENING").wait(5000)
     assert sp2_delay.actions(m) == ["TOGGLE"], sp2_delay.trace(m)
 
 
