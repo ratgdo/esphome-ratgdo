@@ -49,14 +49,12 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
     assert sp1.states(m) == ["OPENING"]
 
 
-@pytest.mark.parametrize(("most", "some"), [(0x51, 0x55), (0xB1, 0xB5)])
-def test_a_closed_door_that_mostly_reports_001_stays_closed(
-    sp1: Door, most: int, some: int
-) -> None:
-    """Two openers at rest at CLOSED answer about 93% of the polls with 0x51 or 0xB1 (#582)."""
+@pytest.mark.parametrize("resp", [0x51, 0xB1])
+def test_closed_at_rest_as_001_or_101(sp1: Door, resp: int) -> None:
+    """Some openers at rest at CLOSED answer now with low bits 001, now with 101 (#582)."""
     m = sp1.mark()
     for _ in range(3):
-        sp1.status(most).status(most).status(some).status(some)
+        sp1.status(resp).status(resp).status(resp | 0x04).status(resp | 0x04)
     assert sp1.states(m) == ["CLOSED"]
 
 
