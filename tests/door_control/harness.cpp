@@ -326,11 +326,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Transmit::TX_MIN_GAP_MS;
   using Transmit::queue_command_;
   using Door::sync_pass_;
-  // The hooks of Secplus2Transmit and Secplus2Door, as Secplus2 forwards them
-  bool packet_due_(const secplus2::Command &cmd) { return this->ttc_send_due_(cmd); }
-  void packet_sent_(const secplus2::Command &cmd) { this->ttc_packet_sent_(cmd); }
-  void queue_flushed_() { this->ttc_queue_flushed_(); }
-  void other_packet_received_(const secplus2::Command &cmd) { this->ttc_received_(cmd); }
   using Ttc::sync_ttc;
 
   // Secplus2::loop(): the send, then the oldest buffered packet read if the pass may read
@@ -728,6 +723,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // Only noted, so a test's queue holds what the test puts there
   void query_openings() { event("query_openings"); }
   void query_paired_devices() { event("query_paired_devices"); }
+  void sync_failed() {}  // sync_helper_() needs it to compile; tests/hub runs the retries
 #endif
 
  private:
@@ -1226,7 +1222,7 @@ static esphome::ratgdo::secplus2::Command sp2_command_(int type, int nibble, int
 void dc_sp2_query_status(FakeHost *h) { h->protocol_.query_status(); }
 // Moves the rolling code on, as Secplus2's rolling code setter can
 void dc_sp2_advance_code(FakeHost *h, int delta) { h->protocol_.increment_rolling_code_counter_(delta); }
-// What sync() does before its first pass, and one pass of Secplus2::sync_helper_(); 1 while
+// What sync() does before its first pass, and one pass of Secplus2Door::sync_pass_(); 1 while
 // something is still unknown
 void dc_sp2_sync_start(FakeHost *h) { h->protocol_.sync_started(); }
 int dc_sp2_sync_pass(FakeHost *h) { return h->protocol_.sync_pass_(); }
@@ -1277,7 +1273,7 @@ void dc_cq_dump(FakeHost *h) {
 void dc_sp2_arrive(FakeHost *h, int type, int nibble, int byte1, int byte2) {
   h->protocol_.arrive(sp2_command_(type, nibble, byte1, byte2));
 }
-// What Secplus2::sync() does for the TTC state after its first pass
+// What Secplus2Door::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc(FakeHost *h) { h->protocol_.sync_ttc(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost *h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }

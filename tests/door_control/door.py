@@ -877,12 +877,12 @@ class Door:
         return self._call(self.lib.dc_sp2_learn, int(on))
 
     def sync_start(self) -> Door:
-        """Security+ 2.0: what Secplus2::sync() does before its first pass."""
+        """Security+ 2.0: what Secplus2Door::sync() does before its first pass."""
         self.lib.dc_sp2_sync_start(self.h)
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2Door::sync_pass_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
@@ -962,7 +962,7 @@ class Door:
         return self.sp2_arrive(TTC_SET_LIMIT, 0, *seconds_bytes(seconds))
 
     def sync_ttc(self) -> Door:
-        """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
+        """Security+ 2.0: what Secplus2Door::sync() does for the TTC state after its first pass."""
         return self._call(self.lib.dc_sp2_sync_ttc)
 
     def open_limit(self, reached: bool) -> Door:

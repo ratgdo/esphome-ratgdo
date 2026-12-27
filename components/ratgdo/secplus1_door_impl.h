@@ -168,9 +168,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
     }
   } else if (state_moving(state)) {  // STOP
     this->toggle_door_(action);
-    if (state == DoorState::CLOSING) {
-      this->on_door_state(stop_if_opening);
-    }
+    this->on_door_state(stop_if_moving);
   }
   if (!this->door_press_queued_) {
     // It takes no press. DoorControl queues what waits behind a STOP only after this
@@ -213,6 +211,12 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   }
   this->door_press_queued_ = true;
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
+}
+
+template<typename Host> void Secplus1Door<Host>::ask_after_release_() {
+  // In place of the one that waits after the press already: the queue has room for one from each press
+  this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
+  this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
 }
 
 // No answer to the last press comes any more: the door did not move, and its last move is the one before
@@ -317,8 +321,12 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_changed_(DoorSt
   if (door_state != DoorState::STOPPED) {
     this->moved_down_ = closing_or_closed(door_state);
     this->move_seen_ = true;
-  } else if (this->correcting_ && this->door_press_queued_) {
-    // Someone else stopped the door before the correction's press: leave it so
+  }
+  // At rest before the press went out: a STOP would start the door again, and a correction is not needed once
+  // someone else has stopped it. A STOP with a command behind it still goes out, for that command
+  const bool stops = this->press_for_ == DoorAction::STOP && !command_waits(this->parent_()->door_pending_);
+  if (this->door_press_queued_ &&
+      ((stops && state_at_rest(door_state)) || (this->correcting_ && door_state == DoorState::STOPPED))) {
     this->give_up_press_();
   }
   // The next step waits for what its own press does
@@ -332,7 +340,8 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_confirmed_(Door
   const DoorState before = this->door_state_;
   this->door_state_ = door_state;
   // Not off on a report from before a press takes effect: the polls have to bring in its answer
-  const bool moving = state_moving(door_state) || this->door_press_queued_ || press_unanswered(*this->parent_());
+  const bool moving = state_moving(door_state) || this->door_press_queued_ || this->next_ != nullptr ||
+                      press_unanswered(*this->parent_());
   this->set_door_moving(moving);
   if (this->to_position_ && !moving) {
     // A move that ended, also from the wall, is over. A slow opener can still answer its press

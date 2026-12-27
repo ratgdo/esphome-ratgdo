@@ -29,9 +29,8 @@ static constexpr uint32_t TTC_COUNTDOWN_RECENT_MS = 70000;
 
 // Security+ 2.0 auto close (TTC): the hold and limit requests, the sync's TTC queries, and the answer
 // to the opener's auto close check (CRTP, mixed into Secplus2 next to Secplus2Door; definitions in
-// secplus2_ttc_impl.h). The Host, a friend, forwards the hooks packet_due_(), packet_sent_() and
-// queue_flushed_() of Secplus2Transmit and other_packet_received_() of Secplus2Door to ttc_send_due_(),
-// ttc_packet_sent_(), ttc_queue_flushed_() and ttc_received_()
+// secplus2_ttc_impl.h). Secplus2Transmit calls ttc_send_due_(), ttc_packet_sent_() and ttc_queue_flushed_(),
+// Secplus2Door ttc_received_()
 template<typename Host> class Secplus2Ttc {
  public:
   // The hold switch: toggles hold, as the wall control's HOLD/REL key does, when the reported state
@@ -42,7 +41,7 @@ template<typename Host> class Secplus2Ttc {
   // and puts the select back. Only with the door closed and still and TTC Ready or Disabled, one
   // request at a time; checked again at send, read back, never resent
   void set_ttc_limit_option(size_t index);
-  // Secplus2::sync() calls this after its first sync_pass_(), so the queries a sync waits for go
+  // Secplus2Door::sync() calls this after its first sync_pass_(), so the queries a sync waits for go
   // first. Not every Security+ 2.0 opener has TTC, so the sync does not wait for its state: one
   // query while it is unknown, retried on its own timer; the limit and countdown are asked once
   void sync_ttc() {
