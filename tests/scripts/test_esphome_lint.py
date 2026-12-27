@@ -35,7 +35,9 @@ def restore(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Put back what the script changes for ESPHome's."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "path", [*sys.path])
-    monkeypatch.setattr(sys, "modules", {**sys.modules})
+    # Set first, so that what the test imports under this name goes too
+    monkeypatch.setitem(sys.modules, "ci-custom", None)
+    monkeypatch.delitem(sys.modules, "ci-custom")
     monkeypatch.setattr(sys, "argv", ["esphome_lint.py"])
 
 
