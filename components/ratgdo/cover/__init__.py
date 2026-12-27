@@ -4,7 +4,6 @@ import esphome.codegen as cg
 from esphome.components import cover
 from esphome.components.const import CONF_ON_STATE_CHANGE
 import esphome.config_validation as cv
-from esphome.const import CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
@@ -32,9 +31,8 @@ CONFIG_SCHEMA = (
 
 
 async def to_code(config: ConfigType) -> None:
-    var = cg.new_Pvariable(config[CONF_ID])
+    var = await cover.new_cover(config)
     await cg.register_component(var, config)
-    await cover.register_cover(var, config)
 
     for conf in config.get(CONF_ON_STATE_CHANGE, []):
         await automation.build_callback_automation(

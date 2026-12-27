@@ -11,8 +11,7 @@ from .. import (
     add_entity_dump,
     ratgdo_ns,
     register_ratgdo_child,
-    single_entity_validator,
-    validate_hub_is_secplus,
+    single_secplus_entity,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -41,11 +40,7 @@ CONFIG_SCHEMA = (
 )
 
 
-def final_validate(config: ConfigType) -> None:
-    validate_hub_is_secplus(config, "light")
-
-
-FINAL_VALIDATE_SCHEMA = cv.All(single_entity_validator("light"), final_validate)
+FINAL_VALIDATE_SCHEMA = single_secplus_entity("light")
 
 
 async def to_code(config: ConfigType) -> None:

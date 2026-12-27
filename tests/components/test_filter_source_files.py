@@ -8,6 +8,8 @@ import pytest
 
 from components.ratgdo import FILTER_SOURCE_FILES as hub_filter
 from components.ratgdo.select import FILTER_SOURCE_FILES as select_filter
+from components.ratgdo.sensor import FILTER_SOURCE_FILES as sensor_filter
+from components.ratgdo.switch import FILTER_SOURCE_FILES as switch_filter
 from components.ratgdo.text_sensor import FILTER_SOURCE_FILES as text_sensor_filter
 
 
@@ -110,3 +112,41 @@ def test_select_builds_the_auto_close_time_only_when_configured(
 ) -> None:
     CORE.config = {"select": [{"platform": "ratgdo", "type": t} for t in types]}
     assert select_filter() == excluded
+
+
+@pytest.mark.parametrize(
+    ("types", "excluded"),
+    [
+        pytest.param(
+            ["openings"],
+            ["ratgdo_distance_sensor.cpp", "ratgdo_encoder_sensor.cpp"],
+            id="neither",
+        ),
+        pytest.param(["distance"], ["ratgdo_encoder_sensor.cpp"], id="distance"),
+        pytest.param(["encoder"], ["ratgdo_distance_sensor.cpp"], id="encoder"),
+        pytest.param(["distance", "encoder"], [], id="both"),
+    ],
+)
+def test_sensor_builds_only_the_configured_classes(
+    types: list[str], excluded: list[str]
+) -> None:
+    CORE.config = {"sensor": [{"platform": "ratgdo", "type": t} for t in types]}
+    assert sensor_filter() == excluded
+
+
+@pytest.mark.parametrize(
+    ("types", "excluded"),
+    [
+        pytest.param([], ["ratgdo_switch.cpp"], id="none"),
+        pytest.param(
+            ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"], id="plain-switches"
+        ),
+        pytest.param(["learn", "led"], [], id="led"),
+        pytest.param(["reverse_encoder"], [], id="reverse-encoder"),
+    ],
+)
+def test_switch_builds_its_class_only_when_configured(
+    types: list[str], excluded: list[str]
+) -> None:
+    CORE.config = {"switch": [{"platform": "ratgdo", "type": t} for t in types]}
+    assert switch_filter() == excluded

@@ -154,15 +154,6 @@ def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
     )
 
 
-def single_entity_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
-    """Return a final validator that allows only one ratgdo entity on a platform without types."""
-    return fv.unique_platform_key(
-        domain=platform,
-        platform=DOMAIN,
-        message=f"Only one RATGDO {platform} is allowed",
-    )
-
-
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines() -> None:
     """Emit which observables have a subscriber, once all children registered."""
@@ -570,6 +561,22 @@ def _validate_hub_protocol(config: ConfigType, entity: str, *protocols: str) -> 
 def validate_hub_is_secplus(config: ConfigType, entity: str) -> None:
     """For final validation of a child entity that dry contact, which only takes door commands, does not support."""
     _validate_hub_protocol(config, entity, PROTOCOL_SECPLUSV1, PROTOCOL_SECPLUSV2)
+
+
+def single_secplus_entity(platform: str) -> Callable[[ConfigType], ConfigType]:
+    """Return a final validator for a platform with one ratgdo entity, which needs Security+."""
+
+    def validate_hub(config: ConfigType) -> None:
+        validate_hub_is_secplus(config, platform)
+
+    return cv.All(
+        fv.unique_platform_key(
+            domain=platform,
+            platform=DOMAIN,
+            message=f"Only one RATGDO {platform} is allowed",
+        ),
+        validate_hub,
+    )
 
 
 def type_requirements(
