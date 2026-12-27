@@ -1359,7 +1359,7 @@ void pr_save_other_value(uint32_t value) { g_other_value.save(&value); }
 void dc_set_reverse(FakeHost *h, int reverse) { h->encoder_.set_reversed(reverse); }
 int dc_reverse(FakeHost *h) { return h->encoder_.reversed(); }
 // What RATGDOComponent::loop() does with the counts the encoder interrupt collected
-void dc_step(FakeHost *h, int delta) { h->on_encoder_update(h->encoder_.count() + delta); }
+void dc_step(FakeHost *h, int delta) { h->on_encoder_steps(static_cast<int16_t>(delta)); }
 void dc_recalculate(FakeHost *h) { h->recalculate_encoder_state(); }
 float de_sensor_shown(FakeHost *h) { return h->sensor_.shown; }
 void dc_reset_calibration(FakeHost *h) { h->reset_encoder_calibration(); }
@@ -1408,7 +1408,7 @@ int et_moving_at(EncoderTracker *t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker *t) { return t->steady(); }
 int et_opening(EncoderTracker *t) { return t->opening(); }
 uint32_t et_stopped_wait_ms(EncoderTracker *t) { return t->stopped_wait_ms(); }
-int et_count_to(EncoderTracker *t, int count) { return t->count_to(static_cast<int16_t>(count)); }
+void et_add(EncoderTracker *t, int steps) { t->add(static_cast<int16_t>(steps)); }
 void et_learn_end(EncoderTracker *t, int lower) { t->learn_end(lower); }
 int et_end_known(EncoderTracker *t, int lower) { return t->end_known(lower); }
 int et_ends_known(EncoderTracker *t) { return t->ends_known(); }
