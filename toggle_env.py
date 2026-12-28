@@ -16,9 +16,11 @@ def toggle_env(mode, ref="softserial-killer"):
 
         content = filepath.read_text(encoding="utf-8")
 
+        new_content, found = re.subn(
+            r"^  ratgdo_ref: .*$", f"  ratgdo_ref: {ref}", content, flags=re.MULTILINE
+        )
         # A YAML saved before ratgdo_ref does not define it
-        source_ref = "${ratgdo_ref}" if "\n  ratgdo_ref:" in content else ref
-        new_content = content
+        source_ref = "${ratgdo_ref}" if found else ref
         # 1. Handle board files with `packages:` block
         if "packages:" in new_content:
             # Extract the base file name (e.g. base.yaml, base_secplusv1.yaml)
@@ -85,14 +87,7 @@ def toggle_env(mode, ref="softserial-killer"):
                 new_content,
                 flags=re.MULTILINE,
             )
-        # 3. The branch both blocks take their files from
-        new_content = re.sub(
-            r"^  ratgdo_ref: .*$",
-            f"  ratgdo_ref: {ref}",
-            new_content,
-            flags=re.MULTILINE,
-        )
-        # 4. Handle dashboard_import branch suffix update
+        # 3. Handle dashboard_import branch suffix update
         new_content = re.sub(
             r"package_import_url: github://ratgdo/esphome-ratgdo/([^@\n]+)(?:@[^\n]+)?",
             f"package_import_url: github://ratgdo/esphome-ratgdo/\\1@{ref}",

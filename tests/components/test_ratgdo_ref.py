@@ -3,9 +3,9 @@
 from pathlib import Path
 import re
 import shutil
-import subprocess
 
 from esphome.core import CORE
+from esphome.git import run_git_command
 import pytest
 
 from .conftest import generate_cpp
@@ -38,12 +38,7 @@ def repository(tmp_path_factory: pytest.TempPathFactory) -> Path:
     def git(*args: str) -> None:
         identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
         unsigned = ("-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false")
-        subprocess.run(
-            ("git", *identity, *unsigned, *args),
-            cwd=repo,
-            check=True,
-            capture_output=True,
-        )
+        run_git_command(["git", *identity, *unsigned, *args], cwd=repo)
 
     shutil.copytree(
         ROOT / "components",
