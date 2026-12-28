@@ -1154,6 +1154,22 @@ def test_command_after_a_stop_that_sent_the_door_down_wins(
     opener.ends(wanted)
 
 
+@known_bug("The Open behind a Stop is dropped when someone stops the door first")
+def test_open_behind_a_stop_at_the_top_wins_if_someone_stops_the_door_first(
+    sp1: Door,
+) -> None:
+    """The Stop's press sent the door down. Its second press waits for the bus as the wall button
+    stops the door."""
+    opener = _stopped_at_the_top(sp1)
+    sp1.open()
+    opener.run(400)
+    set_up(sp1, sp1.state == "CLOSING")
+    opener.wall_press()
+    opener.run(2 * POLL_MS, busy=True)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    opener.ends("OPEN")
+
+
 def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     """The beam is blocked before the Stop's second press, which could close the door once it is
     open."""
