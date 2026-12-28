@@ -8,7 +8,8 @@ driven high and low. The boards are held in the ROM loader, so no firmware runs,
 a pair's first use and as soon as one fault shows on one pair only: a wire that is off in one direction looks like a
 firmware that hears nothing.
 
-Exit 0 when every wire follows its own pin and no other, 1 when one does not, 2 when a board is not the one named.
+Exit 0 when every wire follows its own pin and no other, 1 when one does not, 2 when a board is not the one named or the
+check did not finish.
 The interpreter needs esptool.
 """
 
@@ -62,6 +63,7 @@ class Board:
     def __init__(self, port: str, mac: str) -> None:
         import esptool.cmds
 
+        self.port = port
         self.loader = esptool.cmds.detect_chip(port)
         found = ":".join(f"{byte:02x}" for byte in self.loader.read_mac())
         name = self.loader.CHIP_NAME
@@ -130,9 +132,46 @@ def check(a: Board, b: Board, wires: list[tuple[int, int]]) -> int:
     return bad
 
 
+def reset(boards: list[Board]) -> None:
+    """Restart every board, also when one of them no longer answers."""
+    lost = []
+    for board in boards:
+        try:
+            board.loader.hard_reset()
+        except (OSError, RuntimeError) as error:
+            lost.append(f"{board.port} was not reset, power it off and on: {error}")
+    if lost:
+        fail("; ".join(lost))
+
+
 def wire(text: str) -> tuple[int, int]:
     a, b = text.split(":")
     return int(a), int(b)
+
+
+def blink(args: argparse.Namespace) -> int:
+    board = Board(args.port, args.mac)
+    try:
+        for i in range(max(2, int(args.seconds * 4))):
+            board.drive(LED, bool(i % 2))
+            time.sleep(0.25)
+    finally:
+        reset([board])
+    return 0
+
+
+def wires(args: argparse.Namespace) -> int:
+    boards = [Board(args.port_a, args.mac_a)]
+    try:
+        boards.append(Board(args.port_b, args.mac_b))
+        for board, pins in zip(boards, zip(*args.wires, strict=True), strict=True):
+            if unknown := set(pins) - board.regs.PADS.keys():
+                fail(f"no pin {sorted(unknown)} on this {board.loader.CHIP_NAME}")
+        bad = check(*boards, args.wires)
+    finally:
+        reset(boards)
+    print(f"{bad} BAD" if bad else "WIRES OK")
+    return 1 if bad else 0
 
 
 def main() -> None:
@@ -149,27 +188,10 @@ def main() -> None:
     b.add_argument("mac")
     b.add_argument("--seconds", type=float, default=30)
     args = parser.parse_args()
-    if args.command == "blink":
-        board = Board(args.port, args.mac)
-        try:
-            for i in range(max(2, int(args.seconds * 4))):
-                board.drive(LED, bool(i % 2))
-                time.sleep(0.25)
-        finally:
-            board.loader.hard_reset()
-        return
-    boards = [Board(args.port_a, args.mac_a)]
     try:
-        boards.append(Board(args.port_b, args.mac_b))
-        for board, pins in zip(boards, zip(*args.wires, strict=True), strict=True):
-            if unknown := set(pins) - board.regs.PADS.keys():
-                fail(f"no pin {sorted(unknown)} on this {board.loader.CHIP_NAME}")
-        bad = check(*boards, args.wires)
-    finally:
-        for board in boards:
-            board.loader.hard_reset()
-    print(f"{bad} BAD" if bad else "WIRES OK")
-    sys.exit(1 if bad else 0)
+        sys.exit(blink(args) if args.command == "blink" else wires(args))
+    except (OSError, RuntimeError) as error:  # what pyserial and esptool raise
+        fail(f"the check did not finish: {error}")
 
 
 if __name__ == "__main__":

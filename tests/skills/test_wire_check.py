@@ -157,3 +157,24 @@ def test_a_stopped_blink_resets_the_board(pair, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         pair("blink", "esp", MACS["esp"])
     assert pair.esp.resets == 1
+
+
+def test_a_lost_board_is_no_wiring_fault(pair, monkeypatch, capsys):
+    def lost(*arguments):
+        raise OSError("device disconnected")
+
+    monkeypatch.setattr(pair.d1, "read_reg", lost)
+    monkeypatch.setattr(pair.d1, "hard_reset", lost)
+    assert pair.wires("5:21", "4:22") == 2
+    assert "d1 was not reset" in capsys.readouterr().err
+    assert pair.esp.resets == 1
+
+
+def test_a_check_that_stops_halfway_is_no_wiring_fault(pair, monkeypatch, capsys):
+    def lost(register):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(pair.esp, "read_reg", lost)
+    assert pair.wires("5:21", "4:22") == 2
+    assert "did not finish: no answer" in capsys.readouterr().err
+    assert (pair.d1.resets, pair.esp.resets) == (1, 1)
