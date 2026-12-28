@@ -239,6 +239,8 @@ Row design:
   A deadline that is already due waits behind the press still held, and goes out at its release (about
   0.6 s). Work out which case a row hits from the press-out time and position before placing a beam break
   that must land before the STOP.
+- The model reads the button from ratgdo's output pin. When a board needs another `uart_tx_pin`, change the pin in
+  `drycontact_opener_fake.h` too, or it never sees a press.
 - Take obstruction ON and OFF times from the generator's own `BEAM` lines (when the beam was actually
   blocked and restored), not from the script's timings.
 - The wall button and ratgdo share one line. A wall press inside ratgdo's 0.5 s press cannot be told apart from
@@ -545,6 +547,44 @@ PR and `main`.
 When an Open met a panel poll, a false Button event came on both builds (5 of 18 tries each, none in 4 between polls).
 The late echo is the likely cause, so run the row on `main` too and note where each press landed.
 
+### Aimed tries
+
+A row that needs an event inside a few 100 ms misses it in many tries. Score each try on what happened:
+
+- Take the times from the opener: its report of the new state against ratgdo's press as it arrived. Name the tries
+  that missed the moment and why (reported too early, event after the second press, press lost, which means that it is
+  not in the opener's own list), count them for each build, and give their end state. They are neither failures nor
+  passes.
+- A lost release leaves the opener holding its button, and the first press of the next try does nothing. Have the fake
+  log both, and start a try only with the button up.
+- Behind a 0x37 panel plan for 1 hit in 2 tries. Its polls also collide with ratgdo's bytes: 39 of 763 presses in one
+  run, none of 183 with an 889LM or panel emulation. That takes opener, panel and ratgdo on one line; on separate wires
+  nothing collides. Repeat a try with a garbled byte on both builds, and count those too.
+- A command that waits behind a Stop expires 2.5 s after it on 1.0. Give the time from the Stop to the byte that
+  reports the stop, and sort the tries by it: with the line busy 1.8 s and a 0x37 panel, every build drops the command.
+- Set up until it worked: a Close that teaches the duration can be lost as well, and then every position move is
+  refused. Repeat the full moves until both durations are there.
+- **Positions and encoder rows**: let ratgdo emulate the panel, and start after its search (SKILL.md, "Invalid runs").
+  With a simulated panel about 1 press in 12 is lost on every build, and the row ends somewhere else.
+
+**The wall button stops the door behind a Stop** (ratgdo/esphome-ratgdo#1276): a door with 4 s of travel, and an opener
+that stops on a press. As it reaches 100 %, not yet reported, send a Stop and 40 or 300 ms later an Open, both from an
+on-device script. The Stop's press sends the door down. Press the wall button 60 to 650 ms after the first CLOSING, with
+the line free and busy for 0.9 and 1.8 s. A try counts when the opener reported the stop before ratgdo's second press.
+Before #1276: STOPPED in 36 of 36, the Open was lost; with it OPEN in 38 of 38.
+
+**A lost Stop near the top, beam blocked** (ratgdo/esphome-ratgdo#1267, #1274): Close from OPEN, the opener misses the
+next press, and a Stop goes out 0.2 s after the door starts. Then the beam turns the door.
+
+- Aim the turn just before the second press: 0.18 to 0.24 s after the Stop with an 889LM, 0.3 to 1.0 s with a 0x37
+  panel. Run it with an opener that stops on a press and one that turns.
+- No press may start the door down. Before #1274 one did in 16 of 48 tries on ESP8266 and 9 of 48 on ESP32, but only in
+  2 of 48 with turns spread over 0.1 to 1.2 s.
+- Controls: the same Stop with a clear beam, a Stop of an opening door, and a second Stop after the turn.
+
+**No beam sensor**: ratgdo takes the beam from the opener's 0x39 answers. Set both the opener's answer and the pin, or
+the state flickers on every build.
+
 ### Lock and light commands
 
 Rows from ratgdo/esphome-ratgdo#1025. The fake has `set_light` for the light state and `send_byte` for a press at the
@@ -569,7 +609,7 @@ state that ratgdo already shows, and compare the state at the opener with the en
 
 ### Wall panels
 
-ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
+ratgdo looks for a wall panel for 35 s after boot, and emulates one 36 s after the search starts. It counts one as found once it decodes the door or
 light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
 While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
@@ -607,9 +647,23 @@ this panel on.
 
 A panel can drop out for a few seconds and come back: an 889LM browns out and reboots when ratgdo
 transmits (ratgdo/esphome-ratgdo#336, #460). Model that as `set_panel_standard` false, then true a few
-seconds later; ratgdo only searches after boot or a sync, so a panel it found stays found and no
-emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
+seconds later; no emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
 while ratgdo runs: neither shows up in the reports.
+
+**Search, Sync and emulation** (ratgdo/esphome-ratgdo#1277). Count the searches, the emulation starts and the line
+`Wall panel detected` from each start. A search for "panel detected" counts `No wall panel detected` as well:
+
+| Row | Expected |
+|---|---|
+| Boot with a panel | found in under 2 s, no emulation |
+| Boot without one | one search, emulation once, 36.0 s after the search starts |
+| No panel, Sync 12 and 25 s after the boot | the search starts over, emulation once, 36.0 s after the Sync |
+| Sync while it emulates | one search, emulation once, 36.0 s later |
+| Sync with a panel found | nothing |
+| No panel, Sync at 20 s, a 0x37 panel at 25 s | found within 2 s, no emulation in the next 50 s |
+
+After every emulation start count each kind of poll at the opener for 10 s: about 13, one every 0.75 s. Twice that
+is a second emulation.
 
 Back to the 0x37 panel:
 
@@ -663,7 +717,8 @@ The fake's door, timed from captures of a real opener: a DOOR_ACTION release is 
 with OPENING (MOTOR_ON 0.9 s after it, then every 5 s) or CLOSING (MOTOR_ON 6.2 s after, then every
 6.5 s), and OPEN or CLOSED after the rest of `travel_ms` (12 s for a full travel). A STOP before the motor
 started is answered STOPPED (that opener's usual answer to an Open, then a Close 80 ms later; it
-sometimes answers CLOSED, `set_early_stop_reply` 2). A STOP while moving gives STOPPED; at rest, the
+sometimes answers CLOSED, `set_early_stop_reply` 2). For an Open there see "An Open soon after a Close".
+A STOP while moving gives STOPPED; at rest, the
 door again. GET_STATUS is answered in 150 ms, GET_OPENINGS in 170 ms, LIGHT and LOCK with a STATUS 300 ms
 later. Every STATUS has the beam-clear bit set, as a real opener with a clear beam sends it. A packet
 that fails to encode or write is logged as an error and dropped, with no `sent` line. A DOOR_ACTION
@@ -761,10 +816,28 @@ Limits against a real opener:
 - No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled: an ESP8266 there
   logged only 3 of about 230 as `received mine`) and the two sides cannot collide; the fake only waits while ratgdo's
   line is busy.
+- A press is ignored when the door is at that end or moves there, also with a start in the other direction still to come:
+  Open then Close within a second at the bottom, or before a turn. What a real opener does there is not known.
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.
 - No wall panel, no light, motion, battery or obstruction reports from the fake, no learn or pairing.
+
+### An Open soon after a Close
+
+A real opener obeyed the Open in 8 of 8, and the fake follows it. Until 2026-12-27 the fake ignored an Open in the first
+second, so rows run before that show CLOSED here.
+
+| Open after the Close | Real opener | Fake |
+|---|---|---|
+| 0.1 to 1.0 s | no CLOSING; OPENING 1.7 to 2.1 s after the Open, STOPPED 1.4 to 2.0 s later in 5 of 7, nothing more in 2 | OPENING after 1.8 s, STOPPED 1.7 s later |
+| 2.0 s | CLOSING 1.3 s after the Close, OPENING 1.7 s after the Open, OPEN 4 s later | CLOSING after 1.0 s, OPENING 1.8 s after the Open, then OPEN after the way back |
+
+- ratgdo shows STOPPED at 100 %. That is right, and the next Open ends it with OPEN.
+- For a gap of 1.0 s set `set_react_ms` 1300, or the fake has reported CLOSING by then. `play("1800:4")` right after
+  the Open leaves the STOPPED out.
+- Take the gap from the two releases at the fake.
+- The real opener ignored a CLOSE while the door opened. The fake turns the door.
 
 ### A Stop close to the opener's report
 
@@ -840,6 +913,12 @@ reports do get lost. Lose one on purpose in any PR that touches the Security+ 2.
 A time in 16 bit milliseconds comes round every 65.536 s. Send a command after 65.3 to 65.75 s and 131.1 to 131.3 s
 without one, some within 150 ms after the multiple, and measure the idle time at the opener. Add a boot with a silent
 opener: tries for 31 s and `sync failed` after 37 s, then the Sync button starts from the first try.
+
+### A restart while a packet goes out
+
+Ask for the restart right after the packet is handed over and 1 to 25 ms later, and log at that moment whether the UART
+still sends. Only those tries count. On an ESP32 `on_shutdown` runs 57 ms or more after the send began and a packet
+takes 21 ms, so a wait there is not tested by this (ratgdo/esphome-ratgdo#1255).
 
 ### Changes to the packet code
 
@@ -957,6 +1036,8 @@ pulses under about 5 µs, or widths that must be exact to less than 0.1 ms on ev
 - **Plan from the learned durations**: read `opening_duration` and `closing_duration` before a position
   case. They differ (a door that opens in 12 s can take 16 s to close).
 - **Leave it as found**: end at CLOSED and set the closing delay back to 0 if the case changed it.
+- **A lost API connection is not a restart.** Read the rolling code counter before and after: the same number shows that
+  ratgdo sent nothing in between, and an uptime that goes on shows that it did not restart.
 - **MOTOR_ON is optional**: not every opener sends it. Never make a row depend on it.
 - **Boot sync**: ratgdo syncs 1 s after boot, before the API connects, so the boot packets are not in
   the API log. To see them, build a test-only copy with `SYNC_DELAY` in `ratgdo.cpp` at 20000 and change

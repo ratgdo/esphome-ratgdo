@@ -65,7 +65,7 @@ def separate_statics() -> list[str]:
     return [] if "clang" in version.stdout else ["-fno-gnu-unique"]
 
 
-def _compile(args: list[str], work: Path, what: str) -> None:
+def compile_cxx(args: list[str], work: Path, what: str) -> None:
     cxx = compiler()
     if cxx is None:
         raise RuntimeError("no C++ compiler")
@@ -85,7 +85,7 @@ def build_objects(out: Path, args: list[str], sources: list[Path]) -> list[Path]
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
         for build in [
             pool.submit(
-                _compile, [*args, str(source), "-o", str(obj)], out, source.name
+                compile_cxx, [*args, str(source), "-o", str(obj)], out, source.name
             )
             for source, obj in zip(sources, objects, strict=True)
         ]:
@@ -105,7 +105,7 @@ def build_library(lib: Path, args: list[str]) -> Path:
     flags = [arg for arg in args if arg not in sources and arg not in objects]
     for i, source in enumerate(sources):
         obj = str(work / f"{i}_{Path(source).stem}.o")
-        _compile(["-Wall", "-Werror", *flags, "-c", source, "-o", obj], work, source)
+        compile_cxx(["-Wall", "-Werror", *flags, "-c", source, "-o", obj], work, source)
         objects.append(obj)
-    _compile(["-shared", *objects, "-o", str(lib)], work, lib.stem)
+    compile_cxx(["-shared", *objects, "-o", str(lib)], work, lib.stem)
     return lib
