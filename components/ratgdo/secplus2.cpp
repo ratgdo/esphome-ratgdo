@@ -64,9 +64,7 @@ void Secplus2::start_status_watchdog_() {
 }
 
 void Secplus2::print_packet_(const esphome::LogString *prefix, const WirePacket &packet) const {
-  constexpr size_t hex_size = format_hex_pretty_size(PACKET_LENGTH);
-  char hex_buf[hex_size];
-  ESP_LOGD(TAG, "%s: [%s]", LOG_STR_ARG(prefix), format_hex_pretty_to(hex_buf, packet, PACKET_LENGTH));
+  ESP_LOGD_HEX(TAG, packet, PACKET_LENGTH, PACKET_LENGTH, "%s: [%s]", LOG_STR_ARG(prefix));
 }
 
 optional<Command> Secplus2::decode_packet_(const WirePacket &packet) const {

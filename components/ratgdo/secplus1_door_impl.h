@@ -389,9 +389,9 @@ template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd, uint32
     this->door_press_sent_(now);
   }
   if (ButtonPresses *presses = this->presses_for_(cmd)) {
-    // The settle time runs from the last byte, however long a busy bus held it
     // How many enqueue_command_pair_() queues
     const uint8_t releases = cmd == CommandType::TOGGLE_LIGHT_PRESS ? LIGHT_RELEASES : LOCK_RELEASES;
+    // The settle time runs from the last byte, however long a busy bus held it
     presses->byte_sent(is_release(cmd) ? 0 : releases, now);
   }
 }
