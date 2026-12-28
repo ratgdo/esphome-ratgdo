@@ -21,6 +21,7 @@ from .door import (
     pressed,
     queue_ttc,
     release_packet,
+    set_up,
     status_queries,
 )
 
@@ -486,10 +487,15 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
 
 def test_sync_query_sent_late_counts_at_the_third_pass(sp2: Door) -> None:
     """The passes are 750 ms apart, but the first query can go out 1 ms after its pass: it is
-    1499 ms old at the third one."""
+    1499 ms old at the third one, which moves the code on. The second pass is too early."""
+    start = sp2.now
     sp2.sync_start().sync_pass()
     m = sp2.mark()
-    sp2.wait(1499).sync_pass()
+    sp2.stall(1).wait(749).sync_pass()
+    sent = sp2.timed_transmits(m, start=start)
+    set_up(sp2, sent[0] == f"1 {STATUS_QUERY_PACKET} code=0")
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
