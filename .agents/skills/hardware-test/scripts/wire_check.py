@@ -27,9 +27,9 @@ class Esp8266:
     SET, CLEAR, ON, OFF, READ = (0x60000300 + n for n in (4, 8, 0x10, 0x14, 0x18))
     PADS = {0: 0x34, 2: 0x38, 4: 0x3C, 5: 0x40, 12: 4, 13: 8, 14: 0xC, 15: 0x10}
 
-    def pad(self, pin: int, up: bool) -> tuple[int, int]:
-        """The pin's pad register and its value: a GPIO, with a pull-up when asked. It has no pull-down."""
-        return 0x60000800 + self.PADS[pin], (0x30 if pin >= 12 else 0) | up << 7
+    def pad(self, pin: int, up: bool) -> list[tuple[int, ...]]:
+        """The register writes that make the pin a GPIO, with a pull-up when asked. It has no pull-down."""
+        return [(0x60000800 + self.PADS[pin], (0x30 if pin >= 12 else 0) | up << 7)]
 
 
 class Esp32:
@@ -39,11 +39,20 @@ class Esp32:
         0: 0x44, 2: 0x40, 4: 0x48, 5: 0x6C, 12: 0x34, 13: 0x38, 14: 0x30, 15: 0x3C, 16: 0x4C, 17: 0x50,
         18: 0x70, 19: 0x74, 21: 0x7C, 22: 0x80, 23: 0x8C, 25: 0x24, 26: 0x28, 27: 0x2C,
     }
+    # The pull of these comes from the RTC pads' registers, not from the ones above
+    RTC = {
+        0: 0x98, 2: 0x9C, 4: 0x94, 12: 0xA8, 13: 0xA4, 14: 0xAC, 15: 0xA0, 25: 0x84, 26: 0x88, 27: 0xB0,
+    }
     # fmt: on
 
-    def pad(self, pin: int, up: bool) -> tuple[int, int]:
+    def pad(self, pin: int, up: bool) -> list[tuple[int, ...]]:
         """The same, an input too, with a pull to the level that the wire is not driven to."""
-        return 0x3FF49000 + self.PADS[pin], 0x2A00 | (0x100 if up else 0x80)
+        writes = [(0x3FF49000 + self.PADS[pin], 0x2A00 | (0x100 if up else 0x80))]
+        if pin in self.RTC:
+            writes.append(
+                (0x3FF48400 + self.RTC[pin], 1 << (27 if up else 28), 3 << 27)
+            )
+        return writes
 
 
 CHIPS = {"ESP8266": Esp8266, "ESP32": Esp32}
@@ -68,12 +77,16 @@ class Board:
 
     def listen(self, pin: int, up: bool = True) -> None:
         self.write(self.regs.OFF, pin)
-        self.loader.write_reg(*self.regs.pad(pin, up))
+        self.pad(pin, up)
+
+    def pad(self, pin: int, up: bool) -> None:
+        for write in self.regs.pad(pin, up):
+            self.loader.write_reg(*write)
 
     def drive(self, pin: int, high: bool) -> None:
         if isinstance(self.regs, Esp32):
             self.loader.write_reg(0x3FF44530 + 4 * pin, 0x100)  # from the GPIO register
-        self.loader.write_reg(*self.regs.pad(pin, high))
+        self.pad(pin, high)
         self.write(self.regs.SET if high else self.regs.CLEAR, pin)
         self.write(self.regs.ON, pin)
 

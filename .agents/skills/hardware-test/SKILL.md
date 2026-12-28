@@ -79,6 +79,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   at once have crashed the compiler. `scripts/bench_chain.py build` does this, stops a build that starts a
   download, and records each image's own result; `bench_chain.py run` then flashes only the images that built.
 - Give `bench_chain.py build --has TEXT` the log text that the rows are judged by: an image without it fails there.
+  Take it from the format string in the source: `Door state=` is logged as `%s state=%s`, and no image holds it.
 - Limit any other heavy job while a bench run shares the machine: one that used up the memory got a bench run
   killed. The host tests are the usual one, since each pytest process compiles every variant, one compiler per
   core. Run them as one process, or build the variants once into a shared folder with `build()` from

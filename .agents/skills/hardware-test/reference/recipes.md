@@ -815,6 +815,8 @@ Limits against a real opener:
 - No single-wire bus: ratgdo does not hear its own packets (the real bus echoes them garbled: an ESP8266 there
   logged only 3 of about 230 as `received mine`) and the two sides cannot collide; the fake only waits while ratgdo's
   line is busy.
+- A press is ignored when the door is at that end or moves there, also with a start in the other direction still to come:
+  Open then Close within a second at the bottom, or before a turn. What a real opener does there is not known.
 - The door's timings are fixed averages; a real opener varies its query answers by 0.1 to 0.6 s.
 - The driver injects the encoder steps, not the fake's door, so their timing against the opener's reports
   is scripted. No soft stop at the bottom unless the case adds one.

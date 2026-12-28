@@ -25,7 +25,7 @@ class Chip:
     def read_mac(self):
         return bytes.fromhex(MACS[self.port].replace(":", ""))
 
-    def write_reg(self, register: int, value: int) -> None:
+    def write_reg(self, register: int, value: int, mask: int = 0xFFFFFFFF) -> None:
         r = self.regs
         if register == r.SET:
             self.level |= value
@@ -37,17 +37,25 @@ class Chip:
         elif register == r.OFF:
             self.on &= ~value
         else:
-            self.pulls[register] = value
+            self.pulls[register] = self.pulls.get(register, 0) & ~mask | value
+
+    def pulled(self, pin: int) -> bool | None:
+        """The level of the pin's own pull, None without one."""
+        if self.CHIP_NAME == "ESP8266":
+            register, up, down = 0x60000800 + self.regs.PADS[pin], 0x80, 0
+        elif pin in self.regs.RTC:
+            register, up, down = 0x3FF48400 + self.regs.RTC[pin], 1 << 27, 1 << 28
+        else:
+            register, up, down = 0x3FF49000 + self.regs.PADS[pin], 0x100, 0x80
+        value = self.pulls.get(register, 0)
+        return True if value & up else False if value & down else None
 
     def read_reg(self, register: int) -> int:
         assert register == self.regs.READ
         value = self.stuck
-        for pin, offset in self.regs.PADS.items():
-            pads = [v for k, v in self.pulls.items() if k & 0xFF == offset]
-            # Nothing drives it: its own pull. An ESP8266's pin without one picks up its neighbours
-            up = 0x100 if self.CHIP_NAME == "ESP32" else 0x80
-            high = bool(pads and pads[0] & up)
-            if self.CHIP_NAME == "ESP8266" and not high:
+        for pin in self.regs.PADS:
+            high = self.pulled(pin)
+            if high is None:  # an open pin without a pull picks up its neighbours
                 high = any(chip.on & chip.level for _, chip, _ in self.wires)
             for own, other, far in self.wires:
                 if own == pin and other.on >> far & 1:
@@ -104,6 +112,12 @@ def test_an_open_pin_that_picks_up_its_neighbour(pair, capsys):
     pair.d1.wires.pop(0)  # the D1 mini no longer hears the ESP32's TX
     assert pair.wires("5:21", "4:22") == 1
     assert "B to A: GPIO21 drives nothing, BAD" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pin", [23, *sorted(wire_check.Esp32.RTC)])
+def test_an_open_pin_of_the_esp32(pair, capsys, pin):
+    assert pair.wires("5:21", f"4:{pin}") == 1
+    assert "A to B: GPIO4 drives nothing, BAD" in capsys.readouterr().out
 
 
 def test_a_pin_that_is_always_high_does_not_follow(pair, capsys):
