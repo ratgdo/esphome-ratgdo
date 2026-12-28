@@ -1370,6 +1370,19 @@ def test_opener_obstruction_still_counts_once_the_pin_is_detected(sp1: Door) -> 
     assert sp1.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp1.trace(m)
 
 
+def test_repeated_opener_obstruction_is_logged_once(sp1: Door) -> None:
+    """Without a detected pin, the wall panel's poll brings the same answer every 750 ms."""
+    m = sp1.mark()
+    for answer in (0x00, 0x00, 0x01, 0x01, 0x00):
+        sp1.rx(0x39, answer).wait(750)
+    assert sp1.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], sp1.trace(m)
+    assert sp1.log_texts("Obstruction state=", m) == [
+        "D Obstruction state=CLEAR",
+        "D Obstruction state=OBSTRUCTED",
+        "D Obstruction state=CLEAR",
+    ], sp1.trace(m)
+
+
 def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
     """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
     ignored once the beam pin is detected, as on main."""

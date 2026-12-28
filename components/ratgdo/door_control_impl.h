@@ -614,10 +614,12 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
 }
 
 template<typename Host> void DoorControl<Host>::received(const ObstructionState obstruction_state) {
-  if (!this->host_()->flags_.obstruction_sensor_detected) {
+  auto &host = *this->host_();
+  // Not fast to update, but better than nothing when the obstruction sensor is not wired up. Security+ 1.0 repeats it
+  // with every answer to the wall panel's poll
+  if (!host.flags_.obstruction_sensor_detected && obstruction_state != *host.obstruction_state) {
     LOG_STATE("Obstruction", ObstructionState_to_string(obstruction_state));
-    // Not fast to update, but better than nothing when the obstruction sensor is not wired up
-    this->host_()->obstruction_state = obstruction_state;
+    host.obstruction_state = obstruction_state;
   }
 }
 
