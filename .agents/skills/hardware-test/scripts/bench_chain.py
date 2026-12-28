@@ -1,6 +1,7 @@
 """Build images one at a time, and flash and capture them one after another without watching.
 
-  bench_chain.py build DIR CONFIG.yaml... [--has TEXT ...] [--esphome CMD] [--lock FILE] [--allow-downloads]
+  bench_chain.py build DIR CONFIG.yaml... --tree NAME=CHECKOUT ... [--has TEXT ...] [--esphome CMD] [--lock FILE]
+                 [--allow-downloads]
   bench_chain.py run DIR PORT STEP... --mac MAC --capture SERIAL_CAPTURE_PY --end REGEX [--wait S] [--esphome CMD]
 
 build compiles each config under a machine-wide lock, so two sessions never compile at once, and writes
@@ -8,6 +9,8 @@ DIR/NAME.result (NAME is the config's file name without .yaml) when that image i
 A build that starts to download a library is stopped and counts as failed: seed the build instead, or pass
 --allow-downloads. Give --has the text of each log line that a row will be judged by, up to its first `%`
 (--has 'Door action: '): an image without it cannot log it, and fails here instead of after the run.
+A ratgdo image needs --tree too, the checkout that NAME is to be built from. A config whose source was not switched
+takes main from GitHub without a word, so an image fails when a C++ file of its component differs from the checkout's.
 
 run takes STEPs as NAME:SECONDS, or erase:NAME:SECONDS to erase the flash first. For an update, over:NAME:SECONDS
 goes over what the step before it left, and is skipped when that step failed. Each step waits for its own
@@ -108,10 +111,29 @@ def compile_one(command: list[str], log: Path, allow_downloads: bool) -> None:
                 process.wait(timeout=POLL)
 
 
-def built_image(config: Path) -> Path:
-    """The image ESPHome recorded for this config's last build."""
+def last_build(config: Path) -> tuple[Path, Path]:
+    """The image and the build folder ESPHome recorded for this config's last build."""
     storage = config.parent / ".esphome" / "storage" / f"{config.name}.json"
-    return Path(json.loads(storage.read_text(encoding="utf-8"))["firmware_bin_path"])
+    record = json.loads(storage.read_text(encoding="utf-8"))
+    return Path(record["firmware_bin_path"]), config.parent / record["build_path"]
+
+
+def check_tree(name: str, folder: Path, tree: Path | None) -> None:
+    """RuntimeError when the ratgdo component in this build is not the checkout's. ESPHome copies its C++ files as
+    they are, without the ones a build does not use."""
+    built = folder / "src" / "esphome" / "components" / "ratgdo"
+    files = [path for path in built.rglob("*") if path.is_file()]
+    if tree is None:
+        if files:
+            raise RuntimeError(f"it holds ratgdo, name its checkout: --tree {name}=DIR")
+        return
+    if not files:
+        raise RuntimeError(f"no ratgdo component in {built}")
+    source = tree / "components" / "ratgdo"
+    for path in files:
+        own = source / path.relative_to(built)
+        if not own.is_file() or own.read_bytes() != path.read_bytes():
+            raise RuntimeError(f"{own.relative_to(tree)} is not from {tree}")
 
 
 def write_result(directory: Path, name: str, result: dict) -> None:
@@ -131,6 +153,9 @@ def build(args: argparse.Namespace) -> list[str]:
         raise SystemExit(
             "two configs share a file name, and so their results; rename one"
         )
+    trees = dict(args.tree)
+    if unknown := trees.keys() - {config.stem for config in configs}:
+        raise SystemExit(f"--tree for {', '.join(sorted(unknown))}, which no config is")
     failed = []
     for i, config in enumerate(configs):
         name = config.stem
@@ -142,7 +167,8 @@ def build(args: argparse.Namespace) -> list[str]:
             config.stat()  # a missing config fails here, with its own result
             with locked(args.lock, wait=True):
                 compile_one(command, log, args.allow_downloads)
-                image = built_image(config)
+                image, folder = last_build(config)
+                check_tree(name, folder, trees.get(name))
                 data = image.read_bytes()
                 if lacks := [text for text in args.has if text.encode() not in data]:
                     raise RuntimeError(f"the image does not hold {lacks}")
@@ -323,6 +349,14 @@ def run(args: argparse.Namespace) -> list[str]:
     return failed
 
 
+def named_tree(text: str) -> tuple[str, Path]:
+    name, equals, path = text.partition("=")
+    tree = Path(path)
+    if not equals or not (tree / "components" / "ratgdo").is_dir():
+        raise argparse.ArgumentTypeError(f"{text!r} is not NAME=CHECKOUT")
+    return name, tree
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -334,6 +368,9 @@ def main() -> None:
     b.add_argument("--lock", type=Path, default=LOCKS / "bench-build.lock")
     b.add_argument("--allow-downloads", action="store_true")
     b.add_argument("--has", action="append", default=[], metavar="TEXT")
+    b.add_argument(
+        "--tree", type=named_tree, action="append", default=[], metavar="NAME=CHECKOUT"
+    )
     r = sub.add_parser("run", help="flash and capture images one after another")
     r.add_argument("dir", type=Path)
     r.add_argument("port")

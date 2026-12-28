@@ -22,6 +22,10 @@ static constexpr uart_port_t PORT = UART_NUM_1;
 static constexpr uint32_t RX_PREAMBLE_BYTES = 2;
 // ratgdo sends a press's release 150 ms later, or once a busy line frees; it drops its queue after 10 s busy
 static constexpr uint32_t RELEASE_WAIT_MS = 10500;
+// An Open right after a Close, on a real opener: OPENING comes this much later than after a normal Open. A door that
+// had not left the top yet reports STOPPED this long after that
+static constexpr uint32_t TURN_MS = 800;
+static constexpr uint32_t TOP_STOP_MS = 1700;
 static const char *const DOORS[] = {"UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7"};
 static const char *const ACTIONS[] = {"CLOSE", "OPEN", "TOGGLE", "STOP"};
 
@@ -581,8 +585,13 @@ bool FakeSecplus2::plan_ok_(bool queued, const char *what) {
 void FakeSecplus2::start_move_(bool opening) {
   this->cancel_plan();
   this->pending_start_ = true;
-  const int32_t pos = this->pos_now_();
-  const uint32_t r = this->react_ms_;
+  this->pending_close_ = !opening;
+  uint32_t r = this->react_ms_;
+  int32_t pos = this->pos_now_();
+  if (opening && this->moving_ < 0) {
+    r += TURN_MS;
+    pos = std::max<int32_t>(0, pos - (int32_t) r);  // it goes on down until then
+  }
   const int32_t left = opening ? this->travel_ms_ - pos : pos;
   const bool queued = this->schedule_(r, EV_STATUS, opening ? 4 : 5, 0, true) &&
                       this->schedule_(r + (opening ? 900 : 6200), EV_MOTOR, 1, 0, true) &&
@@ -598,6 +607,17 @@ void FakeSecplus2::start_move_(bool opening) {
   if (this->ttc_phase_ == 2 || (!opening && this->ttc_phase_ == 1))
     this->ttc_stop_(TTC_READY, 0);  // a press ends the closing alert; a close ends the count
   ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int) pos);
+}
+
+// An Open while the Close before it has not moved the door yet: the opener takes it, and never reports CLOSING
+void FakeSecplus2::turn_at_top_() {
+  this->cancel_plan();
+  this->pending_start_ = true;
+  this->pending_close_ = false;
+  const uint32_t r = this->react_ms_ + TURN_MS;
+  if (this->plan_ok_(
+          this->schedule_(r, EV_STATUS, 4, 0, true) && this->schedule_(r + TOP_STOP_MS, EV_STATUS, 3, 0, true), "OPEN"))
+    ESP_LOGI(TAG, "model: OPEN before the CLOSE moved the door");
 }
 
 void FakeSecplus2::door_action_(uint8_t action) {
@@ -637,6 +657,10 @@ void FakeSecplus2::door_action_(uint8_t action) {
     return;
   }
   const bool opening = action == 1;
+  if (opening && this->door_ == 1 && this->pending_start_ && this->pending_close_) {
+    this->turn_at_top_();
+    return;
+  }
   if ((opening && (this->door_ == 1 || this->moving_ > 0)) || (!opening && (this->door_ == 2 || this->moving_ < 0))) {
     ESP_LOGI(TAG, "model: %s ignored (door %s)", ACTIONS[action], door_name(this->door_));
     if (this->ttc_phase_ == 2)

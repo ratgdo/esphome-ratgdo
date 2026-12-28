@@ -62,6 +62,9 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   the worktree (`diff <build>/src/esphome/components/ratgdo/door_control_impl.h <wt>/components/ratgdo/...`);
   a match proves the build used that tree. A grep for one changed line is not enough: a base file whose
   `path:` still named another worktree once built the wrong commit's code under the right label.
+  `bench_chain.py build --tree NAME=CHECKOUT` compares every C++ file, and refuses a ratgdo image without it. A script
+  that swaps the text `ref: main` finds nothing since ratgdo/esphome-ratgdo#1278 and builds GitHub's `main`; for a
+  change in the Python files only, read the generated `main.cpp`.
 - Give the A and B builds different `build_path:` values, or one upload flashes the other's binary
   (size builds are the exception, see Reporting).
 - Write each compile to a new log name, and check the image after every flash: the boot banner's
@@ -102,6 +105,12 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
   time and the checksum over it are the same code. After a squash merge the same diff between the tested
   commit and `main` tells whether the results hold for what was merged.
+- When other PRs merged since the test, `git rev-parse $(git merge-tree --write-tree origin/main <head>):components`
+  is what `main` will hold with this PR. The same hash for the tested tree means that the results stand.
+- Give an image that runs without Home Assistant `reboot_timeout: 0s` under `api:` and `wifi:`, or it restarts every 15
+  minutes, in the middle of a row. The bench yamls set it for the API.
+- Put inputs that a row does not use on pins without a wire. On a v32board build `dry_contact_open_pin` and
+  `dry_contact_close_pin` (GPIO13 and 14) met wires of the bench, and the board closed the door by itself.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
 - On ESP8266, an ESPHome from before [esphome#23841](https://github.com/esphome/esphome/pull/23841) (2026-12-17)
@@ -185,6 +194,9 @@ single-wire bus and anything only a real opener reports must be tested on a real
 Rule out the bench before reporting a firmware fault: most false findings came from the kit. Look for the
 log line that shows the stimulus arrived, on the device it was meant for.
 
+- One pair of boards that hears nothing, or loses more than another. Suspect its wires first: run
+  `scripts/wire_check.py`, which drives them both ways, then the same images on another pair. One pair's TX wire had
+  come off, which looked like a build that sent nothing.
 - A fake opener that restarted when a script opened its serial port (DTR and RTS reset most boards) and
   reported CLOSED until told otherwise: it looked like ratgdo losing its position at a reboot. The Security+
   fakes in `templates/` keep the door across a reset. `drycontact_opener_fake.yaml` starts at OPEN on every
@@ -259,6 +271,8 @@ log line that shows the stimulus arrived, on the device it was meant for.
   the fake's log.
 - Packets lost in a burst: at 5 ms between them a build that logs at DEBUG lost about 20 of 200, on `main` too, because
   its own logging let the receive buffer fill up. At 60 ms it lost none.
+- A Security+ 1.0 release that was lost. The opener still holds its button, so the first press of the next try does
+  nothing. Have the fake log a press and its release, and start a try only with the button up.
 - A Security+ 1.0 press garbled on the wire, or a poll garbled into a press. Compare the presses and releases ratgdo sent
   with those the fake heard, in order, and give the packets or bytes the fake could not read per build.
   `secplus1_door.py` ends as incomplete at the first difference.
@@ -377,8 +391,11 @@ the same step as CLOSED). Say they were not tested; do not let the verdict imply
 - `scripts/move_check.py LOG...`: does the shown position follow the door during each move. Swapped encoder wires end
   every Security+ move at the right place and still fail here. It counts the moves it cannot judge.
 - `scripts/lost_replies.py --pr OUT... --main OUT...`: opener replies ratgdo lost after a reset, as lost/total answers.
-- `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock, then flashes and captures
-  them one after another on a port that no second chain can take, after checking the board's MAC.
+- `scripts/bench_chain.py build|run`: compiles images under a machine-wide lock and checks which checkout they came
+  from, then flashes and captures them one after another on a port that no second chain can take, after checking the
+  board's MAC.
+- `scripts/wire_check.py wires|blink`: are two boards wired as they should be, in both directions, and which board on
+  the bench is this one (its LED blinks). It flashes nothing.
 - `templates/fake_encoder.yaml` + `fake_encoder.h`: fake door encoder (bursts and timed steps).
 - `templates/obstruction_fake.yaml` + `obstfake.h`: fake obstruction beam (clear / blocked).
 - `templates/secplus1_fake_opener.yaml` + `scripts/secplus1_door.py`: a fake Security+ 1.0 opener on a

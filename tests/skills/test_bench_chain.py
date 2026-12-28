@@ -35,7 +35,8 @@ image = config.with_suffix(".bin")
 image.write_text("image of " + config.stem)
 storage = config.parent / ".esphome" / "storage"
 storage.mkdir(parents=True, exist_ok=True)
-(storage / (config.name + ".json")).write_text(json.dumps({"firmware_bin_path": str(image)}))
+record = {"firmware_bin_path": str(image), "build_path": config.stem + "-build"}
+(storage / (config.name + ".json")).write_text(json.dumps(record))
 """
 CAPTURE = """
 import pathlib, sys
@@ -349,6 +350,51 @@ def test_an_image_that_cannot_log_the_judged_line_is_not_flashed(bench):
     assert "build no: the image does not hold ['beam']" in out
     assert bench.chain("beam:1", "no:1")[0] == 1
     assert flashed(bench) == ["beam"]
+
+
+def component(folder: Path, **files: str) -> Path:
+    """A ratgdo component with these C++ files, as a checkout and as a build hold it."""
+    for root in (
+        folder / "components/ratgdo",
+        folder / "src/esphome/components/ratgdo",
+    ):
+        root.mkdir(parents=True)
+        for name, text in files.items():
+            (root / f"{name}.h").write_text(text)
+    return folder
+
+
+def test_an_image_of_another_tree_is_not_flashed(bench):
+    tree = component(bench.path / "pr", door="new", unused="x")
+    component(bench.path / "good-build", door="new")
+    component(bench.path / "github-build", door="old")
+    component(bench.path / "extra-build", door="new", gone="x")
+    names = ("good", "github", "extra", "empty")
+    trees = [f"--tree={name}={tree}" for name in names]
+    code, out = bench.build(*trees, **dict.fromkeys(names, "good"))
+    assert code == 1
+    assert "build good: ok" in out
+    assert "build github: components/ratgdo/door.h is not from" in out
+    assert "build extra: components/ratgdo/gone.h is not from" in out
+    assert "build empty: no ratgdo component in" in out
+    code, out = bench.chain("github:1", "good:1")
+    assert flashed(bench) == ["good"]
+
+
+def test_a_ratgdo_image_needs_its_checkout_named(bench):
+    component(bench.path / "main-build", door="old")
+    code, out = bench.build(main="good", opener="good")
+    assert code == 1
+    assert "it holds ratgdo, name its checkout: --tree main=DIR" in out
+    assert "build opener: ok" in out
+
+
+def test_a_tree_must_be_a_checkout_and_name_a_config(bench, capsys):
+    tree = component(bench.path / "pr")
+    code, _ = bench.build(f"--tree=typo={tree}", image="good")
+    assert code == "--tree for typo, which no config is"
+    for wrong in (str(tree), f"image={bench.path}"):
+        assert bench.build(f"--tree={wrong}", image="good")[0] == 2
 
 
 def test_an_update_is_skipped_when_the_step_under_it_failed(bench):
