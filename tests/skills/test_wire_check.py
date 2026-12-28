@@ -166,8 +166,30 @@ def test_a_lost_board_is_no_wiring_fault(pair, monkeypatch, capsys):
     monkeypatch.setattr(pair.d1, "read_reg", lost)
     monkeypatch.setattr(pair.d1, "hard_reset", lost)
     assert pair.wires("5:21", "4:22") == 2
-    assert "d1 was not reset" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "d1 was not reset" in error
+    assert "did not finish: device disconnected" in error
     assert pair.esp.resets == 1
+
+
+def test_a_board_that_does_not_restart_fails_the_check(pair, monkeypatch, capsys):
+    def lost():
+        raise OSError("gone")
+
+    monkeypatch.setattr(pair.esp, "hard_reset", lost)
+    assert pair.wires("5:21", "4:22") == 2
+    out = capsys.readouterr()
+    assert "esp was not reset" in out.err
+    assert "WIRES OK" not in out.out
+
+
+def test_a_board_that_does_not_give_its_mac_is_reset(pair, monkeypatch):
+    def lost():
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(pair.esp, "read_mac", lost)
+    assert pair.wires("5:21", "4:22") == 2
+    assert (pair.d1.resets, pair.esp.resets) == (1, 1)
 
 
 def test_a_check_that_stops_halfway_is_no_wiring_fault(pair, monkeypatch, capsys):

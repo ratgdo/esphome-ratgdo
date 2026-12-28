@@ -8,8 +8,8 @@ driven high and low. The boards are held in the ROM loader, so no firmware runs,
 a pair's first use and as soon as one fault shows on one pair only: a wire that is off in one direction looks like a
 firmware that hears nothing.
 
-Exit 0 when every wire follows its own pin and no other, 1 when one does not, 2 when a board is not the one named or the
-check did not finish.
+Exit 0 when every wire follows its own pin and no other, 1 when one does not, 2 when a board is not the one named, the
+check did not finish or a board was not reset.
 The interpreter needs esptool.
 """
 
@@ -65,10 +65,14 @@ class Board:
 
         self.port = port
         self.loader = esptool.cmds.detect_chip(port)
-        found = ":".join(f"{byte:02x}" for byte in self.loader.read_mac())
+        try:
+            found = ":".join(f"{byte:02x}" for byte in self.loader.read_mac())
+        except (OSError, RuntimeError):
+            reset([self])
+            raise
         name = self.loader.CHIP_NAME
         if found != mac.lower() or name not in CHIPS:
-            self.loader.hard_reset()
+            reset([self])
             fail(
                 f"{port} is an {name} with {found}, not an ESP8266 or ESP32 with {mac}"
             )
@@ -132,16 +136,19 @@ def check(a: Board, b: Board, wires: list[tuple[int, int]]) -> int:
     return bad
 
 
-def reset(boards: list[Board]) -> None:
-    """Restart every board, also when one of them no longer answers."""
-    lost = []
+def reset(boards: list[Board]) -> bool:
+    """Restart every board, also when one of them no longer answers. Did all of them restart?"""
+    done = True
     for board in boards:
         try:
             board.loader.hard_reset()
         except (OSError, RuntimeError) as error:
-            lost.append(f"{board.port} was not reset, power it off and on: {error}")
-    if lost:
-        fail("; ".join(lost))
+            done = False
+            print(
+                f"{board.port} was not reset, power it off and on: {error}",
+                file=sys.stderr,
+            )
+    return done
 
 
 def wire(text: str) -> tuple[int, int]:
@@ -156,8 +163,8 @@ def blink(args: argparse.Namespace) -> int:
             board.drive(LED, bool(i % 2))
             time.sleep(0.25)
     finally:
-        reset([board])
-    return 0
+        done = reset([board])
+    return 0 if done else 2
 
 
 def wires(args: argparse.Namespace) -> int:
@@ -169,7 +176,9 @@ def wires(args: argparse.Namespace) -> int:
                 fail(f"no pin {sorted(unknown)} on this {board.loader.CHIP_NAME}")
         bad = check(*boards, args.wires)
     finally:
-        reset(boards)
+        done = reset(boards)
+    if not done:
+        return 2
     print(f"{bad} BAD" if bad else "WIRES OK")
     return 1 if bad else 0
 

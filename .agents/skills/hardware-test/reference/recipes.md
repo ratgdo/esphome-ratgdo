@@ -662,7 +662,8 @@ while ratgdo runs: neither shows up in the reports.
 | Sync with a panel found | nothing |
 | No panel, Sync at 20 s, a 0x37 panel at 25 s | found within 2 s, no emulation in the next 50 s |
 
-After every emulation start count each kind of poll at the opener for 10 s: 12 to 13. Twice that is a second emulation.
+After every emulation start count each kind of poll at the opener for 10 s: about 13, one every 0.75 s. Twice that
+is a second emulation.
 
 Back to the 0x37 panel:
 
