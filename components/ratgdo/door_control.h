@@ -34,8 +34,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void set_closing_duration(float duration) { this->set_duration_(/* opens= */ false, duration); }
   // The next move shown may have begun earlier: neither it nor the one under way is learned from
   void move_start_missed() { this->host_()->flags_.full_move = false; }
-  // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
-  void schedule_door_position_sync();
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is
   // nothing more to estimate
   bool door_position_update();

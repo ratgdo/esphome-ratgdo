@@ -2,8 +2,7 @@
 
 // Definitions for Secplus1Panel (secplus1_panel.h). Compiled once, by secplus1.cpp, which supplies TAG,
 // TIMEOUT_WALL_PANEL_EMULATION, the ESP_LOG macros and millis().
-// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with set_timeout()
-// and cancel_timeout().
+// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with set_timeout().
 
 #ifdef RATGDO_IMPL
 
@@ -24,7 +23,6 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::s
     }
     this->search_start_.set(millis());
     this->late_panel_ = {};
-    this->host_()->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     this->panel_step_();
   }
 }
