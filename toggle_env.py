@@ -16,6 +16,8 @@ def toggle_env(mode, ref="softserial-killer"):
 
         content = filepath.read_text(encoding="utf-8")
 
+        # A YAML saved before ratgdo_ref does not define it
+        source_ref = "${ratgdo_ref}" if "\n  ratgdo_ref:" in content else ref
         new_content = content
         # 1. Handle board files with `packages:` block
         if "packages:" in new_content:
@@ -31,7 +33,7 @@ def toggle_env(mode, ref="softserial-killer"):
                     packages_block = f"""packages:
   # remote_package:
   #   url: https://github.com/ratgdo/esphome-ratgdo.git
-  #   ref: ${{ratgdo_ref}}
+  #   ref: {source_ref}
   #   files: [{base_file}]
   #   refresh: 1s
   remote_package: !include
@@ -40,7 +42,7 @@ def toggle_env(mode, ref="softserial-killer"):
                     packages_block = f"""packages:
   remote_package:
     url: https://github.com/ratgdo/esphome-ratgdo.git
-    ref: ${{ratgdo_ref}}
+    ref: {source_ref}
     files: [{base_file}]
     refresh: 1s
   # remote_package: !include
@@ -57,21 +59,21 @@ def toggle_env(mode, ref="softserial-killer"):
         # 2. Handle base files with `external_components:` block
         if "external_components:" in new_content:
             if mode == "local":
-                ext_block = """external_components:
+                ext_block = f"""external_components:
   # - source:
   #     type: git
   #     url: https://github.com/ratgdo/esphome-ratgdo
-  #     ref: ${ratgdo_ref}
+  #     ref: {source_ref}
   #   refresh: 1s
   - source:
       type: local
       path: components"""
             else:
-                ext_block = """external_components:
+                ext_block = f"""external_components:
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: ${ratgdo_ref}
+      ref: {source_ref}
     refresh: 1s
   # - source:
   #     type: local
