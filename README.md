@@ -246,7 +246,7 @@ esphome:
   name_add_mac_suffix: false
 ```
 
-This needs a release whose board config has `ratgdo_ref`. With an older one, part of the build still comes from `main`.
+Set `ratgdo_ref`, not only the part after the `@`: without it, everything but the board config comes from `main`. Releases whose board config has no `ratgdo_ref` are too old for this; they would mix files of the release and of `main`.
 
 ## Troubleshooting
 

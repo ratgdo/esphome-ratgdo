@@ -30,8 +30,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 if mode == "local":
                     packages_block = f"""packages:
   # remote_package:
-  #   url: https://github.com/ratgdo/esphome-ratgdo
-  #   ref: {ref}
+  #   url: https://github.com/ratgdo/esphome-ratgdo.git
+  #   ref: ${{ratgdo_ref}}
   #   files: [{base_file}]
   #   refresh: 1s
   remote_package: !include
@@ -39,8 +39,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 else:
                     packages_block = f"""packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: {ref}
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${{ratgdo_ref}}
     files: [{base_file}]
     refresh: 1s
   # remote_package: !include
@@ -57,21 +57,21 @@ def toggle_env(mode, ref="softserial-killer"):
         # 2. Handle base files with `external_components:` block
         if "external_components:" in new_content:
             if mode == "local":
-                ext_block = f"""external_components:
+                ext_block = """external_components:
   # - source:
   #     type: git
   #     url: https://github.com/ratgdo/esphome-ratgdo
-  #     ref: {ref}
+  #     ref: ${ratgdo_ref}
   #   refresh: 1s
   - source:
       type: local
       path: components"""
             else:
-                ext_block = f"""external_components:
+                ext_block = """external_components:
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: {ref}
+      ref: ${ratgdo_ref}
     refresh: 1s
   # - source:
   #     type: local
@@ -83,7 +83,14 @@ def toggle_env(mode, ref="softserial-killer"):
                 new_content,
                 flags=re.MULTILINE,
             )
-        # 3. Handle dashboard_import branch suffix update
+        # 3. The branch both blocks take their files from
+        new_content = re.sub(
+            r"^  ratgdo_ref: .*$",
+            f"  ratgdo_ref: {ref}",
+            new_content,
+            flags=re.MULTILINE,
+        )
+        # 4. Handle dashboard_import branch suffix update
         new_content = re.sub(
             r"package_import_url: github://ratgdo/esphome-ratgdo/([^@\n]+)(?:@[^\n]+)?",
             f"package_import_url: github://ratgdo/esphome-ratgdo/\\1@{ref}",
