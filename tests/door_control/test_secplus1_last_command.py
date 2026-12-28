@@ -1169,6 +1169,19 @@ def test_open_behind_a_stop_at_the_top_wins_if_someone_stops_the_door_first(
     opener.ends("OPEN")
 
 
+def test_position_behind_a_stop_at_the_top_wins_if_someone_stops_the_door_first(
+    sp1: Door,
+) -> None:
+    opener = _stopped_at_the_top(sp1.durations(12, 12))
+    sp1.position(0.5)
+    opener.run(400)
+    set_up(sp1, sp1.state == "CLOSING")
+    opener.wall_press()
+    opener.run(2 * POLL_MS, busy=True)
+    opener.expect("STOPPED", "STOPPED", presses=2)
+    _stops_at(opener, 0.5)
+
+
 def test_open_behind_a_stop_at_the_top_opens_for_the_beam_on_a_busy_bus(
     sp1: Door, model: type[ToggleOpener]
 ) -> None:
