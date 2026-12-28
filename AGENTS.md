@@ -150,6 +150,9 @@ Useful entry points:
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
 | `.github/workflows/cancel-closed-pr.yml`        | cancels the runs of a PR that was merged or closed                                 |
+| `.github/workflows/pr-event.yml`                | does nothing; `pr-type-label.yml` runs when it ends                                |
+| `.github/workflows/issue-protocol-label.yml`    | labels an issue with the opener protocol chosen in its form                        |
+| `.github/workflows/missing-logs.yml`            | asks for logs on an issue that gets the `missing-logs` label                       |
 
 ## Framework: ESP-IDF vs Arduino
 
