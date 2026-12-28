@@ -231,11 +231,11 @@ The board configs need **ESPHome 2026.12.0 or later**. The easiest way to upgrad
 
 ## Building one release or branch
 
-The board configs build the newest code on `main`. To stay on one release, or to try a branch, set `ratgdo_ref` to a [release](https://github.com/ratgdo/esphome-ratgdo/releases) or a branch. A small config of your own is enough; this one is for a ratgdo32:
+The board configs build the newest code on `main`. To stay on one [release](https://github.com/ratgdo/esphome-ratgdo/releases) or to try a branch, change `ratgdo_ref` in the board config you downloaded. Or write a small config of your own and add your settings to it, here for a ratgdo32:
 
 ```yaml
 substitutions:
-  ratgdo_ref: vNNNN  # a release, or a branch
+  ratgdo_ref: vNNNN
 
 packages:
   ratgdo: github://ratgdo/esphome-ratgdo/v32board.yaml@${ratgdo_ref}
@@ -244,14 +244,9 @@ esphome:
   name: garage-door
   friendly_name: Garage Door
   name_add_mac_suffix: false
-
-# Your own settings, for example
-api:
-  encryption:
-    key: "your key"
 ```
 
-The board file, the files it includes and the component then all come from there. A release whose board file has no `ratgdo_ref` is too old for this: part of it still comes from `main`. In a board config you downloaded, change `ratgdo_ref` in the file itself.
+This needs a release whose board config has `ratgdo_ref`. With an older one, part of the build still comes from `main`.
 
 ## Troubleshooting
 

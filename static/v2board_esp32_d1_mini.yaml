@@ -1,6 +1,6 @@
 ---
 substitutions:
-  # The branch or release of this repository that all files and the component come from
+  # The esphome-ratgdo release or branch to build
   ratgdo_ref: main
   id_prefix: ratgdov2
   friendly_name: "RATGDOv2"
