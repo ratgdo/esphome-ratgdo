@@ -503,6 +503,18 @@ def test_sync_query_sent_late_counts_at_the_third_pass(sp2: Door) -> None:
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
+def test_sync_query_held_back_waits_for_its_answer(sp2: Door) -> None:
+    """A first query 350 ms late is 1150 ms old at the third pass: the opener's answer, after
+    about 1.1 s, may still be on its way. Only the fourth pass moves the code on."""
+    sp2.sync_start().sync_pass()
+    m = sp2.mark()
+    sp2.stall(350).wait(400).sync_pass()
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
 def test_sync_answered_once_keeps_the_code_when_a_later_query_is_not(
     sp2: Door,
 ) -> None:
