@@ -17,10 +17,12 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
+    known_bug,
     press_packet,
     pressed,
     queue_ttc,
     release_packet,
+    set_up,
     status_queries,
 )
 
@@ -481,6 +483,35 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     sent = sp2.transmits(m)
     assert sent[0] == f"{STATUS_QUERY_PACKET} code=67"
     assert sent[7] == f"{STATUS_QUERY_PACKET} code=74"
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
+@known_bug(
+    "the third pass finds the query 1 ms too young, and the jump waits for the fourth"
+)
+def test_sync_query_sent_late_counts_at_the_third_pass(sp2: Door) -> None:
+    """The passes are 750 ms apart, but the first query can go out 1 ms after its pass: it is
+    1499 ms old at the third one, which moves the code on. The second pass is too early."""
+    start = sp2.now
+    sp2.sync_start().sync_pass()
+    m = sp2.mark()
+    sp2.stall(1).wait(749).sync_pass()
+    sent = sp2.timed_transmits(m, start=start)
+    set_up(sp2, sent[0] == f"1 {STATUS_QUERY_PACKET} code=0")
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
+def test_sync_query_held_back_waits_for_its_answer(sp2: Door) -> None:
+    """A first query 350 ms late is 1150 ms old at the third pass: the opener's answer, after
+    about 1.1 s, may still be on its way. Only the fourth pass moves the code on."""
+    sp2.sync_start().sync_pass()
+    m = sp2.mark()
+    sp2.stall(350).wait(400).sync_pass()
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
