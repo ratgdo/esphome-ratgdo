@@ -203,10 +203,13 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->door_press_queued_ = false;
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
-  // Asks for the door status once the last door press is released, just ahead of a press queued now. The opener may
-  // have turned the door for the beam since its last report, or the door arrived: door_state_changed_() and
-  // press_ruled_out_() then drop that press. Without an answer it goes out
-  void ask_after_release_();
+  // One more press for a STOP. Just ahead of it goes a query of the door status, once the last press is released. If
+  // the door has stopped or arrived since its last report, door_state_changed_() drops the press, but not with a
+  // command behind the STOP: it goes out for that one. Without an answer it goes out too. The press is ratgdo's own:
+  // with the beam blocked it is not sent to a door that opens, which can be at the top, unreported, where it would
+  // close it. Not with a command behind the STOP: beam_rules_out() holds that back already, and door_state_changed_()
+  // would drop the command if someone stops the door first
+  void stop_again_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
@@ -260,15 +263,31 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
       return;
     }
-    // ratgdo's own: with the beam blocked it is not sent to a door that opens, which can be at the top, unreported,
-    // where it would close it. Not with a command behind the STOP: beam_rules_out() holds that back already, and
-    // door_state_changed_() would drop the command if someone stops the door first
-    door.correcting_ |= closes || !command_waits(door.parent_()->door_pending_);
-    door.ask_after_release_();
-    door.toggle_door_(DoorAction::STOP);
-    if (closes && door.parent_()->door_pending_ == DoorPending::STOP) {
-      // It can turn the door up again: a new command must not wait for it to stop
-      door.parent_()->clear_pending_();
+    door.correcting_ |= closes;
+    door.stop_again_();
+    if (closes) {
+      door.on_door_state(stop_if_still_closing);
+      if (door.parent_()->door_pending_ == DoorPending::STOP) {
+        // It can turn the door up again: a new command must not wait for it to stop
+        door.parent_()->clear_pending_();
+      }
+    }
+  }
+  // For on_door_state(): the STOP's press changed nothing. The wall panel can garble it on the wire, or the release
+  // before it, so a door that still closes gets one more. Not for the Close behind the STOP
+  static void stop_if_still_closing(Secplus1Door &door, DoorState s) {
+    if (s == DoorState::UNKNOWN && door.maybe_door_state_ == DoorState::CLOSING &&
+        door.parent_()->door_pending_ != DoorPending::CLOSE) {
+      door.stop_again_();
+    }
+  }
+  // For on_door_state(): what a STOP's first press did, or its second one if that changed nothing
+  static void check_stop(Secplus1Door &door, DoorState s) {
+    stop_if_still_closing(door, s);
+    if (door.door_press_queued_) {
+      door.on_door_state(stop_if_moving);
+    } else {
+      stop_if_moving(door, s);  // nothing for UNKNOWN
     }
   }
   // Run action once a report answers the press that is out, or none can any more

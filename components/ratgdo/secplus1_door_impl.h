@@ -168,7 +168,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
     }
   } else if (state_moving(state)) {  // STOP
     this->toggle_door_(action);
-    this->on_door_state(stop_if_moving);
+    this->on_door_state(check_stop);
   }
   if (!this->door_press_queued_) {
     // It takes no press. DoorControl queues what waits behind a STOP only after this
@@ -213,10 +213,12 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
 }
 
-template<typename Host> void Secplus1Door<Host>::ask_after_release_() {
+template<typename Host> void Secplus1Door<Host>::stop_again_() {
   // In place of the one that waits after the press already: the queue has room for one from each press
   this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
   this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
+  this->correcting_ |= !command_waits(this->parent_()->door_pending_);
+  this->toggle_door_(DoorAction::STOP);
 }
 
 // No answer to the last press comes any more: the door did not move, and its last move is the one before
