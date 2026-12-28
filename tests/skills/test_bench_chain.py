@@ -29,13 +29,16 @@ if says == "slow":
     time.sleep(60)
 if says == "lost":
     sys.exit()
-if says != "good":
+if says not in ("good", "moved"):
     sys.exit(1)
 image = config.with_suffix(".bin")
 image.write_text("image of " + config.stem)
 storage = config.parent / ".esphome" / "storage"
 storage.mkdir(parents=True, exist_ok=True)
-record = {"firmware_bin_path": str(image), "build_path": config.stem + "-build"}
+build = config.stem + "-build"
+if says == "good":
+    (config.parent / build / "src/esphome").mkdir(parents=True, exist_ok=True)
+record = {"firmware_bin_path": str(image), "build_path": build}
 (storage / (config.name + ".json")).write_text(json.dumps(record))
 """
 CAPTURE = """
@@ -387,6 +390,12 @@ def test_a_ratgdo_image_needs_its_checkout_named(bench):
     assert code == 1
     assert "it holds ratgdo, name its checkout: --tree main=DIR" in out
     assert "build opener: ok" in out
+
+
+def test_an_image_without_its_sources_is_not_trusted(bench):
+    code, out = bench.build(image="moved")
+    assert code == 1
+    assert "build image: no sources in" in out
 
 
 def test_a_tree_must_be_a_checkout_and_name_a_config(bench, capsys):

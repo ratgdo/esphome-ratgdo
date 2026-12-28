@@ -121,7 +121,10 @@ def last_build(config: Path) -> tuple[Path, Path]:
 def check_tree(name: str, folder: Path, tree: Path | None) -> None:
     """RuntimeError when the ratgdo component in this build is not the checkout's. ESPHome copies its C++ files as
     they are, without the ones a build does not use."""
-    built = folder / "src" / "esphome" / "components" / "ratgdo"
+    sources = folder / "src" / "esphome"
+    if not sources.is_dir():
+        raise RuntimeError(f"no sources in {sources}, so nothing shows what it holds")
+    built = sources / "components" / "ratgdo"
     files = [path for path in built.rglob("*") if path.is_file()]
     if tree is None:
         if files:

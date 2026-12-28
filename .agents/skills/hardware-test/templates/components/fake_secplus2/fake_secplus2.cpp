@@ -659,7 +659,9 @@ void FakeSecplus2::door_action_(uint8_t action) {
     this->turn_at_top_();
     return;
   }
-  if ((opening && (this->door_ == 1 || this->moving_ > 0)) || (!opening && (this->door_ == 2 || this->moving_ < 0))) {
+  const int8_t dir = opening ? 1 : -1;
+  // at that end, on the way there, or about to be
+  if (this->door_ == (opening ? 1 : 2) || this->moving_ == dir || this->pending_dir_ == dir) {
     ESP_LOGI(TAG, "model: %s ignored (door %s)", ACTIONS[action], door_name(this->door_));
     if (this->ttc_phase_ == 2)
       this->ttc_stop_(TTC_READY, 0);

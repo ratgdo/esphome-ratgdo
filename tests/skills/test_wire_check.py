@@ -44,7 +44,11 @@ class Chip:
         value = self.stuck
         for pin, offset in self.regs.PADS.items():
             pads = [v for k, v in self.pulls.items() if k & 0xFF == offset]
-            high = bool(pads and pads[0] & 0x100)  # nothing drives it: its own pull
+            # Nothing drives it: its own pull. An ESP8266's pin without one picks up its neighbours
+            up = 0x100 if self.CHIP_NAME == "ESP32" else 0x80
+            high = bool(pads and pads[0] & up)
+            if self.CHIP_NAME == "ESP8266" and not high:
+                high = any(chip.on & chip.level for _, chip, _ in self.wires)
             for own, other, far in self.wires:
                 if own == pin and other.on >> far & 1:
                     high = bool(other.level >> far & 1)
@@ -96,6 +100,12 @@ def test_a_wire_that_works_one_way_only(pair, capsys):
     assert out.endswith("1 BAD\n")
 
 
+def test_an_open_pin_that_picks_up_its_neighbour(pair, capsys):
+    pair.d1.wires.pop(0)  # the D1 mini no longer hears the ESP32's TX
+    assert pair.wires("5:21", "4:22") == 1
+    assert "B to A: GPIO21 drives nothing, BAD" in capsys.readouterr().out
+
+
 def test_a_pin_that_is_always_high_does_not_follow(pair, capsys):
     pair.esp.stuck = 1 << 21
     assert pair.wires("5:21", "4:22") == 1
@@ -122,4 +132,14 @@ def test_another_board_is_not_driven(pair, capsys):
 def test_blink(pair):
     assert pair("blink", "esp", MACS["esp"].upper(), "--seconds", "2") == 0
     assert pair.esp.blinks == 4
+    assert pair.esp.resets == 1
+
+
+def test_a_stopped_blink_resets_the_board(pair, monkeypatch):
+    def stop(seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(wire_check, "time", SimpleNamespace(sleep=stop))
+    with pytest.raises(KeyboardInterrupt):
+        pair("blink", "esp", MACS["esp"])
     assert pair.esp.resets == 1

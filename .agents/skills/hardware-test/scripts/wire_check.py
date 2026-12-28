@@ -28,8 +28,8 @@ class Esp8266:
     PADS = {0: 0x34, 2: 0x38, 4: 0x3C, 5: 0x40, 12: 4, 13: 8, 14: 0xC, 15: 0x10}
 
     def pad(self, pin: int, up: bool) -> tuple[int, int]:
-        """The pin's pad register and its value: a GPIO. It has no pull-down, so no pull at all."""
-        return 0x60000800 + self.PADS[pin], 0x30 if pin >= 12 else 0
+        """The pin's pad register and its value: a GPIO, with a pull-up when asked. It has no pull-down."""
+        return 0x60000800 + self.PADS[pin], (0x30 if pin >= 12 else 0) | up << 7
 
 
 class Esp32:
@@ -138,10 +138,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "blink":
         board = Board(args.port, args.mac)
-        for i in range(max(2, int(args.seconds * 4))):
-            board.drive(LED, bool(i % 2))
-            time.sleep(0.25)
-        board.loader.hard_reset()
+        try:
+            for i in range(max(2, int(args.seconds * 4))):
+                board.drive(LED, bool(i % 2))
+                time.sleep(0.25)
+        finally:
+            board.loader.hard_reset()
         return
     boards = [Board(args.port_a, args.mac_a)]
     try:

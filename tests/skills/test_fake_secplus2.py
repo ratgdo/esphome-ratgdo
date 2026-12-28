@@ -146,6 +146,12 @@ def test_a_second_open_does_not_start_it_again(door):
     assert states == ["3.1 OPENING", "4.8 STOPPED"]
 
 
+def test_a_second_press_does_not_restart_the_wait(door):
+    states, _ = door("1:0", "3:1", "3.5:1", "20")
+    assert states == ["2.0 CLOSING", "4.8 OPENING", "7.6 OPEN"]
+    assert door("1:0", "1.5:0", "5")[0] == ["2.0 CLOSING"]
+
+
 def test_a_stop_ends_an_open_that_followed_a_close(door):
     states, _ = door("1:0", "1.3:1", "1.6:3", "20")
     assert states == ["2.6 STOPPED"]
