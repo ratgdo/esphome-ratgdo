@@ -263,7 +263,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
       return;
     }
-    door.correcting_ |= closes;
     door.stop_again_();
     if (closes) {
       door.on_door_state(stop_if_still_closing);

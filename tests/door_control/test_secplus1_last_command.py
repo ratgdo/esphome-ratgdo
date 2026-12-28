@@ -1154,7 +1154,6 @@ def test_command_after_a_stop_that_sent_the_door_down_wins(
     opener.ends(wanted)
 
 
-@known_bug("The Open behind a Stop is dropped when someone stops the door first")
 def test_open_behind_a_stop_at_the_top_wins_if_someone_stops_the_door_first(
     sp1: Door,
 ) -> None:
