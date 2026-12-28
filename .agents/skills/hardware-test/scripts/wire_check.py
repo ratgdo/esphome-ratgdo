@@ -77,8 +77,9 @@ class Board:
         self.write(self.regs.SET if high else self.regs.CLEAR, pin)
         self.write(self.regs.ON, pin)
 
-    def read(self, pin: int) -> bool:
-        return bool(self.loader.read_reg(self.regs.READ) >> pin & 1)
+    def levels(self) -> int:
+        """The level of every pin, a bit each."""
+        return self.loader.read_reg(self.regs.READ)
 
 
 def followers(source: Board, pin: int, target: Board, pins: list[int]) -> list[int]:
@@ -89,14 +90,15 @@ def followers(source: Board, pin: int, target: Board, pins: list[int]) -> list[i
             target.listen(other, up=not high)
         source.drive(pin, high)
         time.sleep(SETTLE)
-        left &= {other for other in pins if target.read(other) == high}
+        levels = target.levels()
+        left &= {other for other in pins if levels >> other & 1 == high}
     source.listen(pin)
     return sorted(left)
 
 
 def check(a: Board, b: Board, wires: list[tuple[int, int]]) -> int:
     """How many directions of these wires are wrong."""
-    ends = [w[0] for w in wires], [w[1] for w in wires]
+    ends = [list(pins) for pins in zip(*wires, strict=True)]
     for board, pins in zip((a, b), ends, strict=True):
         for pin in pins:
             board.listen(pin)

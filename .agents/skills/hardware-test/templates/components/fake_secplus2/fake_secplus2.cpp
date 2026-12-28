@@ -180,7 +180,7 @@ void FakeSecplus2::apply_door_(uint8_t door) {
   this->pos_ms_ = this->pos_now_();
   this->move_t0_ = millis();
   this->door_ = door;
-  this->pending_start_ = false;
+  this->pending_dir_ = 0;
   if (door == 4 || door == 5) {
     this->moving_ = door == 4 ? 1 : -1;
     this->last_dir_ = this->moving_;
@@ -243,7 +243,7 @@ void FakeSecplus2::cancel_plan() {
     if (ev.door)
       ev.kind = EV_NONE;
   }
-  this->pending_start_ = false;
+  this->pending_dir_ = 0;
 }
 
 void FakeSecplus2::ignore_presses(int presses) {
@@ -355,7 +355,7 @@ bool FakeSecplus2::fire_(Ev &ev) {
       return true;
     }
     case EV_MOTOR: {
-      if (ev.a && this->moving_ == 0 && !this->pending_start_)
+      if (ev.a && this->moving_ == 0 && this->pending_dir_ == 0)
         return true;  // the repeat ends with the move
       const Sent sent = this->send_(0x284, 0, 0, 0);
       if (sent == Sent::BUSY)
@@ -584,8 +584,7 @@ bool FakeSecplus2::plan_ok_(bool queued, const char *what) {
 
 void FakeSecplus2::start_move_(bool opening) {
   this->cancel_plan();
-  this->pending_start_ = true;
-  this->pending_close_ = !opening;
+  this->pending_dir_ = opening ? 1 : -1;
   uint32_t r = this->react_ms_;
   int32_t pos = this->pos_now_();
   if (opening && this->moving_ < 0) {
@@ -612,8 +611,7 @@ void FakeSecplus2::start_move_(bool opening) {
 // An Open while the Close before it has not moved the door yet: the opener takes it, and never reports CLOSING
 void FakeSecplus2::turn_at_top_() {
   this->cancel_plan();
-  this->pending_start_ = true;
-  this->pending_close_ = false;
+  this->pending_dir_ = 1;
   const uint32_t r = this->react_ms_ + TURN_MS;
   if (this->plan_ok_(
           this->schedule_(r, EV_STATUS, 4, 0, true) && this->schedule_(r + TOP_STOP_MS, EV_STATUS, 3, 0, true), "OPEN"))
@@ -623,7 +621,7 @@ void FakeSecplus2::turn_at_top_() {
 void FakeSecplus2::door_action_(uint8_t action) {
   if (!this->auto_)
     return;
-  const bool moving = this->moving_ != 0 || this->pending_start_;
+  const bool moving = this->moving_ != 0 || this->pending_dir_ != 0;
   if (action == 2) {  // TOGGLE
     if (moving)
       action = 3;
@@ -635,7 +633,7 @@ void FakeSecplus2::door_action_(uint8_t action) {
       action = this->last_dir_ > 0 ? 0 : 1;
   }
   if (action == 3) {  // STOP
-    if (this->pending_start_ && this->moving_ == 0) {
+    if (this->pending_dir_ != 0 && this->moving_ == 0) {
       // the press before it never got the motor going: the opener answers at the limit
       this->cancel_plan();
       if (!this->plan_ok_(this->schedule_(this->react_ms_, EV_STATUS, this->early_stop_reply_, 0, true), "STOP"))
@@ -657,7 +655,7 @@ void FakeSecplus2::door_action_(uint8_t action) {
     return;
   }
   const bool opening = action == 1;
-  if (opening && this->door_ == 1 && this->pending_start_ && this->pending_close_) {
+  if (opening && this->door_ == 1 && this->pending_dir_ < 0) {
     this->turn_at_top_();
     return;
   }

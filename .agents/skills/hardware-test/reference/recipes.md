@@ -552,9 +552,11 @@ The late echo is the likely cause, so run the row on `main` too and note where e
 A row that needs an event inside a few 100 ms misses it in many tries. Score each try on what happened:
 
 - Take the times from the opener: its report of the new state against ratgdo's press as it arrived. Name the tries
-  that missed the moment and why (reported too early, press lost, event after the second press), count them for
-  each build, and give their end state. They are not failures, and not passes.
-- **Press lost or late**: a lost press never reached the opener, a late one did. Only the opener's own list tells.
+  that missed the moment and why (reported too early, event after the second press, press lost, which means that it is
+  not in the opener's own list), count them for each build, and give their end state. They are neither failures nor
+  passes.
+- A lost release leaves the opener holding its button, and the first press of the next try does nothing. Have the fake
+  log both, and start a try only with the button up.
 - Behind a 0x37 panel plan for 1 hit in 2 tries. Its polls also collide with ratgdo's bytes: 39 of 763 presses in one
   run, none of 183 with an 889LM or panel emulation. That takes opener, panel and ratgdo on one line; on separate wires
   nothing collides. Repeat a try with a garbled byte on both builds, and count those too.
@@ -562,8 +564,8 @@ A row that needs an event inside a few 100 ms misses it in many tries. Score eac
   reports the stop, and sort the tries by it: with the line busy 1.8 s and a 0x37 panel, every build drops the command.
 - Set up until it worked: a Close that teaches the duration can be lost as well, and then every position move is
   refused. Repeat the full moves until both durations are there.
-- **Positions and encoder rows**: let ratgdo emulate the panel, and start 40 s after the boot. With a simulated panel
-  about 1 press in 12 is lost on every build, and the row ends somewhere else.
+- **Positions and encoder rows**: let ratgdo emulate the panel, and start after its search (SKILL.md, "Invalid runs").
+  With a simulated panel about 1 press in 12 is lost on every build, and the row ends somewhere else.
 
 **The wall button stops the door behind a Stop** (ratgdo/esphome-ratgdo#1276): a door with 4 s of travel, and an opener
 that stops on a press. As it reaches 100 %, not yet reported, send a Stop and 40 or 300 ms later an Open, both from an
@@ -572,10 +574,13 @@ the line free and busy for 0.9 and 1.8 s. A try counts when the opener reported 
 Before #1276: STOPPED in 36 of 36, the Open was lost; with it OPEN in 38 of 38.
 
 **A lost Stop near the top, beam blocked** (ratgdo/esphome-ratgdo#1267, #1274): Close from OPEN, the opener misses the
-next press, a Stop 0.2 s after the door starts, and 0.1 to 1.2 s after that the beam turns it. Run it with an opener
-that stops on a press and one that turns. No press may start the door down. Before #1274 one did in 16 of 48 tries on
-ESP8266 and 9 of 48 on ESP32 with the turn aimed just before the second press (0.18 to 0.24 s after the Stop with an
-889LM, 0.3 to 1.0 s with a 0x37 panel), but in 2 of 48 with turns spread over 0.1 to 1.2 s: aim it. Controls: the same Stop with a clear beam, a Stop of an opening door, and a second Stop after the turn.
+next press, and a Stop goes out 0.2 s after the door starts. Then the beam turns the door.
+
+- Aim the turn just before the second press: 0.18 to 0.24 s after the Stop with an 889LM, 0.3 to 1.0 s with a 0x37
+  panel. Run it with an opener that stops on a press and one that turns.
+- No press may start the door down. Before #1274 one did in 16 of 48 tries on ESP8266 and 9 of 48 on ESP32, but only in
+  2 of 48 with turns spread over 0.1 to 1.2 s.
+- Controls: the same Stop with a clear beam, a Stop of an opening door, and a second Stop after the turn.
 
 **No beam sensor**: ratgdo takes the beam from the opener's 0x39 answers. Set both the opener's answer and the pin, or
 the state flickers on every build.
@@ -604,7 +609,7 @@ state that ratgdo already shows, and compare the state at the opener with the en
 
 ### Wall panels
 
-ratgdo looks for a wall panel for 35 s after boot. It counts one as found once it decodes the door or
+ratgdo looks for a wall panel for 35 s after boot, and emulates one 36 s after the search starts. It counts one as found once it decodes the door or
 light state from the panel's polls, or hears a 0x31 while still looking; otherwise it emulates one
 (`No wall panel detected. Switching to emulation mode.`) and polls 38, 3A, 39 every 250 ms itself.
 While it emulates one, five polls it did not send within 3 s also count as a panel (`Wall panel
@@ -642,8 +647,7 @@ this panel on.
 
 A panel can drop out for a few seconds and come back: an 889LM browns out and reboots when ratgdo
 transmits (ratgdo/esphome-ratgdo#336, #460). Model that as `set_panel_standard` false, then true a few
-seconds later; ratgdo only searches after boot or a sync, so a panel it found stays found and no
-emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
+seconds later; no emulation should start. Do not model a panel that only polls 0x37, or one that goes away for good
 while ratgdo runs: neither shows up in the reports.
 
 **Search, Sync and emulation** (ratgdo/esphome-ratgdo#1277). Count the searches, the emulation starts and the line
@@ -827,9 +831,9 @@ second, so rows run before that show CLOSED here.
 | 2.0 s | CLOSING 1.3 s after the Close, OPENING 1.7 s after the Open, OPEN 4 s later | CLOSING after 1.0 s, OPENING 1.8 s after the Open, then OPEN after the way back |
 
 - ratgdo shows STOPPED at 100 %. That is right, and the next Open ends it with OPEN.
-- The fake reports CLOSING after 1.0 s, so for a gap of 1.0 s set `set_react_ms` 1300. `play("1800:4")` right after the
-  Open leaves the STOPPED out.
-- Send both commands from an on-device script, and take the gap from the two releases at the fake.
+- For a gap of 1.0 s set `set_react_ms` 1300, or the fake has reported CLOSING by then. `play("1800:4")` right after
+  the Open leaves the STOPPED out.
+- Take the gap from the two releases at the fake.
 - The real opener ignored a CLOSE while the door opened. The fake turns the door.
 
 ### A Stop close to the opener's report

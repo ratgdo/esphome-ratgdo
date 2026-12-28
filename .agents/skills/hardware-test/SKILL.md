@@ -58,13 +58,10 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
         path: /path/to/checkout/components
   ```
   Use one git worktree per head (`git worktree add ../wt-<sha> <sha>`), so the A and B builds never share
-  a tree. Before flashing, diff a file the PR changed in the generated `src/` against the same file in
-  the worktree (`diff <build>/src/esphome/components/ratgdo/door_control_impl.h <wt>/components/ratgdo/...`);
-  a match proves the build used that tree. A grep for one changed line is not enough: a base file whose
-  `path:` still named another worktree once built the wrong commit's code under the right label.
-  `bench_chain.py build --tree NAME=CHECKOUT` compares every C++ file, and refuses a ratgdo image without it. A script
-  that swaps the text `ref: main` finds nothing since ratgdo/esphome-ratgdo#1278 and builds GitHub's `main`; for a
-  change in the Python files only, read the generated `main.cpp`.
+  a tree. `bench_chain.py build --tree NAME=CHECKOUT` compares every C++ file of the built component with the
+  checkout and refuses a ratgdo image without it: a source that was not switched takes `main` from GitHub without a word.
+  Without the script, `diff -r` the generated `src/esphome/components/ratgdo` against the worktree; a grep for one line
+  is not enough. For a change in the Python files only, read the generated `main.cpp`.
 - Give the A and B builds different `build_path:` values, or one upload flashes the other's binary
   (size builds are the exception, see Reporting).
 - Write each compile to a new log name, and check the image after every flash: the boot banner's
@@ -93,7 +90,8 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 - Name serial ports by `/dev/serial/by-path`. USB adapters of one kind can share a serial number, and `by-id` then
   leads to either board. Check the MAC before every write: `bench_chain.py run` refuses a board that is not its `--mac`.
 - Check every pin in the yaml against the wires on the bench before building. Images with RX on a wire that
-  had since moved gave a whole run that heard nothing.
+  had since moved gave a whole run that heard nothing. Unused inputs count too: `dry_contact_open_pin` and
+  `dry_contact_close_pin` on wires of the bench closed a door by themselves.
 - Build all images of a stack in one go, and use each PR's run as the parent run of the next one.
 - Leave `web_server`, `captive_portal` and `improv_serial` out of bench builds on both sides, unless the
   PR is about them: they pull in the libraries above and slow every ESP8266 compile. Builds for a size
@@ -105,12 +103,10 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   and to be sure compare the builds: two `firmware.bin` files of one config that differ only in the build
   time and the checksum over it are the same code. After a squash merge the same diff between the tested
   commit and `main` tells whether the results hold for what was merged.
-- When other PRs merged since the test, `git rev-parse $(git merge-tree --write-tree origin/main <head>):components`
-  is what `main` will hold with this PR. The same hash for the tested tree means that the results stand.
-- Give an image that runs without Home Assistant `reboot_timeout: 0s` under `api:` and `wifi:`, or it restarts every 15
-  minutes, in the middle of a row. The bench yamls set it for the API.
-- Put inputs that a row does not use on pins without a wire. On a v32board build `dry_contact_open_pin` and
-  `dry_contact_close_pin` (GPIO13 and 14) met wires of the bench, and the board closed the door by itself.
+  When other PRs merged since the test, compare with what `main` will hold, before the merge:
+  `git diff <tested> $(git merge-tree --write-tree origin/main <head>) -- components/ '*.yaml'`.
+- An image from a board yaml needs `reboot_timeout: 0s` under `api:` and `wifi:`, as the bench yamls have, or it restarts
+  every 15 minutes without Home Assistant, in the middle of a row.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
 - On ESP8266, an ESPHome from before [esphome#23841](https://github.com/esphome/esphome/pull/23841) (2026-12-17)
@@ -194,9 +190,8 @@ single-wire bus and anything only a real opener reports must be tested on a real
 Rule out the bench before reporting a firmware fault: most false findings came from the kit. Look for the
 log line that shows the stimulus arrived, on the device it was meant for.
 
-- One pair of boards that hears nothing, or loses more than another. Suspect its wires first: run
-  `scripts/wire_check.py`, which drives them both ways, then the same images on another pair. One pair's TX wire had
-  come off, which looked like a build that sent nothing.
+- One pair of boards that hears nothing, or loses more than another: run `scripts/wire_check.py`, then the same images
+  on another pair.
 - A fake opener that restarted when a script opened its serial port (DTR and RTS reset most boards) and
   reported CLOSED until told otherwise: it looked like ratgdo losing its position at a reboot. The Security+
   fakes in `templates/` keep the door across a reset. `drycontact_opener_fake.yaml` starts at OPEN on every
@@ -271,8 +266,6 @@ log line that shows the stimulus arrived, on the device it was meant for.
   the fake's log.
 - Packets lost in a burst: at 5 ms between them a build that logs at DEBUG lost about 20 of 200, on `main` too, because
   its own logging let the receive buffer fill up. At 60 ms it lost none.
-- A Security+ 1.0 release that was lost. The opener still holds its button, so the first press of the next try does
-  nothing. Have the fake log a press and its release, and start a try only with the button up.
 - A Security+ 1.0 press garbled on the wire, or a poll garbled into a press. Compare the presses and releases ratgdo sent
   with those the fake heard, in order, and give the packets or bytes the fake could not read per build.
   `secplus1_door.py` ends as incomplete at the first difference.
