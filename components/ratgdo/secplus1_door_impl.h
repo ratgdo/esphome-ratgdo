@@ -60,10 +60,11 @@ template<typename Host> void Secplus1Door<Host>::drop_sequence() {
 
 template<typename Host> bool Secplus1Door<Host>::door_press_ruled_out() {
   auto &door = *this->parent_();
+  // A STOP's first press is the user's, and check_stop() waits behind that one only. The next ones are ratgdo's own
   if (*door.obstruction_state != ObstructionState::OBSTRUCTED ||
       !beam_rules_out(this->press_for_, {.state = door.effective_door_state(),
                                          .came_down = this->moved_down_,
-                                         .own_stop = this->correcting_,
+                                         .own_stop = this->correcting_ || this->next_ != check_stop,
                                          .next = door.door_pending_})) {
     return false;
   }
@@ -217,7 +218,6 @@ template<typename Host> void Secplus1Door<Host>::stop_again_() {
   // In place of the one that waits after the press already: the queue has room for one from each press
   this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
   this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
-  this->correcting_ |= !command_waits(this->parent_()->door_pending_);
   this->toggle_door_(DoorAction::STOP);
 }
 

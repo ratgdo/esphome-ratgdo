@@ -1169,6 +1169,22 @@ def test_open_behind_a_stop_at_the_top_wins_if_someone_stops_the_door_first(
     opener.ends("OPEN")
 
 
+def test_open_behind_a_stop_at_the_top_opens_for_the_beam_on_a_busy_bus(
+    sp1: Door, model: type[ToggleOpener]
+) -> None:
+    """The Open has run out by the time the Stop's second press can go out. The opener has turned the
+    door for the beam, and that press would stop it."""
+    opener = _stopped_at_the_top(sp1.obstruction_sensor(), model)
+    sp1.open()
+    opener.run(2000, busy=True)
+    sp1.pin(True)
+    opener.reverse()
+    opener.run(700, busy=True)
+    opener.expect("OPENING", "OPENING", presses=2)
+    opener.ends("OPEN")
+    assert opener.presses == 2, sp1.trace(opener.mark)
+
+
 def test_door_a_stop_turned_up_opens_with_the_beam_blocked(sp1: Door) -> None:
     """The beam is blocked before the Stop's second press, which could close the door once it is
     open."""
