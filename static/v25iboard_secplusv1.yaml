@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
   id_prefix: ratgdov25i
   friendly_name: "ratgdov2.5i"
   uart_tx_pin: D1
@@ -49,8 +51,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base_secplusv1.yaml]
     refresh: 1s
   # remote_package: !include
