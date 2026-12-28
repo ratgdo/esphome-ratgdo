@@ -338,6 +338,24 @@ def test_no_target_in_view_is_out_of_range(garage: Garage) -> None:
     assert not garage.detected
 
 
+def test_out_of_bounds_4500_empty_floor_arrival_and_departure(garage: Garage) -> None:
+    """Installs that cannot see the floor (NaN -> 4500 mm) still detect arrival and dynamic departure."""
+    # Empty garage reading NaN (4500 mm) before door opens
+    garage.readings(math.nan, 256, every_ms=1).opened()
+    garage.obstruct(True).car_in().obstruct(False)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
+
+    # Car parks cleanly; door closes, then later opens for departure into NaN (4500 mm)
+    garage.closed().readings(CAR, 256, every_ms=1).opened()
+    garage.obstruct(True).obstruct(False)
+    garage.readings(math.nan, 19, every_ms=1)
+    assert garage.detected
+    garage.readings(math.nan, 1, every_ms=1)
+    assert not garage.detected
+    assert garage.vehicle == "leaving"
+
+
 def test_a_sensor_that_stopped_answering_keeps_the_car(garage: Garage) -> None:
     """It reads as no target in view, but has a warning."""
     garage.car_in()
