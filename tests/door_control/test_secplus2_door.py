@@ -17,7 +17,6 @@ from .door import (
     STOP,
     TOGGLE,
     Door,
-    known_bug,
     press_packet,
     pressed,
     queue_ttc,
@@ -486,9 +485,6 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
-@known_bug(
-    "the third pass finds the query 1 ms too young, and the jump waits for the fourth"
-)
 def test_sync_query_sent_late_counts_at_the_third_pass(sp2: Door) -> None:
     """The passes are 750 ms apart, but the first query can go out 1 ms after its pass: it is
     1499 ms old at the third one, which moves the code on. The second pass is too early."""
