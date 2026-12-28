@@ -14,7 +14,7 @@ ENUM_SPARSE(CommandType, uint16_t,
   (GET_STATUS, 0x080),
   (STATUS, 0x081),
   (OBST_1, 0x084),  // sent as the beam breaks and as it clears, see beam_received_()
-  (OBST_2, 0x085),  // follows an OBST_1, always 0
+  (OBST_2, 0x085),  // follows an OBST_1; byte2 has CLOSE_REFUSED
   (GET_BATTERY, 0x09c),  // answered by a BATTERY_STATUS
   (BATTERY_STATUS, 0x09d),  // byte1 is a BatteryState; also broadcast when it changes
   (TTC_GET_STATE, 0x0a0),
@@ -56,12 +56,12 @@ struct Command {
       : byte1(byte1), byte2(byte2), type_nibble_(pack(type, nibble)) {}
   CommandType type() const { return static_cast<CommandType>(this->type_nibble_ & TYPE_MASK); }
   uint8_t nibble() const { return this->type_nibble_ >> NIBBLE_SHIFT; }
-  void set_nibble(uint8_t nibble) { this->type_nibble_ = pack(this->type(), nibble); }
+  // Only of a DOOR_ACTION
+  DoorAction door_action() const { return static_cast<DoorAction>(this->nibble()); }
   // A door button press, not its release
   bool is_door_press() const;
-  bool operator==(const Command &other) const {
-    return this->type_nibble_ == other.type_nibble_ && this->byte1 == other.byte1 && this->byte2 == other.byte2;
-  }
+  // For two queries: they say all they ask in the type and the nibble, their other bytes are 0
+  bool same_query(const Command &other) const { return this->type_nibble_ == other.type_nibble_; }
 
  private:
   static constexpr uint16_t TYPE_MASK = 0x0fff;
@@ -72,12 +72,6 @@ struct Command {
   uint16_t type_nibble_{static_cast<uint16_t>(CommandType::UNKNOWN)};
 };
 static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
-
-// The nibble of a door, light or lock command that toggles instead of naming a state
-static constexpr uint8_t TOGGLE_NIBBLE = static_cast<uint8_t>(DoorAction::TOGGLE);
-static_assert(static_cast<uint8_t>(LightAction::TOGGLE) == TOGGLE_NIBBLE &&
-                  static_cast<uint8_t>(LockAction::TOGGLE) == TOGGLE_NIBBLE,
-              "door, light and lock commands share the toggle nibble");
 
 // A door command is a button press then its release: byte1 says which, byte2 is always 1
 static constexpr uint8_t DOOR_BUTTON_PRESSED = 1;
@@ -118,6 +112,10 @@ inline Command ttc_set_limit_command(uint16_t seconds) {
   return ttc_command(CommandType::TTC_SET_LIMIT, static_cast<uint8_t>(seconds >> 8),
                      static_cast<uint8_t>(seconds & 0xff));
 }
+
+// Byte2 of an OBST_2: the opener refused a close because the beam was blocked. It stays set until the
+// door has closed, when the opener sends an OBST_2 without it
+static constexpr uint8_t CLOSE_REFUSED = 0x20;
 
 // LEARN nibbles, as the wall control's learn button sends them
 static constexpr uint8_t LEARN_NIBBLE_IDLE = 0;

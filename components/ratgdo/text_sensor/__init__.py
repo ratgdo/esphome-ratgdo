@@ -8,15 +8,15 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
     TTC_COUNTDOWN_PUBLISHER,
     TTC_STATE_PUBLISHER,
+    ObservingPublisher,
     add_entity_dump,
-    configured_types,
-    observe,
+    filter_source_files_from_types,
     ratgdo_ns,
+    type_requirements,
     unique_type_validator,
-    validate_hub_is_secplusv2,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -26,13 +26,10 @@ CONF_TTC_CLOSE_AT = "ttc_close_at"
 # Security+ 2.0: the opener's backup battery
 CONF_BATTERY_STATE = "battery_state"
 BatteryState = ratgdo_ns.enum("BatteryState", is_class=True)
-BATTERY_STATE_PUBLISHER = cg.HubFunction(
-    "battery_state", cg.void, [(BatteryState, "state")]
-)
+BATTERY_STATE_PUBLISHER = ObservingPublisher("battery_state", BatteryState)
 state_bytes = ratgdo_ns.state_bytes
 publish_state_unknown = ratgdo_ns.publish_state_unknown
-# Each state shown by name: its publisher, its labels and its name in the config dump. The type is
-# also the name of the hub's observable
+# Each state shown by name: its publisher, its labels and its name in the config dump
 STATE_SENSORS = {
     "ttc_state": (TTC_STATE_PUBLISHER, ratgdo_ns.TtcStateLabels, "TTC State"),
     CONF_BATTERY_STATE: (
@@ -46,40 +43,32 @@ STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
 
 
-def FILTER_SOURCE_FILES() -> list[str]:
-    """The "Auto close at" sources only when that text sensor is configured."""
-    if CONF_TTC_CLOSE_AT in configured_types("text_sensor"):
-        return []
-    return ["ratgdo_text_sensor.cpp", "ttc_close_at.cpp"]
-
-
-CONFIG_SCHEMA = cv.All(
-    cv.typed_schema(
-        {
-            "ttc_state": text_sensor.text_sensor_schema(
-                entity_category=ENTITY_CATEGORY_DIAGNOSTIC
-            ).extend(RATGDO_CLIENT_SCHMEA),
-            CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
-                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
-                icon="mdi:home-battery-outline",
-            ).extend(RATGDO_CLIENT_SCHMEA),
-            CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
-                device_class=DEVICE_CLASS_TIMESTAMP,
-                icon="mdi:timer-sand",
-            ).extend(RATGDO_CLIENT_SCHMEA),
-        },
-        key=CONF_TYPE,
-        lower=True,
-    ),
-    unique_type_validator("text_sensor", "text_sensor"),
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "text_sensor",
+    dict.fromkeys(("ratgdo_text_sensor.cpp", "ttc_close_at.cpp"), {CONF_TTC_CLOSE_AT}),
 )
 
 
-def final_validate(config: ConfigType) -> None:
-    validate_hub_is_secplusv2(config, f"{config[CONF_TYPE]} text sensor")
+# All of them from reports only Security+ 2.0 has
+_SCHEMAS = {
+    "ttc_state": text_sensor.text_sensor_schema(
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+    ).extend(RATGDO_CLIENT_SCHEMA),
+    CONF_BATTERY_STATE: text_sensor.text_sensor_schema(
+        entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        icon="mdi:home-battery-outline",
+    ).extend(RATGDO_CLIENT_SCHEMA),
+    CONF_TTC_CLOSE_AT: text_sensor.text_sensor_schema(
+        device_class=DEVICE_CLASS_TIMESTAMP,
+        icon="mdi:timer-sand",
+    ).extend(RATGDO_CLIENT_SCHEMA),
+}
+CONFIG_SCHEMA = cv.typed_schema(_SCHEMAS, key=CONF_TYPE, lower=True)
 
-
-FINAL_VALIDATE_SCHEMA = final_validate
+FINAL_VALIDATE_SCHEMA = cv.All(
+    unique_type_validator("text_sensor"),
+    type_requirements("text_sensor", secplusv2=_SCHEMAS),
+)
 
 
 async def to_code(config: ConfigType) -> None:
@@ -90,7 +79,6 @@ async def to_code(config: ConfigType) -> None:
         TTC_COUNTDOWN_PUBLISHER.add(
             hub, publish_ttc_close_at(sensor, TTC_COUNTDOWN_PUBLISHER.param("value"))
         )
-        observe("ttc_countdown")
         add_entity_dump(
             hub, text_sensor.text_sensor_ns.log_text_sensor, "Auto Close At", var
         )
@@ -108,5 +96,4 @@ async def to_code(config: ConfigType) -> None:
     )
     # Unknown at boot; the first report still publishes, the change tracker starts unset
     ENTITY_SETUP.add(hub, publish_state_unknown.template(labels)(sensor))
-    observe(config[CONF_TYPE])
     add_entity_dump(hub, text_sensor.text_sensor_ns.log_text_sensor, name, var)

@@ -6,23 +6,15 @@
 
 namespace esphome::ratgdo {
 
-class RATGDOLock : public lock::Lock, public RATGDOClient {
+class RATGDOLock final : public lock::Lock, public RATGDOClient {
  public:
   void control(const lock::LockCall &call) override {
     // LockCall::perform() clears a state the traits do not support and still calls control()
     const auto &state = call.get_state();
-    if (!state.has_value()) {
+    if (!state.has_value() || (*state != lock::LOCK_STATE_LOCKED && *state != lock::LOCK_STATE_UNLOCKED)) {
       return;
     }
-
-    if (*state == lock::LockState::LOCK_STATE_LOCKED) {
-      this->parent_->lock();
-    } else if (*state == lock::LockState::LOCK_STATE_UNLOCKED) {
-      this->parent_->unlock();
-    } else {
-      return;
-    }
-
+    this->parent_->set_lock(*state == lock::LOCK_STATE_LOCKED);
     this->publish_state(*state);
   }
 };

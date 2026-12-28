@@ -48,7 +48,7 @@ def git_repo(tmp_path):
 def test_every_board_version_is_known(board: Path) -> None:
     version = re.search(
         r'^  project:\n    name: \S+\n    version: "(.*)"$',
-        board.read_text(),
+        board.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
     assert version[1] in BOARD_VERSIONS
@@ -82,6 +82,15 @@ def test_a_board_version_becomes_the_commit(tmp_path, monkeypatch, name: str) ->
     generate_cpp(tmp_path, project_yaml(name, "2.0"))
     assert defines()["ESPHOME_PROJECT_VERSION"] == '"0123abcd"'
     assert defines()["ESPHOME_PROJECT_VERSION_30"] == '"0123abcd"'
+
+
+def test_a_board_version_stays_outside_a_ratgdo_checkout(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "esphome.git.run_git_command",
+        lambda cmd, **_: "https://github.com/someone/config",
+    )
+    generate_cpp(tmp_path, project_yaml("ratgdo.esphome", "2.0"))
+    assert defines()["ESPHOME_PROJECT_VERSION"] == '"2.0"'
 
 
 def fake_git(cmd: list[str], **_) -> str:

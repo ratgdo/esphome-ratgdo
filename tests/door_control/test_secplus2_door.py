@@ -21,8 +21,13 @@ from .door import (
     pressed,
     queue_ttc,
     release_packet,
+    set_up,
     status_queries,
 )
+
+
+def paired_query(kind: int) -> str:
+    return f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0"
 
 
 def test_status_packet_sets_every_state(sp2: Door) -> None:
@@ -149,6 +154,35 @@ def test_status_packet_clear_bits(sp2: Door) -> None:
         "obstruction CLEAR",
         "learn INACTIVE",
     ]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "queries"),
+    [
+        pytest.param(("CLOSING", False), ("CLOSED", False), ["openings"], id="closed"),
+        pytest.param(("OPENING", False), ("OPEN", False), [], id="opened"),
+        pytest.param(
+            ("CLOSED", True), ("CLOSED", False), ["paired_devices"], id="learn_ends"
+        ),
+        pytest.param(("CLOSED", False), ("CLOSED", True), [], id="learn_starts"),
+        pytest.param(("CLOSED", False), ("CLOSED", False), [], id="repeated"),
+    ],
+)
+def test_a_status_asks_for_the_counts_that_may_have_changed(
+    sp2: Door, before: tuple[str, bool], after: tuple[str, bool], queries: list[str]
+) -> None:
+    sp2.sp2_status(before[0], learn=before[1])
+    m = sp2.mark()
+    sp2.sp2_status(after[0], learn=after[1])
+    kinds = [e.kind for e in sp2.since(m) if e.kind.startswith("query_")]
+    assert kinds == [f"query_{query}" for query in queries], sp2.trace(m)
+
+
+def test_the_first_status_asks_for_the_paired_devices(sp2: Door) -> None:
+    """The hub does not know the learn state yet, so a first INACTIVE counts as a change."""
+    sp2.sp2_status("OPEN", learn=False)
+    kinds = [e.kind for e in sp2.since(0) if e.kind.startswith("query_")]
+    assert kinds == ["query_paired_devices"], sp2.trace()
 
 
 def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
@@ -349,7 +383,7 @@ def test_sync_queues_every_missing_query(sp2: Door) -> None:
         f"1000 {STATUS_QUERY_PACKET} code=0",
         "1150 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=1",
         *(
-            f"{1300 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 2}"
+            f"{1300 + 150 * kind} {paired_query(kind)} code={kind + 2}"
             for kind in range(5)
         ),
     ]
@@ -364,7 +398,7 @@ def test_sync_retry_does_not_duplicate_queued_queries(sp2: Door) -> None:
     assert sp2.transmits(m, codes=False) == [
         STATUS_QUERY_PACKET,
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 
@@ -376,7 +410,7 @@ def test_sync_asks_for_paired_devices_while_openings_reads_zero(sp2: Door) -> No
     sp2.wait(1000)
     assert sp2.transmits(m, codes=False) == [
         "GET_OPENINGS nibble=0 byte1=0 byte2=0",
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 
@@ -384,6 +418,18 @@ def answer_sync(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").openings(12)
     for kind in range(5):
         sp2.paired(kind, 1)
+
+
+@pytest.mark.parametrize("kind", range(5))
+def test_sync_asks_only_for_the_paired_count_still_unknown(
+    sp2: Door, kind: int
+) -> None:
+    answer_sync(sp2)
+    sp2.paired(kind, 0xFF)  # reads as unknown
+    m = sp2.mark()
+    assert sp2.sync_pass()
+    sp2.wait(1000)
+    assert sp2.transmits(m, codes=False) == [paired_query(kind)]
 
 
 def test_sync_the_opener_answers_keeps_the_rolling_code(sp2: Door) -> None:
@@ -436,6 +482,32 @@ def test_unanswered_sync_moves_the_code_on_once_before_the_retry(sp2: Door) -> N
     sent = sp2.transmits(m)
     assert sent[0] == f"{STATUS_QUERY_PACKET} code=67"
     assert sent[7] == f"{STATUS_QUERY_PACKET} code=74"
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
+def test_sync_query_sent_late_counts_at_the_third_pass(sp2: Door) -> None:
+    """The passes are 750 ms apart, but the first query can go out 1 ms after its pass: it is
+    1499 ms old at the third one, which moves the code on. The second pass is too early."""
+    start = sp2.now
+    sp2.sync_start().sync_pass()
+    m = sp2.mark()
+    sp2.stall(1).wait(749).sync_pass()
+    sent = sp2.timed_transmits(m, start=start)
+    set_up(sp2, sent[0] == f"1 {STATUS_QUERY_PACKET} code=0")
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
+
+
+def test_sync_query_held_back_waits_for_its_answer(sp2: Door) -> None:
+    """A first query 350 ms late is 1150 ms old at the third pass: the opener's answer, after
+    about 1.1 s, may still be on its way. Only the fourth pass moves the code on."""
+    sp2.sync_start().sync_pass()
+    m = sp2.mark()
+    sp2.stall(350).wait(400).sync_pass()
+    sp2.wait(750).sync_pass()
+    assert sp2.log_texts("rolling code", m) == []
+    sp2.wait(750).sync_pass()
     assert sp2.log_texts("rolling code", m) == ["W Sync unanswered, rolling code +60"]
 
 
@@ -511,20 +583,27 @@ def test_clear_all_paired_devices_sends_everything_spaced(sp2: Door) -> None:
         ),
         f"1600 {STATUS_QUERY_PACKET} code=4",
         *(
-            f"{1750 + 150 * kind} GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0 code={kind + 5}"
+            f"{1750 + 150 * kind} {paired_query(kind)} code={kind + 5}"
             for kind in range(5)
         ),
     ]
 
 
-def test_clear_one_kind_of_paired_devices(sp2: Door) -> None:
+@pytest.mark.parametrize("kind", range(1, 5))
+def test_clear_one_kind_of_paired_devices(sp2: Door, kind: int) -> None:
     m = sp2.mark()
-    sp2.clear_paired(2).wait(1000)  # keypads
+    sp2.clear_paired(kind).wait(1000)
     assert sp2.transmits(m, codes=False) == [
-        "CLEAR_PAIRED_DEVICES nibble=1 byte1=0 byte2=0",
+        f"CLEAR_PAIRED_DEVICES nibble={kind - 1} byte1=0 byte2=0",
         STATUS_QUERY_PACKET,
-        "GET_PAIRED_DEVICES nibble=2 byte1=0 byte2=0",
+        paired_query(kind),
     ]
+
+
+def test_clear_of_an_unknown_kind_sends_nothing(sp2: Door) -> None:
+    m = sp2.mark()
+    sp2.clear_paired(0xFF).wait(1000)
+    assert sp2.transmits(m) == []
 
 
 @pytest.mark.parametrize(("on", "second"), [(True, 1), (False, 0)], ids=["on", "off"])
@@ -588,7 +667,7 @@ def test_clear_all_with_a_door_command_queued_drops_nothing(sp2: Door) -> None:
         release_packet(OPEN),
         *(f"CLEAR_PAIRED_DEVICES nibble={i} byte1=0 byte2=0" for i in range(4)),
         STATUS_QUERY_PACKET,
-        *(f"GET_PAIRED_DEVICES nibble={kind} byte1=0 byte2=0" for kind in range(5)),
+        *(paired_query(kind) for kind in range(5)),
     ]
 
 
@@ -1092,21 +1171,16 @@ def test_sequence_goes_out_whole_or_not_at_all(
     assert sp2.logs("Queue full", m) == []
 
 
-@pytest.mark.parametrize(
-    ("name", "sent"),
-    [
-        ("light", "LIGHT nibble=1 byte1=0 byte2=0"),
-        ("lock", "LOCK nibble=1 byte1=0 byte2=0"),
-    ],
-)
-def test_toggle_of_a_known_state_is_sent_as_the_state_wanted(
-    sp2: Door, name: str, sent: str
+@pytest.mark.parametrize("name", ["light", "lock"])
+@pytest.mark.parametrize("wanted", [True, False])
+def test_light_and_lock_commands_name_the_state_wanted(
+    sp2: Door, name: str, wanted: bool
 ) -> None:
-    """Light off and unlocked: a toggle goes out as ON or LOCK, so a newer command replaces it."""
-    sp2.sp2_status("CLOSED")
-    m = sp2.mark()
-    getattr(sp2, name)("TOGGLE").free_line(1000)
-    assert sp2.transmits(m, codes=False) == [sent]
+    """Also before the first STATUS, when the state is still unknown."""
+    getattr(sp2, name)(wanted).free_line(1000)
+    assert sp2.transmits(codes=False) == [
+        f"{name.upper()} nibble={int(wanted)} byte1=0 byte2=0"
+    ]
 
 
 def test_full_queue_drops_a_light_and_still_sends_the_door_command(sp2: Door) -> None:
@@ -1165,26 +1239,88 @@ def test_second_position_move_sends_its_open_again(sp2: Door) -> None:
     assert pressed(sp2, m) == [press_packet(OPEN)] * 2
 
 
+def stopped_halfway(door: Door) -> Door:
+    """At 50 %, 20 s from end to end."""
+    door.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
+    door.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
+    return door
+
+
 @pytest.mark.parametrize("down", [0.0, 0.2], ids=["same", "lower"])
 def test_position_move_against_an_unanswered_press_stops_first(
     sp2: Door, down: float
 ) -> None:
     """After an Open from part way, a move to the same position or a lower one before OPENING is
     reported stops the door first."""
-    sp2.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2.open().wait(300)
+    stopped_halfway(sp2).open().wait(300)
     m = sp2.mark()
     sp2.position(sp2.door_position - down).wait(300)
     assert sp2.actions(m) == ["STOP"], sp2.trace(m)
 
 
+BOTH_WAYS = pytest.mark.parametrize(
+    ("position", "asked", "own_way", "other_way"),
+    [(0.8, "OPEN", "OPENING", "CLOSING"), (0.2, "CLOSE", "CLOSING", "OPENING")],
+    ids=["up", "down"],
+)
+
+
+@BOTH_WAYS
+def test_ignored_position_move_does_not_stop_a_door_someone_moves_the_other_way(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener ignores the press, and the wall button or a remote then moves the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_turned_around_is_not_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """The opener turns a closing door that meets something, or someone turns the door."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(300).sp2_status(own_way).wait(2000)
+    sp2.sp2_status(other_way).wait(8000)
+    assert sp2.actions(m) == [asked], sp2.trace(m)
+
+
+@BOTH_WAYS
+def test_position_move_reported_late_is_stopped(
+    sp2: Door, position: float, asked: str, own_way: str, other_way: str
+) -> None:
+    """A move the way ratgdo asked for is taken as its own, however late it is reported."""
+    m = stopped_halfway(sp2).mark()
+    sp2.position(position).wait(2000).sp2_status(own_way).wait(8000)
+    assert sp2.actions(m) == [asked, "STOP"], sp2.trace(m)
+
+
+def test_position_move_up_stops_a_door_that_ignores_it_and_keeps_closing(
+    sp2: Door,
+) -> None:
+    """The opener takes neither OPEN and repeats its CLOSING: the door was not turned by anyone, and
+    the move's STOP still halts it on its way down."""
+    sp2.durations(20, 20).sp2_status("OPEN").close().wait(300).sp2_status("CLOSING")
+    m = sp2.wait(8000).mark()
+    sp2.open().wait(300).position(0.8).wait(1000).sp2_status("CLOSING").wait(6000)
+    assert sp2.actions(m) == ["OPEN", "OPEN", "STOP"], sp2.trace(m)
+
+
+def test_ignored_position_move_does_not_stop_a_door_the_encoder_shows_going_down(
+    sp2_enc: Door,
+) -> None:
+    """The opener ignores the OPEN and does not report the move down someone starts."""
+    sp2_enc.durations(20, 20).calibrated(at=50).sp2_status("STOPPED")
+    m = sp2_enc.mark()
+    sp2_enc.position(0.8).wait(2000).steps(30, -1, 200)
+    assert sp2_enc.actions(m) == ["OPEN"], sp2_enc.trace(m)
+
+
 def test_replacement_position_move_calls_off_the_old_ones_stop(sp2_delay: Door) -> None:
     """A move whose OPEN got no answer is replaced by a move down held back by the closing delay:
     the first move's STOP must not go out in its place, and the CLOSE gets its own STOP."""
-    sp2_delay.durations(20, 20).sp2_status("CLOSED").position(0.5).wait(300)
-    sp2_delay.sp2_status("OPENING").wait(10000).sp2_status("STOPPED").wait(1000)
-    sp2_delay.position(0.7).wait(2600)
+    stopped_halfway(sp2_delay).position(0.7).wait(2600)
     m = sp2_delay.mark()
     sp2_delay.closing_delay(5).position(0.3).wait(5300)
     sp2_delay.sp2_status("CLOSING").wait(5000)
@@ -1620,3 +1756,38 @@ def test_status_obstruction_is_ignored_once_the_pin_is_detected(sp2: Door) -> No
     sp2.sp2_status("OPEN", obstructed=True)
     assert sp2.obstructions(m) == [], sp2.trace(m)
     assert sp2.obstruction == "CLEAR"
+
+
+def test_a_move_the_way_of_an_unanswered_open_sends_it_again(sp2: Door) -> None:
+    """The opener may have missed the Open: no STOP first, only the one that ends the move."""
+    sp2.durations(12, 12).sp2_status("CLOSED").open().wait(500)
+    m = sp2.mark()
+    sp2.position(0.5).wait(500).sp2_status("OPENING").wait(8000)
+    assert pressed(sp2, m) == [press_packet(OPEN), press_packet(STOP)], sp2.trace(m)
+
+
+def test_a_close_goes_out_once_the_opener_lost_track_of_a_closed_door(
+    sp2: Door,
+) -> None:
+    """With a beam pin, a STOPPED shown as CLOSED holds the Close back; an UNKNOWN after it does not."""
+    sp2.obstruction_sensor().sp2_status("CLOSED").sp2_status("STOPPED")
+    assert sp2.state == "CLOSED", sp2.trace()
+    sp2.sp2_status("UNKNOWN")
+    m = sp2.mark()
+    sp2.close().wait(500)
+    assert pressed(sp2, m) == [press_packet(CLOSE)], sp2.trace(m)
+
+
+def test_a_door_estimated_at_the_top_stays_there_as_it_goes_on(sp2: Door) -> None:
+    """It ran for its whole opening time, stopped short of its limit and goes on."""
+    sp2.durations(10, 0).sp2_status("CLOSED").sp2_status("OPENING").wait(12_000)
+    sp2.sp2_status("STOPPED").sp2_status("OPENING").wait(500)
+    assert sp2.door_position == 1.0, sp2.trace()
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
+
+
+def test_clearing_an_unknown_kind_of_device_sends_nothing(sp2: Door) -> None:
+    """A lambda can pass PairedDevice::UNKNOWN."""
+    m = sp2.mark()
+    sp2.clear_paired(0xFF).wait(2000)
+    assert sp2.transmits(m) == []

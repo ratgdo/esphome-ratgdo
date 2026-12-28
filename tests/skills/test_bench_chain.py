@@ -29,17 +29,33 @@ if says == "slow":
     time.sleep(60)
 if says == "lost":
     sys.exit()
-if says != "good":
+if says not in ("good", "moved"):
     sys.exit(1)
 image = config.with_suffix(".bin")
 image.write_text("image of " + config.stem)
 storage = config.parent / ".esphome" / "storage"
 storage.mkdir(parents=True, exist_ok=True)
-(storage / (config.name + ".json")).write_text(json.dumps({"firmware_bin_path": str(image)}))
+build = config.stem + "-build"
+if says == "good":
+    (config.parent / build / "src/esphome").mkdir(parents=True, exist_ok=True)
+record = {"firmware_bin_path": str(image), "build_path": build}
+(storage / (config.name + ".json")).write_text(json.dumps(record))
 """
 CAPTURE = """
 import pathlib, sys
 pathlib.Path(sys.argv[3]).write_text("[I][fk:1]: ROWS DONE\\n")
+"""
+
+
+MAC = "24:6f:28:00:00:01"
+ESPTOOL = """
+import os, sys
+with open(sys.argv[2] + ".esptool", "a") as out:
+    out.write(" ".join(sys.argv[3:]) + "\\n")
+if os.environ["BOARD_MAC"] == "none":
+    sys.exit("Failed to connect")
+print("Connected to ESP32 on", sys.argv[2])
+print("MAC:                " + os.environ["BOARD_MAC"])
 """
 
 
@@ -49,6 +65,10 @@ def bench(monkeypatch, tmp_path, capsys):
     (tmp_path / "esphome.py").write_text(ESPHOME)
     (tmp_path / "capture.py").write_text(CAPTURE)
     (tmp_path / "port").touch()
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "esptool.py").write_text(ESPTOOL)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "bin"))
+    monkeypatch.setenv("BOARD_MAC", MAC)
     esphome = shlex.join([sys.executable, str(tmp_path / "esphome.py")])
     monkeypatch.setattr(chain, "POLL", 0.02)
     monkeypatch.setattr(chain, "LOCKS", tmp_path)
@@ -60,16 +80,18 @@ def bench(monkeypatch, tmp_path, capsys):
             chain.main()
         return stop.value.code, capsys.readouterr().out
 
-    def build(**configs):
+    def build(*options, **configs):
         for name, says in configs.items():
             (tmp_path / f"{name}.yaml").write_text(says)
-        return run("build", *[str(tmp_path / f"{name}.yaml") for name in configs])
+        paths = [str(tmp_path / f"{name}.yaml") for name in configs]
+        return run("build", *paths, *options)
 
     run.build = build
-    run.chain = lambda *steps, end="ROWS DONE", wait="0.1": run(
+    run.chain = lambda *steps, end="ROWS DONE", wait="0.1", mac=MAC: run(
         "run",
         str(tmp_path / "port"),
         *steps,
+        *("--mac", mac),
         *("--capture", str(tmp_path / "capture.py"), "--end", end, "--wait", wait),
     )
     run.path = tmp_path
@@ -111,7 +133,8 @@ def test_the_flash_log_keeps_every_step(bench):
     bench.chain("image:1")
     bench.chain("image:1")
     log = (bench.path / "out/image-flash.log").read_text()
-    assert log.splitlines() == ["== flash", "== capture"]
+    steps = [line for line in log.splitlines() if line.startswith("==")]
+    assert steps == ["== MAC", "== flash", "== capture"]
 
 
 def test_a_missing_result_ends_at_the_timeout(bench):
@@ -141,6 +164,135 @@ def test_a_capture_without_the_end_marker_fails(bench):
     code, out = bench.chain("image:1", end="SOMETHING ELSE")
     assert code == 1
     assert "INCOMPLETE" in out
+
+
+def esptool_calls(bench) -> list[str]:
+    return (bench.path / "port.esptool").read_text().splitlines()
+
+
+def test_the_wrong_board_ends_the_chain_and_runs_its_own_image_again(bench):
+    bench.build(image="good")
+    code, _ = bench.chain("image:1", "erase:image:1", mac="24:6f:28:00:00:02")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+def test_a_board_swapped_during_the_chain_is_not_written_and_ends_it(
+    bench, monkeypatch
+):
+    bench.build(image="good")
+    step = chain.run_step
+
+    def swapped(*arguments):
+        monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+        step(*arguments)
+
+    monkeypatch.setattr(chain, "run_step", swapped)
+    code, _ = bench.chain("erase:image:1", "image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
+    # Restarted once, not once for every step left
+    assert esptool_calls(bench) == ["--after no-reset read-mac"] * 2 + ["read-mac"]
+
+
+def test_a_board_swapped_after_the_erase_is_not_flashed(bench, monkeypatch):
+    bench.build(image="good")
+    call = chain.call
+
+    def swapped(command, log, timeout, what):
+        call(command, log, timeout, what)
+        if what == "erase":
+            monkeypatch.setenv("BOARD_MAC", "24:6f:28:00:00:02")
+
+    monkeypatch.setattr(chain, "call", swapped)
+    code, _ = bench.chain("erase:image:1")
+    assert "wrong board" in str(code) and flashed(bench) == []
+
+
+def test_a_board_that_does_not_answer_ends_the_chain(bench, monkeypatch):
+    monkeypatch.setenv("BOARD_MAC", "none")
+    bench.build(image="good")
+    code, _ = bench.chain("image:1")
+    assert "MAC failed" in str(code) and flashed(bench) == []
+
+
+def test_a_mac_read_that_ends_half_way_restarts_the_board(bench, monkeypatch):
+    calls = []
+    failure = SystemExit(143)
+
+    def half_way(command, log, timeout, what):
+        if what == "MAC" and len(calls) == fails_at:
+            raise failure
+        calls.append(what)
+        if what == "MAC":
+            log.write_text(f"MAC: {MAC}")
+
+    monkeypatch.setattr(chain, "call", half_way)
+    monkeypatch.setattr(chain, "wait_for_image", lambda *_: {"image": "", "built": ""})
+    fails_at = 0  # the first check is stopped
+    bench.chain("image:1")
+    assert calls == ["restart"]
+    calls.clear()
+    fails_at, failure = 1, RuntimeError("MAC failed")  # a step's own check fails
+    bench.chain("image:1")
+    assert calls == ["MAC", "restart"]
+
+
+def test_a_missing_port_ends_the_chain(bench):
+    (bench.path / "port").unlink()
+    assert "no such port" in str(bench.chain("image:1")[0])
+
+
+def test_only_a_board_left_in_its_bootloader_is_restarted(bench):
+    bench.build(image="good", bad="bad")
+    bench.chain("bad:1")
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+    bench.chain("image:1", "bad:1")
+    assert esptool_calls(bench)[2:] == ["--after no-reset read-mac"] * 2
+
+
+def test_a_chain_stopped_while_it_waits_restarts_the_board(bench, monkeypatch):
+    def stopped(*_):
+        raise SystemExit(143)
+
+    monkeypatch.setattr(chain, "wait_for_image", stopped)
+    assert bench.chain("image:1")[0] == 143
+    assert esptool_calls(bench) == ["--after no-reset read-mac", "read-mac"]
+
+
+@pytest.mark.parametrize(("fails", "at"), [("erase", 1), ("flash", 2)])
+def test_a_later_step_that_fails_before_its_flash_restarts_the_board(
+    bench, monkeypatch, fails, at
+):
+    bench.build(image="good")
+    call, done = chain.call, []
+
+    def second_fails(command, log, timeout, what):
+        done.append(what)
+        if what == fails and done.count(what) == at:
+            raise RuntimeError(f"{what} failed")
+        call(command, log, timeout, what)
+
+    monkeypatch.setattr(chain, "call", second_fails)
+    code, out = bench.chain("image:1", "erase:image:1")
+    assert code == 1 and f"{fails} failed" in out and "step image finished" in out
+    assert esptool_calls(bench)[-1] == "read-mac"
+
+
+def test_a_failed_restart_is_reported(bench, monkeypatch):
+    def unplugged(*_):
+        monkeypatch.setenv("BOARD_MAC", "none")
+        raise RuntimeError("no image")
+
+    monkeypatch.setattr(chain, "wait_for_image", unplugged)
+    code, out = bench.chain("image:1")
+    assert (
+        code == 1 and "may still be in its bootloader" in out and "DONE 0 of 1" in out
+    )
+
+
+def test_the_mac_may_be_typed_in_capitals(bench):
+    bench.build(image="good")
+    assert bench.chain("image:1", mac=MAC.upper())[0] == 0
 
 
 def test_a_second_chain_on_the_port_is_refused(bench):
@@ -192,6 +344,83 @@ def test_a_second_step_of_an_image_keeps_the_first_capture(bench):
     assert (bench.path / "out/image-2.txt").exists()
 
 
+def test_an_image_that_cannot_log_the_judged_line_is_not_flashed(bench):
+    code, out = bench.build(
+        "--has", "image of", "--has", "beam", beam="good", no="good"
+    )
+    assert code == 1
+    assert "build beam: ok" in out
+    assert "build no: the image does not hold ['beam']" in out
+    assert bench.chain("beam:1", "no:1")[0] == 1
+    assert flashed(bench) == ["beam"]
+
+
+def component(folder: Path, **files: str) -> Path:
+    """A ratgdo component with these C++ files, as a checkout and as a build hold it."""
+    for root in (
+        folder / "components/ratgdo",
+        folder / "src/esphome/components/ratgdo",
+    ):
+        root.mkdir(parents=True)
+        for name, text in files.items():
+            (root / f"{name}.h").write_text(text)
+    return folder
+
+
+def test_an_image_of_another_tree_is_not_flashed(bench):
+    tree = component(bench.path / "pr", door="new", unused="x")
+    component(bench.path / "good-build", door="new")
+    component(bench.path / "github-build", door="old")
+    component(bench.path / "extra-build", door="new", gone="x")
+    names = ("good", "github", "extra", "empty")
+    trees = [f"--tree={name}={tree}" for name in names]
+    code, out = bench.build(*trees, **dict.fromkeys(names, "good"))
+    assert code == 1
+    assert "build good: ok" in out
+    assert "build github: components/ratgdo/door.h is not from" in out
+    assert "build extra: components/ratgdo/gone.h is not from" in out
+    assert "build empty: no ratgdo component in" in out
+    code, out = bench.chain("github:1", "good:1")
+    assert flashed(bench) == ["good"]
+
+
+def test_a_ratgdo_image_needs_its_checkout_named(bench):
+    component(bench.path / "main-build", door="old")
+    code, out = bench.build(main="good", opener="good")
+    assert code == 1
+    assert "it holds ratgdo, name its checkout: --tree main=DIR" in out
+    assert "build opener: ok" in out
+
+
+def test_an_image_without_its_sources_is_not_trusted(bench):
+    code, out = bench.build(image="moved")
+    assert code == 1
+    assert "build image: no sources in" in out
+
+
+def test_a_tree_must_be_a_checkout_and_name_a_config(bench, capsys):
+    tree = component(bench.path / "pr")
+    code, _ = bench.build(f"--tree=typo={tree}", image="good")
+    assert code == "--tree for typo, which no config is"
+    for wrong in (str(tree), f"image={bench.path}"):
+        assert bench.build(f"--tree={wrong}", image="good")[0] == 2
+
+
+def test_an_update_is_skipped_when_the_step_under_it_failed(bench):
+    bench.build(main="good", broken="bad", pr="good")
+    (bench.path / "out/pr.txt").write_text("an older run")
+    code, out = bench.chain("broken:1", "over:pr:1", "over:pr:1")
+    assert code == 1
+    assert "step pr FAILED: skipped, broken before it failed" in out
+    assert "step pr-2 FAILED: skipped, pr before it failed" in out
+    assert not (bench.path / "out/pr.txt").exists()
+    assert flashed(bench) == []
+    assert bench.chain("main:1", "over:pr:1")[0] == 0
+    assert flashed(bench) == ["main", "pr"]
+    assert not any("erase" in call for call in esptool_calls(bench))
+    assert "no step before it" in bench.chain("over:pr:1")[0]
+
+
 def test_a_timed_out_command_leaves_no_worker(tmp_path):
     log = tmp_path / "log"
     # A shell starts well within the second, also on a busy machine
@@ -206,7 +435,7 @@ def test_a_timed_out_command_leaves_no_worker(tmp_path):
 
 def test_a_command_that_ended_unnoticed_is_no_error(tmp_path):
     """Nothing has waited for it yet, so its group is still there, with no process left to stop."""
-    with open(tmp_path / "log", "wb") as out, chain.started(["true"], out) as process:
+    with (tmp_path / "log").open("wb") as out, chain.started(["true"], out) as process:
         time.sleep(0.5)
     assert process.returncode == 0
 
@@ -250,7 +479,7 @@ def test_a_command_that_ignores_the_stop_is_killed(tmp_path, monkeypatch):
         " print('ready', flush=True); time.sleep(60)"
     )
     log = tmp_path / "log"
-    with open(log, "wb") as out, chain.started([sys.executable, "-c", code], out) as p:
+    with log.open("wb") as out, chain.started([sys.executable, "-c", code], out) as p:
         while "ready" not in log.read_text():
             time.sleep(0.01)
     assert p.returncode == -signal.SIGKILL

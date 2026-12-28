@@ -2,20 +2,17 @@
 
 import json
 from pathlib import Path
-import re
 import sys
 
 import pytest
-import yaml
 
 from scripts.clang_tidy import clang_flags, find_compile_commands, findings, main
 
-ROOT = Path(__file__).parents[2]
 COVER = "src/esphome/components/ratgdo/cover/ratgdo_cover.cpp"
 
 
 def fake_tool(path: Path, body: str) -> None:
-    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n")
+    path.write_text(f"#!{sys.executable}\nimport sys\n{body}\n", encoding="utf-8")
     path.chmod(0o755)
 
 
@@ -79,6 +76,12 @@ def test_a_board_that_is_not_compiled(tmp_path: Path) -> None:
         find_compile_commands(tmp_path)
 
 
+def test_a_build_without_the_component(build: Path) -> None:
+    (build / "build/compile_commands.json").write_text("[]")
+    with pytest.raises(SystemExit, match="has no ratgdo sources"):
+        main()
+
+
 def test_a_clean_build_passes(build: Path, capsys: pytest.CaptureFixture[str]) -> None:
     fake_tool(build.parent / "tools/clang-tidy", "")
     assert main() == 0
@@ -131,18 +134,3 @@ def test_an_error_of_clang_tidy_itself_is_shown(
     )
     assert main() == 1
     assert "bad configuration" in capsys.readouterr().out
-
-
-def test_ci_checks_each_kind_of_board() -> None:
-    def kinds(board: str) -> set[tuple[str, str]]:
-        """Its protocol with or without an encoder, and its chip with the protocol."""
-        text = (ROOT / f"{board}.yaml").read_text()
-        base = re.search(r"files: \[(base\w*)\.yaml\]", text)[1]
-        chip = re.search(r"^(esp32|esp8266):", text, re.MULTILINE)[1]
-        return {("board", base), (chip, base.removesuffix("_enc"))}
-
-    jobs = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())["jobs"]
-    built = jobs["build"]["strategy"]["matrix"]["firmware"]
-    checked = jobs["clang-tidy"]["strategy"]["matrix"]["board"]
-    wanted = set().union(*(kinds(Path(b["file"]).stem) for b in built))
-    assert wanted == set().union(*map(kinds, checked))

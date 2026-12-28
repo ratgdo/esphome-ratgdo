@@ -1,116 +1,84 @@
 #pragma once
 
-// Definitions for Secplus1Receive (secplus1_receive.h). secplus1.cpp defines
-// RATGDO_SECPLUS1_RECEIVE_IMPL and includes this once; the guard keeps it out of the main.cpp
-// ESPHome generates, which includes every header in the component. The including file supplies TAG
-// and millis().
-// Host supplies uart_ (available() and read()), rx_packet_, last_rx_,
-// flags_.rx_reading_msg, print_rx_packet_() and decode_packet_(), and on the ESP8266 echo_byte_ and
-// echo_after_, which transmit_byte_() sets.
+// Definitions for Secplus1Receive (secplus1_receive.h). Compiled once, by secplus1.cpp, which supplies TAG and
+// millis().
+// Host supplies uart_ (available() and read()) and print_rx_packet_().
 
-#ifdef RATGDO_SECPLUS1_RECEIVE_IMPL
+#ifdef RATGDO_IMPL
 
 #include "secplus1_receive.h"
 
 namespace esphome::ratgdo::secplus1 {
 
-template<typename Host> void Secplus1Receive<Host>::wait_for_packet_() { this->host_()->flags_.rx_reading_msg = false; }
-
-template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_rx_packet_() {
-  this->wait_for_packet_();
-  this->host_()->print_rx_packet_(this->host_()->rx_packet_);
-  return this->host_()->decode_packet_(this->host_()->rx_packet_);
-}
-
-template<typename Host> optional<RxCommand> Secplus1Receive<Host>::end_one_byte_packet_() {
-  this->host_()->rx_packet_[1] = 0;
-  return this->end_rx_packet_();
+template<typename Host> RxCommand Secplus1Receive<Host>::end_rx_packet_(uint8_t second_byte) {
+  const RxPacket packet = {this->rx_first_byte_, second_byte};
+  this->rx_first_byte_ = 0;
+  this->host_()->print_rx_packet_(packet);
+  return {to_CommandType(packet[0], CommandType::UNKNOWN), second_byte};
 }
 
 template<typename Host> optional<RxCommand> Secplus1Receive<Host>::read_command_() {
-  if (!this->host_()->flags_.rx_reading_msg) {
-    while (this->host_()->uart_.available()) {
-      uint8_t ser_byte = this->host_()->uart_.read();
-      this->host_()->last_rx_ = millis();
+  auto &uart = this->host_()->uart_;
+  while (uart.available()) {
+    uint8_t ser_byte = uart.read();
+    this->last_rx_ = millis();
 #ifdef USE_ESP8266
-      if (this->is_echo_(ser_byte))
-        continue;
+    if (this->is_echo_(ser_byte))
+      continue;
 #endif
 
-      if (ser_byte < 0x30 || ser_byte > 0x3A) {
-        char hex[format_hex_pretty_size(1)];
-        ESP_LOG1(TAG, "Ignoring byte [%s]", format_hex_pretty_to(hex, &ser_byte, 1));
-        this->wait_for_packet_();
-        continue;
+    if (ser_byte < FIRST_COMMAND_BYTE || ser_byte > LAST_COMMAND_BYTE) {
+      if (this->rx_first_byte_ != 0) {
+        return this->end_rx_packet_(ser_byte);
       }
-      this->host_()->rx_packet_[0] = ser_byte;
-      this->host_()->flags_.rx_reading_msg = true;
+      ESP_LOG1(TAG, "Ignoring byte [%02X]", ser_byte);
+      continue;
+    }
 
-      if (is_one_byte_packet(ser_byte)) {
-        return this->end_one_byte_packet_();
-      }
-
-      break;
+    // A command byte always starts a packet, even in the middle of another
+    if (this->rx_first_byte_ != 0) {
+      ESP_LOG1(TAG, "Discard incomplete packet: [%02X ...]", this->rx_first_byte_);
+    }
+    this->rx_first_byte_ = ser_byte;
+    if (is_one_byte_packet(ser_byte)) {
+      return this->end_rx_packet_(0);
     }
   }
-  if (this->host_()->flags_.rx_reading_msg) {
-    while (this->host_()->uart_.available()) {
-      uint8_t ser_byte = this->host_()->uart_.read();
-      this->host_()->last_rx_ = millis();
-#ifdef USE_ESP8266
-      if (this->is_echo_(ser_byte))
-        continue;
-#endif
 
-      if (ser_byte >= 0x30 && ser_byte <= 0x3A) {
-        {
-          char hex[format_hex_pretty_size(1)];
-          ESP_LOG1(TAG, "Discard incomplete packet: [%s ...]",
-                   format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
-        }
-        this->host_()->rx_packet_[0] = ser_byte;
-        if (is_one_byte_packet(ser_byte)) {
-          return this->end_one_byte_packet_();
-        }
-        continue;
-      }
-
-      this->host_()->rx_packet_[1] = ser_byte;
-      return this->end_rx_packet_();
-    }
-
-    if (millis() - this->host_()->last_rx_ > 100) {
-      // if we have a partial packet and it's been over 100ms since last byte was read,
-      // the rest is not coming (a full packet should be received in ~20ms),
-      // discard it so we can read the following packet correctly
-      {
-        char hex[format_hex_pretty_size(1)];
-        ESP_LOGW(TAG, "Discard incomplete packet: [%s ...]",
-                 format_hex_pretty_to(hex, &this->host_()->rx_packet_[0], 1));
-      }
-      this->wait_for_packet_();
-    }
+  if (this->rx_first_byte_ != 0 && millis() - this->last_rx_ > PARTIAL_PACKET_TIMEOUT_MS) {
+    // discard the partial packet so we can read the following packet correctly
+    ESP_LOGW(TAG, "Discard incomplete packet: [%02X ...]", this->rx_first_byte_);
+    this->rx_first_byte_ = 0;
   }
 
   return {};
 }
 
 #ifdef USE_ESP8266
+template<typename Host> void Secplus1Receive<Host>::expect_echo_(uint8_t byte) {
+  // Bytes already waiting are read before the echo
+  const int waiting = this->host_()->uart_.available();
+  this->echo_after_ = waiting > UINT8_MAX ? UINT8_MAX : waiting;
+  // EspSoftwareSerial kept receive off while sending all but the polls, so their echo was never read;
+  // drop it here the same way
+  this->echo_byte_ = is_poll(byte) ? 0 : byte;
+}
+
 template<typename Host> bool Secplus1Receive<Host>::is_echo_(uint8_t ser_byte) {
   // The write blocks until sent, so on this half-duplex line the echo is the first byte read after those already
   // waiting, however late the loop reads it. 0 marks no pending echo; a received 0x00 is a real reply.
-  if (this->host_()->echo_byte_ == 0)
+  if (this->echo_byte_ == 0)
     return false;
-  if (this->host_()->echo_after_ > 0) {
-    this->host_()->echo_after_--;
+  if (this->echo_after_ > 0) {
+    this->echo_after_--;
     return false;
   }
-  bool echo = ser_byte == this->host_()->echo_byte_;
-  this->host_()->echo_byte_ = 0;
+  bool echo = ser_byte == this->echo_byte_;
+  this->echo_byte_ = 0;
   return echo;
 }
 #endif
 
 }  // namespace esphome::ratgdo::secplus1
 
-#endif  // RATGDO_SECPLUS1_RECEIVE_IMPL
+#endif  // RATGDO_IMPL

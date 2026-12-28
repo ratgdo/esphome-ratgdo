@@ -7,26 +7,24 @@
 #ifdef PROTOCOL_SECPLUSV2
 #include <driver/rmt_tx.h>
 #endif
+#include <driver/gpio.h>
 #include <driver/uart.h>
 #include <driver/uart_select.h>
 #include <freertos/FreeRTOS.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#include "esphome/core/gpio.h"
+
 namespace esphome::ratgdo {
 
-enum RatgdoUARTConfig {
-  RATGDO_UART_8N1,
-  RATGDO_UART_8E1,
-};
-
+// Nothing may be called before begin(), which restarts the chip when it fails
 class RatgdoUART {
  public:
-  RatgdoUART();
-  ~RatgdoUART();
-
-  void begin(int baud, RatgdoUARTConfig config, int rx_pin, int tx_pin, bool invert);
+  void begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
+  // Security+ 2.0's packet: returns while it still goes out, about 20 ms
   void write(const uint8_t *data, size_t len);
+  // Security+ 1.0's byte: returns once it is out, as the gap to the next one is counted from there
   void write(uint8_t data);
   int available();
   int read();
@@ -36,7 +34,7 @@ class RatgdoUART {
   void transmit_secplus2_preamble();
 #endif
 
-  void on_shutdown();
+  void on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin);
 
   static void uart_rx_isr_callback(uart_port_t uart_num, uart_select_notif_t uart_select_notif, BaseType_t *task_woken);
 
@@ -51,13 +49,7 @@ class RatgdoUART {
   int rmt_channel_id_{0};
 #endif
 
-  // 4-byte members
-  int tx_pin_{-1};
-  int rx_pin_{-1};
-
-  // 1-byte members packed at the end
-  bool is_initialized_{false};
-  bool invert_tx_{false};
+  gpio_num_t tx_pin_;    // set by begin(); the number itself, for the switch between RMT and UART
   bool rx_high_{false};  // RX buffer 3/4 full, warned
 };
 

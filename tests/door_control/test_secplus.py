@@ -200,10 +200,12 @@ def test_close_while_opening_is_sent_if_the_door_opens_instead(sp2: Door) -> Non
 def test_close_while_opening_is_sent_as_close_with_an_obstruction_sensor(
     sp2: Door,
 ) -> None:
+    """The door reached OPEN before the STOP acted, so the log does not say that it stopped."""
     sp2.obstruction_sensor().received("CLOSED").open().received("OPENING")
     m = sp2.mark()
     sp2.close().wait(500).received("OPEN")
     assert sp2.actions(m) == ["STOP", "CLOSE"], sp2.trace(m)
+    assert sp2.log_texts("sending CLOSE", m) == ["D Door came to rest, sending CLOSE"]
 
 
 def test_encoder_direction_waits_for_the_new_move_to_latch(sp2_enc: Door) -> None:
@@ -846,6 +848,26 @@ def test_close_fallback_queries_a_door_still_closing(sp2: Door) -> None:
     assert "CLOSED" not in sp2.states(m), sp2.trace(m)
 
 
+def test_the_status_query_is_timed_from_when_a_waiting_close_goes_out(
+    sp2: Door,
+) -> None:
+    """The line is busy for 3 s. The query for the move's end is due 12 s after the Close goes
+    out, behind the one for the unanswered press."""
+    sp2.received("OPEN").durations(10, 10)
+    m = sp2.mark()
+    sp2.line_busy().close().wait(3000).free_line(14_000)
+    sent = sp2.since(m, "tx")[0].t
+    assert sp2.since(m, "query_status")[-1].t - sent == 12_000, sp2.trace(m)
+
+
+def test_security_plus_1_arms_no_status_query(sp1: Door) -> None:
+    """Only Security+ 2.0 reads the status when a move's end is not reported."""
+    sp1.received("OPEN").durations(10, 10)
+    m = sp1.mark()
+    sp1.close().received("CLOSING").wait(60_000)
+    assert not sp1.since(m, "query_status"), sp1.trace(m)
+
+
 def test_close_fallback_does_not_report_a_reversed_door_closed(sp2: Door) -> None:
     """#701: a close that reverses partway is queried at the deadline and stays OPENING."""
     sp2.received("OPEN").durations(10, 10)
@@ -987,6 +1009,42 @@ def test_reversal_while_closing_rebases_the_estimate(sp2: Door) -> None:
     assert sp2.door_position == 0.775
 
 
+@pytest.mark.parametrize(
+    ("ignored", "moves", "shown"),
+    [(0.9, "CLOSING", 0.3), (0.1, "OPENING", 0.7)],
+    ids=["up_then_close", "down_then_open"],
+)
+def test_a_move_after_an_ignored_one_shows_its_own_direction(
+    sp2: Door, ignored: float, moves: str, shown: float
+) -> None:
+    sp2.durations(10, 10).received("STOPPED")  # position not known: guesses 0.5
+    sp2.position(ignored).wait(20_000)  # the opener ignores it
+    sp2.received(moves).wait(2000)  # from the wall
+    assert sp2.door_position == pytest.approx(shown), sp2.trace()
+
+
+@pytest.mark.parametrize(("moves", "end"), [("OPENING", 1.0), ("CLOSING", 0.0)])
+def test_the_estimate_stops_at_the_end_the_door_moves_to(
+    sp2: Door, moves: str, end: float
+) -> None:
+    """The report of the end can come late or not at all."""
+    sp2.durations(10, 10).received("STOPPED")
+    sp2.received(moves).wait(5600)
+    assert sp2.door_position == end, sp2.trace()
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
+
+
+def test_the_estimate_pauses_while_the_door_state_is_not_known(sp2: Door) -> None:
+    """A STATUS with an undefined door state, in the middle of a move."""
+    sp2.durations(10, 10).received("STOPPED").received("OPENING").wait(2000)
+    assert sp2.door_position == pytest.approx(0.7), sp2.trace()
+    sp2.received("UNKNOWN").wait(1000)
+    assert not sp2.timer_pending("position_sync"), sp2.trace()
+    assert sp2.door_position == pytest.approx(0.7), sp2.trace()
+    sp2.received("OPENING").wait(1000)
+    assert sp2.door_position == pytest.approx(0.8), sp2.trace()
+
+
 def test_stop_at_an_unknown_position_guesses_half(sp2: Door) -> None:
     """#61: a STOPPED report with no position known publishes the best guess, 0.5."""
     sp2.received("STOPPED")
@@ -1082,6 +1140,39 @@ def test_wall_started_open_queries_the_status_if_the_end_is_not_reported(
     assert sp2.since(m, "query_status"), sp2.trace(m)
 
 
+def test_the_press_of_a_position_move_arms_no_read(sp2: Door) -> None:
+    """The door is meant to stop on the way: there is no end to wait for."""
+    sp2.durations(10, 10).received("CLOSED")
+    m = sp2.mark()
+    sp2.position(0.5).wait(200)
+    assert sp2.actions(m) == ["OPEN"], sp2.trace(m)
+    assert not sp2.timer_pending("query_state"), sp2.trace(m)
+
+
+def test_a_stop_calls_off_the_read_at_the_moves_end(sp2: Door) -> None:
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(3000)
+    m = sp2.mark()
+    sp2.received("STOPPED").wait(60000)
+    assert sp2.timer_runs("query_state", m) == [], sp2.trace(m)
+
+
+def test_a_wall_close_from_open_moves_the_read_an_open_armed(sp2: Door) -> None:
+    """An Open at OPEN reads the status 4 s later. A close from there has its own end to wait for."""
+    sp2.durations(10, 10).received("OPEN").open().wait(500)
+    m, t0 = sp2.mark(), sp2.now
+    sp2.received("CLOSING").wait(60000)
+    assert sp2.timer_runs("query_state", m, t0) == [12000], sp2.trace(m)
+
+
+def test_a_wall_close_from_closed_arms_the_read_after_a_stop(sp2: Door) -> None:
+    """The stop called off the read, so none is left for the close to keep."""
+    sp2.durations(10, 10).received("CLOSED").received("OPENING").wait(1000)
+    sp2.received("STOPPED").received("CLOSED")
+    m, t0 = sp2.mark(), sp2.now
+    sp2.received("CLOSING").wait(60000)
+    assert sp2.timer_runs("query_state", m, t0) == [12000], sp2.trace(m)
+
+
 def test_wall_started_move_that_reports_its_end_sends_no_query(sp2: Door) -> None:
     """A move from the wall or a remote that reports its end needs no status query."""
     sp2.received("OPEN").durations(10, 10)
@@ -1153,3 +1244,12 @@ def test_encoder_two_lone_steps_from_an_end_are_manual_operation(
     d.steps(1, away)
     assert d.manually_operated, d.trace(m)
     assert d.states(m) == [leaving], d.trace(m)
+
+
+@pytest.mark.parametrize("protocol", ["sp1", "sp2"])
+def test_security_plus_never_blocks_a_door_command(
+    protocol: str, request: pytest.FixtureRequest
+) -> None:
+    """Only dry contact has a wall button that keeps ratgdo from sending one."""
+    door = request.getfixturevalue(protocol)
+    assert not door.lib.dc_door_command_blocked(door.h)

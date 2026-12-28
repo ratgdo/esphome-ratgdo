@@ -56,8 +56,8 @@ def test_junk_alone_reads_nothing(sp2: Door) -> None:
     assert sp2.uart(0xFF, 0x12).read() is None
     assert sp2.unread == 0
     assert sp2.log_texts("Ignoring") == [
-        "1 Ignoring byte (0): FF",
-        "1 Ignoring byte (0): 12",
+        "D Ignoring byte (0): FF",
+        "D Ignoring byte (0): 12",
     ]
 
 
@@ -125,9 +125,15 @@ def test_partial_packet_waits_across_the_clock_rollover(sp2: Door) -> None:
     assert sp2.uart(*A[10:]).read() == _hex(A)
 
 
-def test_junk_inside_the_sync_sequence_breaks_it(sp2: Door) -> None:
-    """55 01 FF 00 is not the start of a packet."""
-    _starts_no_packet(sp2, 0x55, 0x01, 0xFF, 0x00)
+@pytest.mark.parametrize(
+    "start",
+    [(0x55, 0x01, 0xFF, 0x00), (0x55, 0xFF, 0x01, 0x00)],
+    ids=["before-the-last", "after-the-first"],
+)
+def test_junk_inside_the_sync_sequence_breaks_it(
+    sp2: Door, start: tuple[int, ...]
+) -> None:
+    _starts_no_packet(sp2, *start)
 
 
 @pytest.mark.parametrize(

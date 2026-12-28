@@ -1,9 +1,9 @@
 """Tests for the ratgdo log level select."""
 
+from esphome.core import CORE
 import pytest
 
 from components.ratgdo.select import get_log_level_options
-from components.ratgdo.sensor import _mark_distance
 
 
 @pytest.mark.parametrize(
@@ -15,6 +15,5 @@ from components.ratgdo.sensor import _mark_distance
     ],
 )
 def test_log_level_options(sensor_types: tuple[str, ...], options: list[str]) -> None:
-    for sensor_type in sensor_types:
-        _mark_distance({"type": sensor_type})
+    CORE.config = {"sensor": [{"platform": "ratgdo", "type": t} for t in sensor_types]}
     assert get_log_level_options() == options

@@ -1,0 +1,45 @@
+name: Firmware size comment
+
+# Posts what "Firmware size" measured on the pull request. The checkout is main, never the pull
+# request's code, and scripts/firmware_size_comment.py takes only numbers from the files.
+
+on:
+  workflow_run:
+    workflows: [Firmware size]
+    types: [completed]
+
+permissions:
+  actions: read  # download the sizes
+  contents: read
+  pull-requests: write  # comment
+
+# One at a time per branch, so that two runs cannot both post a first comment
+concurrency:
+  group: firmware-size-comment-${{ github.event.workflow_run.head_repository.id }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    name: Comment on the pull request
+    if: >-
+      github.repository == 'ratgdo/esphome-ratgdo'
+      && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the sizes
+        env:
+          RUN: ${{ github.event.workflow_run.id }}
+        run: gh run download "$RUN" --dir "$RUNNER_TEMP/sizes"
+
+      - name: Post or update the comment
+        env:
+          # A fork's run does not name its pull request
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 -m scripts.firmware_size_comment "$SHA" "$RUNNER_TEMP/sizes"

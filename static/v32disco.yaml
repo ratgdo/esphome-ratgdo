@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
   id_prefix: ratgdo32disco
   friendly_name: "ratgdo32disco"
   uart_tx_pin: GPIO17
@@ -37,8 +39,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base.yaml]
     refresh: 1s
   # remote_package: !include
@@ -109,10 +111,6 @@ output:
 rtttl:
   - id: ${id_prefix}_rtttl
     output: ${id_prefix}_ledc
-    on_finished_playback:
-      then:
-        lambda: !lambda |-
-          id(${id_prefix}_beeper).finished_playback();
 
 switch:
   - platform: ratgdo
@@ -169,13 +167,13 @@ sensor:
     attenuation: auto
     update_interval: 60s
     filters:
-    - calibrate_linear:
-        - 1.16 -> 5
-        - 2.783 -> 12
-    # uncomment to convert voltage scale to a % for lead acid batteries
-    #     - 2.43 -> 0   # 10.5v = 0%
-    #     - 2.98 -> 100 # 12.85 = 100%
-    # - clamp:
-    #     min_value: 0
-    #     max_value: 100
+      - calibrate_linear:
+          - 1.16 -> 5
+          - 2.783 -> 12
+      # uncomment to convert voltage scale to a % for lead acid batteries
+      #     - 2.43 -> 0   # 10.5v = 0%
+      #     - 2.98 -> 100 # 12.85 = 100%
+      # - clamp:
+      #     min_value: 0
+      #     max_value: 100
     # unit_of_measurement: "%"

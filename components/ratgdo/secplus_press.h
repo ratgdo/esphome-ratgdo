@@ -50,6 +50,7 @@ class DoorPressSent {
 
   bool unanswered() const { return this->unanswered_; }
   bool sent_within(uint32_t now, uint32_t wait_ms) const { return now - this->ms_ < wait_ms; }
+  uint32_t sent_ms() const { return this->ms_; }
   DoorState before() const { return this->before_; }
   DoorState direction() const { return this->direction_; }
   bool stops_close() const { return this->stops_close_; }

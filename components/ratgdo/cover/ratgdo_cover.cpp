@@ -22,42 +22,30 @@ void RATGDOCover::setup() {
     this->position = state.value().position;
 #endif
   }
-  this->parent_->subscribe_door_state(
-      [this](DoorState state, float position) { this->on_door_state(state, position); });
 }
 
-void RATGDOCover::on_door_state(DoorState state, float position) {
-  // ESP_LOGD("ON_DOOR_STATE", "%s %f", LOG_STR_ARG(DoorState_to_string(state)), position);
-  bool save_to_flash = true;
-  switch (state) {
-    case DoorState::OPEN:
-      this->position = COVER_OPEN;
-      this->current_operation = COVER_OPERATION_IDLE;
-      break;
-    case DoorState::CLOSED:
-      this->position = COVER_CLOSED;
-      this->current_operation = COVER_OPERATION_IDLE;
-      break;
-    case DoorState::OPENING:
-      this->current_operation = COVER_OPERATION_OPENING;
-      this->position = position;
-      save_to_flash = false;
-      break;
-    case DoorState::CLOSING:
-      this->current_operation = COVER_OPERATION_CLOSING;
-      this->position = position;
-      save_to_flash = false;
-      break;
-    case DoorState::STOPPED:
-    case DoorState::UNKNOWN:
-    default:
-      this->current_operation = COVER_OPERATION_IDLE;
-      this->position = position;
+// The least a door away from CLOSED shows. Its position can still be 0: as it starts to open, or for longer while no
+// opening duration is learned. Saved, a 0 says after a restart that the door was CLOSED
+static constexpr float LEFT_CLOSED = 0.01f;
 
-      break;
+void RATGDOCover::on_door_state(DoorState state) {
+  const bool moving = state_moving(state);
+  const bool starts_to_open = state == DoorState::OPENING && this->current_operation != COVER_OPERATION_OPENING;
+  if (state_at_end(state)) {
+    this->position = state == DoorState::OPEN ? COVER_OPEN : COVER_CLOSED;
+  } else {
+    this->position = this->parent_->door_position;
+    if (state != DoorState::UNKNOWN && this->position < LEFT_CLOSED) {
+      this->position = LEFT_CLOSED;
+    }
   }
-
-  this->publish_state(save_to_flash);
+  if (moving) {
+    this->current_operation = state == DoorState::OPENING ? COVER_OPERATION_OPENING : COVER_OPERATION_CLOSING;
+  } else {
+    this->current_operation = COVER_OPERATION_IDLE;
+  }
+  // Saved to flash at rest, and as the door starts to open: it can stop partway while ratgdo restarts
+  this->publish_state(state_at_rest(state) || starts_to_open);
 }
 
 CoverTraits RATGDOCover::get_traits() {

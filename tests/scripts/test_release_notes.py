@@ -143,6 +143,13 @@ def test_main_lists_the_commits_since_the_last_release(
     assert len(asked) == 1
 
 
+def test_the_first_release_lists_no_commits(repo, capsys) -> None:
+    release_notes.main(10, "HEAD")
+    notes = capsys.readouterr().out
+    assert "#2 " not in notes
+    assert "Built from commit HEAD" in notes
+
+
 def test_main_writes_the_notes_when_github_does_not_answer(
     repo, monkeypatch, capsys
 ) -> None:

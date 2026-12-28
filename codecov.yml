@@ -1,0 +1,13 @@
+# The patch check turns red when a changed line in the reports is not fully covered, but is not
+# required to merge. The project's total is only shown
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        target: 100%
+
+comment:
+  require_changes: true

@@ -10,7 +10,9 @@ import os
 
 import pytest
 
-from .door import VARIANTS, Door, build, compiler, load
+from tests.host_build import require_compiler
+
+from .door import VARIANTS, Door, build, load
 
 
 @pytest.fixture(scope="session")
@@ -18,11 +20,7 @@ def door_lib(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[Callable[[str], ctypes.CDLL]]:
     """Build every variant at once on first use, and load each when a test needs it."""
-    if compiler() is None:
-        # In CI a lost toolchain must fail, not quietly skip the door coverage
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
+    require_compiler()
     out = tmp_path_factory.mktemp("door_control")
     # Each build is a compiler subprocess, so threads run them in parallel
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
@@ -96,6 +94,12 @@ def sp2_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 
 
 @pytest.fixture
+def sp2_enc_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 2.0 with an encoder and a closing delay (v32disco_enc)."""
+    yield from _door(door_lib, "secplus2_enc_delay")
+
+
+@pytest.fixture
 def sp1(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 (v25iboard_secplusv1), with the real Secplus1 door sequencing."""
     yield from _door(door_lib, "secplus1")
@@ -111,6 +115,12 @@ def sp1_enc(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
 def sp1_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
     """Security+ 1.0 with a closing delay (v32disco_secplusv1)."""
     yield from _door(door_lib, "secplus1_delay")
+
+
+@pytest.fixture
+def sp1_enc_delay(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Door]:
+    """Security+ 1.0 with an encoder and a closing delay (v32disco_secplusv1_enc)."""
+    yield from _door(door_lib, "secplus1_enc_delay")
 
 
 @pytest.fixture

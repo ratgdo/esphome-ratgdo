@@ -18,6 +18,9 @@ constexpr uint32_t fnv1_hash_extend(uint32_t hash, const char *str) {
   }
   return hash;
 }
+template<unsigned BITS> constexpr int32_t sign_extend(uint32_t value) {
+  return static_cast<int32_t>(value << (32 - BITS)) >> (32 - BITS);
+}
 // Nothing interrupts a test
 class InterruptLock {
  public:

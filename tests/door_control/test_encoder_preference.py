@@ -4,7 +4,7 @@ follows the order preferences are made in.
 set_encoder_sensor() and setup_encoder_sensor() each make a preference for it, and only the second is
 saved to. The real functions run against stubs/esphome/core/preferences.h, which loads as ESPHome
 2026.12 does (from the preference's own place) or as 2027.1.0 does (looks for the value everywhere,
-and moves it to that place). Security+ 2.0 is the build that saves the encoder's direction too.
+and moves it to that place). A Security+ build saves the encoder's direction too.
 """
 
 from __future__ import annotations
@@ -37,11 +37,10 @@ class Board:
         self.restart()
 
     def restart(self) -> None:
-        """A reset: no preference is made and no encoder sensor set yet."""
+        """A reset: no preference is made yet."""
         self.door.close_handle()
         self.lib.pr_reboot()
         self.door = Door(self.lib)
-        self.lib.de_remove_sensor(self.door.h)
 
     def set_encoder_sensor(self) -> None:
         self.lib.de_set_encoder_sensor(self.door.h)
@@ -50,7 +49,7 @@ class Board:
         self.lib.de_setup_encoder_sensor(self.door.h)
 
     def both_calls(self) -> None:
-        """The rest of a boot with encoder_sensor on the hub, as on every ratgdo board."""
+        """The rest of a boot."""
         self.set_encoder_sensor()
         self.setup_encoder_sensor()
         self.lib.pr_setup_complete()
@@ -165,14 +164,3 @@ def test_a_value_saved_after_the_calibration_keeps_its_place(board: Board) -> No
     board.restart()
     board.both_calls()
     assert board.lib.pr_other_value() == OTHER_VALUE
-
-
-def test_the_encoder_sensor_alone_loads_the_calibration(board: Board) -> None:
-    """Without encoder_sensor on the hub only the sensor's setup() runs, which takes one place."""
-    board.setup_encoder_sensor()
-    board.lib.pr_setup_complete()
-    assert board.lib.pr_words_taken() == CALIBRATION_WORDS
-    board.move_and_stop(FIRST)
-    board.restart()
-    board.setup_encoder_sensor()
-    assert board.calibration == FIRST, board.door.trace()

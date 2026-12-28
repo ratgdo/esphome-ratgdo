@@ -3,68 +3,50 @@
 from __future__ import annotations
 
 import ctypes
-import os
 from pathlib import Path
 import shutil
-import subprocess
 
 import pytest
 
-from tests.door_control.door import COMPONENT, compiler, real_headers
+from tests.door_control.door import real_headers
+from tests.host_build import COMPONENT, build_library, copy_source, require_compiler
 
 HERE = Path(__file__).resolve().parent
 DOOR_STUBS = HERE.parent / "door_control" / "stubs"
 
 # DoorState values (ratgdo_state.h)
-DOOR_OPEN, DOOR_CLOSED = 1, 2
+DOOR_UNKNOWN, DOOR_OPEN, DOOR_CLOSED, DOOR_OPENING, DOOR_CLOSING = 0, 1, 2, 4, 5
 OPEN, HALFWAY, CLOSED = 1.0, 0.5, 0.0
+IDLE, OPENING = 0, 1  # CoverOperation
 
 
 def _build(out: Path, protocol: str) -> Path:
     """Compile harness.cpp with a copy of the real cover next to the stub hub."""
     src = out / "src"
-    shutil.copytree(COMPONENT / "cover", src / "cover")
+    for source in (COMPONENT / "cover").glob("*.[ch]*"):
+        copy_source(source, src / "cover" / source.name)
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
-    (src / "ratgdo_state.h").write_text(
-        f'#pragma once\n#include "{COMPONENT / "ratgdo_state.h"}"\n'
+    for header in ("common.h", "ratgdo_state.h"):
+        (src / header).write_text(f'#pragma once\n#include "{COMPONENT / header}"\n')
+    return build_library(
+        out / f"cover_{protocol}.so",
+        [
+            f"-DPROTOCOL_{protocol}",
+            f"-I{src}",
+            f"-I{HERE / 'stubs'}",
+            f"-I{DOOR_STUBS}",
+            f"-I{real_headers(out)}",
+            str(HERE / "harness.cpp"),
+        ],
     )
-    # The door_control stub of log.h has the macros common.h defines
-    (src / "common.h").write_text('#pragma once\n#include "esphome/core/log.h"\n')
-    lib = out / f"cover_{protocol}.so"
-    cmd = [
-        compiler(),
-        "-std=gnu++20",
-        "-O1",
-        "-Wall",
-        "-Werror",
-        "-shared",
-        "-fPIC",
-        f"-DPROTOCOL_{protocol}",
-        f"-I{src}",
-        f"-I{HERE / 'stubs'}",
-        f"-I{DOOR_STUBS}",
-        f"-I{real_headers(out)}",
-        str(HERE / "harness.cpp"),
-        "-o",
-        str(lib),
-    ]
-    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if result.returncode:
-        pytest.fail(
-            f"building the cover harness failed:\n{result.stderr}", pytrace=False
-        )
-    return lib
 
 
 def _load(out: Path, protocol: str) -> ctypes.CDLL:
-    if compiler() is None:
-        if os.environ.get("CI"):
-            pytest.fail("no C++ compiler in CI")
-        pytest.skip("no C++ compiler")
+    require_compiler()
     lib = ctypes.CDLL(str(_build(out, protocol)))
     lib.cover_boot.argtypes = [ctypes.c_float]
     lib.cover_door_state.argtypes = [ctypes.c_int, ctypes.c_float]
-    for name in ("cover_position", "cover_hub_restored"):
+    for name in ("cover_position", "cover_saved", "cover_hub_restored"):
         getattr(lib, name).restype = ctypes.c_float
     return lib
 
@@ -101,6 +83,41 @@ def test_first_report_replaces_the_saved_position(secplus: ctypes.CDLL) -> None:
     secplus.cover_door_state(DOOR_OPEN, OPEN)
     assert secplus.cover_position() == OPEN
     assert secplus.cover_publishes() == 1
+
+
+def test_a_door_no_longer_known_ends_the_move(secplus: ctypes.CDLL) -> None:
+    """The opener can report a state ratgdo does not know."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, HALFWAY)
+    assert secplus.cover_operation() == OPENING
+    secplus.cover_door_state(DOOR_UNKNOWN, HALFWAY)
+    assert (secplus.cover_operation(), secplus.cover_position()) == (IDLE, HALFWAY)
+
+
+def test_an_opening_door_is_no_longer_saved_as_closed(secplus: ctypes.CDLL) -> None:
+    """Saved once, as it starts: the flash is not written for each position of a move."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, CLOSED)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+    secplus.cover_door_state(DOOR_OPENING, HALFWAY)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+    secplus.cover_door_state(DOOR_OPEN, OPEN)
+    assert secplus.cover_saved() == OPEN
+
+
+def test_a_door_no_longer_known_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
+    """No opening duration is learned, so the position is still 0."""
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPENING, CLOSED)
+    secplus.cover_door_state(DOOR_UNKNOWN, CLOSED)
+    assert secplus.cover_saved() == pytest.approx(0.01)
+
+
+def test_a_closing_door_keeps_what_was_saved(secplus: ctypes.CDLL) -> None:
+    secplus.cover_boot(CLOSED)
+    secplus.cover_door_state(DOOR_OPEN, OPEN)
+    secplus.cover_door_state(DOOR_CLOSING, CLOSED)
+    assert secplus.cover_saved() == OPEN
 
 
 def test_first_start_reads_open(secplus: ctypes.CDLL) -> None:

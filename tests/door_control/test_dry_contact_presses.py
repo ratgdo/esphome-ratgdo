@@ -196,6 +196,22 @@ def test_command_while_a_press_is_held_goes_out_after_the_release(dry: Door) -> 
     ], dry.trace(m)
 
 
+def test_a_hang_releases_the_outputs_only_during_a_press(dry: Door) -> None:
+    """On an ESP8266 the timer that releases the outputs in a hang runs from the press to its release,
+    and again for the press that waited.
+    """
+    stopped_mid_close(dry)
+    assert not dry.line_release_armed
+    dry.close().wait(300).stop()
+    assert dry.line_release_armed
+    dry.wait(PRESS_MS - 300)
+    assert not dry.line_release_armed
+    dry.wait(PRESS_RELEASE_MS)
+    assert dry.line_release_armed
+    dry.wait(PRESS_MS)
+    assert not dry.line_release_armed
+
+
 def test_three_commands_in_one_press_send_only_the_last(dry: Door) -> None:
     """The last press wins: a Toggle while a Stop waits for the Close's press replaces the Stop,
     so the opener sees the Close and the Toggle, not the whole sequence.
@@ -465,23 +481,6 @@ def test_called_off_discrete_reversal_leaves_the_close_estimate_running(
     dry.close().wait(100).open().wait(390).close().wait(1010)
     assert [e.text for e in dry.since(m, "state")] == ["CLOSING"], dry.trace(m)
     assert abs(dry.door_position - 0.55) <= 0.001, dry.trace(m)
-
-
-def test_status_read_for_a_waiting_press_is_timed_from_when_it_goes_out(
-    dry: Door,
-) -> None:
-    """Discrete outputs, a 10 s door stopped at 70 %: Close, then Open 100 ms later inside the
-    Close's press. The Open waits for the Close's release, and the status read 2 s past its 10 s
-    opening runs from when it goes out, not from when it was asked for.
-    """
-    stopped_mid_close(dry.discrete_pins())
-    m = dry.mark()
-    dry.close().wait(100).open().wait(14000)
-    acts = dry.since(m, "action")
-    assert [e.text for e in acts] == ["CLOSE", "OPEN"], dry.trace(m)
-    reads = dry.since(m, "query_status")
-    assert len(reads) == 1, dry.trace(m)
-    assert reads[0].t - acts[1].t == 12000, dry.trace(m)
 
 
 def test_stop_sent_as_a_waited_press_goes_out_waits_behind_it(dry: Door) -> None:

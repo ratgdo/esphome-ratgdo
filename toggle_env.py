@@ -1,4 +1,4 @@
-import glob
+from pathlib import Path
 import re
 import sys
 
@@ -8,16 +8,19 @@ def toggle_env(mode, ref="softserial-killer"):
         print("Usage: python toggle_env.py [local|remote] [branch_name]")
         sys.exit(1)
 
-    yaml_files = glob.glob("*.yaml") + glob.glob("static/*.yaml")
+    yaml_files = [*Path().glob("*.yaml"), *Path("static").glob("*.yaml")]
 
     for filepath in yaml_files:
-        if filepath in {"secrets.yaml", "ratgdo.yaml"}:
+        if str(filepath) in {"secrets.yaml", "ratgdo.yaml"}:
             continue
 
-        with open(filepath) as f:
-            content = f.read()
+        content = filepath.read_text(encoding="utf-8")
 
-        new_content = content
+        new_content, found = re.subn(
+            r"^  ratgdo_ref: .*$", f"  ratgdo_ref: {ref}", content, flags=re.MULTILINE
+        )
+        # A YAML saved before ratgdo_ref does not define it
+        source_ref = "${ratgdo_ref}" if found else ref
         # 1. Handle board files with `packages:` block
         if "packages:" in new_content:
             # Extract the base file name (e.g. base.yaml, base_secplusv1.yaml)
@@ -31,8 +34,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 if mode == "local":
                     packages_block = f"""packages:
   # remote_package:
-  #   url: https://github.com/ratgdo/esphome-ratgdo
-  #   ref: {ref}
+  #   url: https://github.com/ratgdo/esphome-ratgdo.git
+  #   ref: {source_ref}
   #   files: [{base_file}]
   #   refresh: 1s
   remote_package: !include
@@ -40,8 +43,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 else:
                     packages_block = f"""packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: {ref}
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: {source_ref}
     files: [{base_file}]
     refresh: 1s
   # remote_package: !include
@@ -62,7 +65,7 @@ def toggle_env(mode, ref="softserial-killer"):
   # - source:
   #     type: git
   #     url: https://github.com/ratgdo/esphome-ratgdo
-  #     ref: {ref}
+  #     ref: {source_ref}
   #   refresh: 1s
   - source:
       type: local
@@ -72,7 +75,7 @@ def toggle_env(mode, ref="softserial-killer"):
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: {ref}
+      ref: {source_ref}
     refresh: 1s
   # - source:
   #     type: local
@@ -92,8 +95,7 @@ def toggle_env(mode, ref="softserial-killer"):
         )
 
         if content != new_content:
-            with open(filepath, "w") as f:
-                f.write(new_content)
+            filepath.write_text(new_content, encoding="utf-8")
             print(f"Updated {filepath} to {mode} mode (ref: {ref})")
 
 
@@ -102,6 +104,4 @@ if __name__ == "__main__":
         print("Usage: python toggle_env.py [local|remote] [branch_name]")
         sys.exit(1)
 
-    mode = sys.argv[1]
-    ref = sys.argv[2] if len(sys.argv) > 2 else "main"
-    toggle_env(mode, ref)
+    toggle_env(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "main")

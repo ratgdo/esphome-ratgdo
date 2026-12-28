@@ -17,8 +17,8 @@ struct ProbeDoor {};
 template<typename T> constexpr bool valid = DoorProtocolContract<T, ProbeDoor>;
 
 // A valid protocol for this build: every hook and flag. Each check below derives from it and declares
-// one member again, which hides the valid one; two flags the contract ties together are arguments
-template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
+// one member again, which hides the valid one
+struct Probe {
   void door_press_skipped() {}
   static constexpr bool BLOCKS_DOOR_COMMANDS = false;
   static bool door_command_blocked(auto &) { return false; }
@@ -38,26 +38,26 @@ template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
   static bool turn_after_unanswered_stop(auto &, DoorPending) { return false; }
   static void direction_intended(auto &, int8_t) {}
   static void correction_dir_set(auto &, DoorPending) {}
-  static bool close_after_stop(auto &) { return false; }
+  static bool drops_delayed_close(auto &) { return false; }
   static void encoder_step(auto &, int16_t) {}
-  static bool toggle_pending(auto &) { return false; }
+  static void toggle_pending(auto &) {}
   static bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; }
   static void correction_called_off(auto &) {}
-  static void correct_direction(auto &, DoorState) {}
-  static void obstruction_checked(auto &, uint32_t) {}
-  static bool beam_break(uint32_t, uint32_t, bool) { return false; }
+  static void correct_direction(auto &) {}
+  static bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }
   static ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; }
   static constexpr bool CLOSE_FALLBACK_AS_SENT = false;
-  static constexpr bool REPORTS_PRESS_SENT = REPORTS_SENT;
-  static constexpr bool STOP_WAIT_FROM_SEND = STOP_FROM_SEND;
+  static constexpr bool STOP_WAIT_FROM_SEND = false;
   static constexpr bool ENCODER_IS_ONLY_DOOR_SOURCE = false;
+  static constexpr bool CORRECTS_DIRECTION = false;
   static constexpr bool REPORTS_STOPS = true;
   static constexpr uint32_t STOP_ANSWER_WAIT_MS = 3000;
+  static constexpr uint32_t REPORT_WAIT_MS = 500;
 };
 
 // A protocol valid but for the members given, which must fail the contract; why is the rule it breaks
 #define REJECTS(name, why, ...) \
-  struct name : Probe<> { \
+  struct name : Probe { \
     __VA_ARGS__ \
   }; \
   static_assert(!valid<name>, why)
@@ -66,15 +66,18 @@ template<bool STOP_FROM_SEND = false, bool REPORTS_SENT = true> struct Probe {
   REJECTS(Missing_##member, "a missing " #member " must fail the contract", static void member() = delete;)
 // The same with a flag that converts to the valid one's value as a constant, but is not a bool
 #define REJECTS_NOT_BOOL(flag) \
-  REJECTS(NotBool_##flag, #flag " must be a bool", static constexpr std::bool_constant<Probe<>::flag> flag{};)
+  REJECTS(NotBool_##flag, #flag " must be a bool", static constexpr std::bool_constant<Probe::flag> flag{};)
 // The same with a flag that is a const bool, but whose value if constexpr cannot read
 #define REJECTS_NOT_CONSTANT(flag) \
   REJECTS(NotConstant_##flag, #flag " must be a constant expression", static const bool flag;)
+// Each way to get a flag wrong
+#define REJECTS_BAD_FLAG(flag) \
+  REJECTS_MISSING(flag); \
+  REJECTS_NOT_BOOL(flag); \
+  REJECTS_NOT_CONSTANT(flag)
 
-// The positive controls: the baseline passes, so each check below fails for its own reason
-static_assert(valid<Probe<>>, "a protocol with every hook and flag satisfies the contract");
-// Waiting from the send, with the presses reported, is valid
-static_assert(valid<Probe<true>>, "waiting from the send with presses reported satisfies the contract");
+// The positive control: the baseline passes, so each check below fails for its own reason
+static_assert(valid<Probe>, "a protocol with every hook and flag satisfies the contract");
 // A hook function left out
 REJECTS_MISSING(door_press_skipped);
 REJECTS_MISSING(door_command_blocked);
@@ -94,13 +97,12 @@ REJECTS_MISSING(stop_starts_door);
 REJECTS_MISSING(turn_after_unanswered_stop);
 REJECTS_MISSING(direction_intended);
 REJECTS_MISSING(correction_dir_set);
-REJECTS_MISSING(close_after_stop);
+REJECTS_MISSING(drops_delayed_close);
 REJECTS_MISSING(encoder_step);
 REJECTS_MISSING(toggle_pending);
 REJECTS_MISSING(correction_goes_way);
 REJECTS_MISSING(correction_called_off);
 REJECTS_MISSING(correct_direction);
-REJECTS_MISSING(obstruction_checked);
 REJECTS_MISSING(beam_break);
 REJECTS_MISSING(pin_obstruction_state);
 
@@ -144,7 +146,9 @@ REJECTS(StopStartsNotBool, "stop_starts_door() must return bool", static int sto
 REJECTS(
     TurnAfterStopNotBool, "turn_after_unanswered_stop() must return bool",
     static int turn_after_unanswered_stop(auto &, DoorPending) { return 0; });
-REJECTS(TogglePendingWrongResult, "toggle_pending() must return bool", static int toggle_pending(auto &) { return 0; });
+REJECTS(
+    TogglePendingWrongResult, "toggle_pending() must return void",
+    static bool toggle_pending(auto &) { return false; });
 REJECTS(
     DirectionIntendedWrongResult, "direction_intended() must return void",
     static bool direction_intended(auto &, int8_t) { return false; });
@@ -152,8 +156,8 @@ REJECTS(
     CorrectionDirSetWrongResult, "correction_dir_set() must return void",
     static bool correction_dir_set(auto &, DoorPending) { return false; });
 REJECTS(
-    CloseAfterStopWrongResult, "close_after_stop() must return bool",
-    static int close_after_stop(auto &) { return 0; });
+    DropsDelayedCloseNotBool, "drops_delayed_close() must return bool",
+    static int drops_delayed_close(auto &) { return 0; });
 REJECTS(
     EncoderStepWrongResult, "encoder_step() must return void",
     static bool encoder_step(auto &, int16_t) { return false; });
@@ -165,13 +169,10 @@ REJECTS(
     static bool correction_called_off(auto &) { return false; });
 REJECTS(
     CorrectDirectionWrongResult, "correct_direction() must return void",
-    static bool correct_direction(auto &, DoorState) { return false; });
-REJECTS(
-    ObstructionCheckedWrongResult, "obstruction_checked() must return void",
-    static bool obstruction_checked(auto &, uint32_t) { return false; });
+    static bool correct_direction(auto &) { return false; });
 REJECTS(
     BeamBreakWrongResult, "beam_break() must return bool",
-    static int beam_break(uint32_t, uint32_t, bool) { return 0; });
+    static int beam_break(uint32_t, uint32_t, uint32_t, bool) { return 0; });
 REJECTS(
     PinObstructionStateWrongResult, "pin_obstruction_state() must return ObstructionState",
     static int pin_obstruction_state(auto &, bool) { return 0; });
@@ -201,9 +202,7 @@ REJECTS(
 REJECTS(
     MovePressNoPosition, "move_press_reverses() must take the position as well as the delta",
     static bool move_press_reverses(auto &, float) { return false; });
-REJECTS(
-    TogglePendingWrongArgs, "toggle_pending() must take (Door&)",
-    static bool toggle_pending(auto &, DoorState) { return false; });
+REJECTS(TogglePendingWrongArgs, "toggle_pending() must take (Door&)", static void toggle_pending(auto &, DoorState){});
 REJECTS(
     StateReceivedStateMutableRef, "door_state_received() must take the state by value or const reference",
     static DoorState door_state_received(auto &, DoorState &, bool) { return DoorState::UNKNOWN; });
@@ -257,8 +256,8 @@ REJECTS(CorrectionDirSetWrongArgs, "correction_dir_set() must take (Door&, DoorP
 REJECTS(CorrectionDirSetMutableRef, "correction_dir_set() must take its DoorPending by value or const reference",
         static void correction_dir_set(auto &, DoorPending &){});
 REJECTS(
-    CloseAfterStopExtraArg, "close_after_stop() must take only the door",
-    static bool close_after_stop(auto &, DoorState) { return false; });
+    DropsDelayedCloseExtraArg, "drops_delayed_close() must take only the door",
+    static bool drops_delayed_close(auto &, DoorState) { return false; });
 REJECTS(EncoderStepWrongArgs, "encoder_step() must take (Door&, int16_t)", static void encoder_step(auto &){});
 REJECTS(EncoderStepMutableRef, "encoder_step() must take the steps by value or const reference",
         static void encoder_step(auto &, int16_t &){});
@@ -273,26 +272,23 @@ REJECTS(
     static bool correction_goes_way(auto &, DoorPending, DoorAction &) { return false; });
 REJECTS(CorrectionCalledOffWrongArgs, "correction_called_off() must take (Door&)",
         static void correction_called_off(auto &, DoorState){});
-REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&, DoorState)",
-        static void correct_direction(auto &){});
-REJECTS(CorrectDirectionMutableRef, "correct_direction() must take its DoorState by value or const reference",
-        static void correct_direction(auto &, DoorState &){});
-REJECTS(ObstructionCheckedWrongArgs, "obstruction_checked() must take (Door&, uint32_t)",
-        static void obstruction_checked(auto &){});
-REJECTS(ObstructionCheckedMutableRef, "obstruction_checked() must take its uint32_t by value or const reference",
-        static void obstruction_checked(auto &, uint32_t &){});
+REJECTS(CorrectDirectionWrongArgs, "correct_direction() must take (Door&)",
+        static void correct_direction(auto &, DoorState){});
 REJECTS(
-    BeamBreakWrongArgs, "beam_break() must take (uint32_t, uint32_t, bool)",
+    BeamBreakWrongArgs, "beam_break() must take (uint32_t, uint32_t, uint32_t, bool)",
     static bool beam_break(uint32_t, bool) { return false; });
 REJECTS(
     BeamBreakPulsesMutableRef, "beam_break() must take the pulses by value or const reference",
-    static bool beam_break(uint32_t &, uint32_t, bool) { return false; });
+    static bool beam_break(uint32_t &, uint32_t, uint32_t, bool) { return false; });
 REJECTS(
     BeamBreakElapsedMutableRef, "beam_break() must take the elapsed time by value or const reference",
-    static bool beam_break(uint32_t, uint32_t &, bool) { return false; });
+    static bool beam_break(uint32_t, uint32_t &, uint32_t, bool) { return false; });
+REJECTS(
+    BeamBreakGapMutableRef, "beam_break() must take the gap by value or const reference",
+    static bool beam_break(uint32_t, uint32_t, uint32_t &, bool) { return false; });
 REJECTS(
     BeamBreakAwakeMutableRef, "beam_break() must take awake by value or const reference",
-    static bool beam_break(uint32_t, uint32_t, bool &) { return false; });
+    static bool beam_break(uint32_t, uint32_t, uint32_t, bool &) { return false; });
 REJECTS(
     PinObstructionStateWrongArgs, "pin_obstruction_state() must take (Door&, bool)",
     static ObstructionState pin_obstruction_state(auto &) { return ObstructionState::UNKNOWN; });
@@ -329,46 +325,29 @@ REJECTS(StopStartsNotStatic, "stop_starts_door() must be static", bool stop_star
 REJECTS(
     TurnAfterStopNotStatic, "turn_after_unanswered_stop() must be static",
     bool turn_after_unanswered_stop(auto &, DoorPending) { return false; });
-REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", bool toggle_pending(auto &) { return false; });
+REJECTS(TogglePendingNotStatic, "toggle_pending() must be static", void toggle_pending(auto &){});
 REJECTS(DirectionIntendedNotStatic, "direction_intended() must be static", void direction_intended(auto &, int8_t){});
 REJECTS(CorrectionDirSetNotStatic, "correction_dir_set() must be static",
         void correction_dir_set(auto &, DoorPending){});
-REJECTS(CloseAfterStopNotStatic, "close_after_stop() must be static", bool close_after_stop(auto &) { return false; });
+REJECTS(
+    DropsDelayedCloseNotStatic, "drops_delayed_close() must be static",
+    bool drops_delayed_close(auto &) { return false; });
 REJECTS(EncoderStepNotStatic, "encoder_step() must be static", void encoder_step(auto &, int16_t){});
 REJECTS(
     CorrectionGoesWayNotStatic, "correction_goes_way() must be static",
     bool correction_goes_way(auto &, DoorPending, DoorAction) { return false; });
 REJECTS(CorrectionCalledOffNotStatic, "correction_called_off() must be static", void correction_called_off(auto &){});
-REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto &, DoorState){});
-REJECTS(ObstructionCheckedNotStatic, "obstruction_checked() must be static",
-        void obstruction_checked(auto &, uint32_t){});
+REJECTS(CorrectDirectionNotStatic, "correct_direction() must be static", void correct_direction(auto &){});
 REJECTS(
     PinObstructionStateNotStatic, "pin_obstruction_state() must be static",
     ObstructionState pin_obstruction_state(auto &, bool) { return ObstructionState::UNKNOWN; });
 
-// A flag left out
-REJECTS_MISSING(CLOSE_FALLBACK_AS_SENT);
-REJECTS_MISSING(REPORTS_PRESS_SENT);
-REJECTS_MISSING(STOP_WAIT_FROM_SEND);
-REJECTS_MISSING(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_MISSING(REPORTS_STOPS);
-REJECTS_MISSING(BLOCKS_DOOR_COMMANDS);
-
-// A flag of the wrong type
-REJECTS_NOT_BOOL(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_BOOL(REPORTS_PRESS_SENT);
-REJECTS_NOT_BOOL(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_BOOL(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_BOOL(REPORTS_STOPS);
-REJECTS_NOT_BOOL(BLOCKS_DOOR_COMMANDS);
-
-// A flag that is not a constant
-REJECTS_NOT_CONSTANT(CLOSE_FALLBACK_AS_SENT);
-REJECTS_NOT_CONSTANT(REPORTS_PRESS_SENT);
-REJECTS_NOT_CONSTANT(STOP_WAIT_FROM_SEND);
-REJECTS_NOT_CONSTANT(ENCODER_IS_ONLY_DOOR_SOURCE);
-REJECTS_NOT_CONSTANT(REPORTS_STOPS);
-REJECTS_NOT_CONSTANT(BLOCKS_DOOR_COMMANDS);
+REJECTS_BAD_FLAG(CLOSE_FALLBACK_AS_SENT);
+REJECTS_BAD_FLAG(STOP_WAIT_FROM_SEND);
+REJECTS_BAD_FLAG(ENCODER_IS_ONLY_DOOR_SOURCE);
+REJECTS_BAD_FLAG(CORRECTS_DIRECTION);
+REJECTS_BAD_FLAG(REPORTS_STOPS);
+REJECTS_BAD_FLAG(BLOCKS_DOOR_COMMANDS);
 
 // How long the wait behind a STOP runs
 REJECTS_MISSING(STOP_ANSWER_WAIT_MS);
@@ -377,8 +356,9 @@ REJECTS(StopAnswerWaitNotUint32, "STOP_ANSWER_WAIT_MS must be a uint32_t",
 REJECTS(StopAnswerWaitNotConstant, "STOP_ANSWER_WAIT_MS must be a constant expression",
         static const uint32_t STOP_ANSWER_WAIT_MS;);
 
-// The dependencies between hooks:
-// Waiting from the send needs the presses reported
-static_assert(!valid<Probe<true, false>>, "waiting from the send without REPORTS_PRESS_SENT must fail the contract");
+// How long the encoder may see motion before the opener reports it
+REJECTS_MISSING(REPORT_WAIT_MS);
+REJECTS(ReportWaitNotUint32, "REPORT_WAIT_MS must be a uint32_t", static constexpr float REPORT_WAIT_MS = 500;);
+REJECTS(ReportWaitNotConstant, "REPORT_WAIT_MS must be a constant expression", static const uint32_t REPORT_WAIT_MS;);
 
 }  // namespace esphome::ratgdo::contract_checks

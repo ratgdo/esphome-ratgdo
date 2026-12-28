@@ -9,6 +9,8 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
 
 [**Install from your browser**](https://ratgdo.github.io/esphome-ratgdo/) · [Buy a board](https://ratcloud.llc) · [Web UI guide](https://ratgdo.github.io/esphome-ratgdo/webui_documentation.html) · [Report an issue](https://github.com/ratgdo/esphome-ratgdo/issues)
 
+[![Code coverage](https://codecov.io/gh/ratgdo/esphome-ratgdo/branch/main/graph/badge.svg)](https://codecov.io/gh/ratgdo/esphome-ratgdo)
+
 <img src="static/hass_dashboard.png" width="800" alt="Home Assistant dashboard with the door open, the light on and auto close counting down to close the door">
 
 </div>
@@ -31,10 +33,15 @@ Works with most residential Chamberlain and LiftMaster openers (Security+ 1.0 an
    |:---:|:---:|:---:|
    | **Security+ 2.0**<br>round yellow button | **Security+ 1.0**<br>purple, brown, orange or red button | **Dry contact**<br>other brands |
 
-   The jackshaft models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0 even with a yellow button. Dry contact needs open and close limit switches, or a ratgdo encoder.
+   A white button means Security+ 3.0, which [isn't supported](docs/security-plus-3.md). Many Craftsman openers were made by Chamberlain, so go by the button color on those too. Openers from other manufacturers usually use dry contact, whatever the color of their button.
+
+   Some openers have a yellow button but don't use Security+ 2.0 on the wires. The jackshaft (wall mounted) models 8500/RJ020 and 8500C/RJ020C use Security+ 1.0; the 8500W does use 2.0. Most gate openers, such as the LiftMaster HDSW24UL and [LA400](https://ratcloud.llc/pages/wiring), are wired as dry contact.
+
+   Dry contact needs open and close limit switches, or a ratgdo encoder. How the protocols work is described in [docs](docs/README.md).
 2. **Flash the board** with the [web installer](https://ratgdo.github.io/esphome-ratgdo/). It shows the wiring diagram for your board and installs over USB from a current Chrome, Edge or Firefox on a computer, or from Chrome on Android.
-3. **Add it to Home Assistant**, which discovers it as an ESPHome device.
-4. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
+3. **Mount it right next to the opener** and connect it with short wires, ideally under 3 feet (1 m), without extensions or splices. Over long wires a Security+ opener may [ignore its commands](#the-door-status-works-but-the-opener-ignores-commands-security-20). If the power outlet is too far away, use a longer USB cable instead.
+4. **Add it to Home Assistant**, which discovers it as an ESPHome device.
+5. **Calibrate the position**: open and close the door once, all the way, without stopping. The board learns how long each direction takes and can then move the door to any position.
 
 <div align="center">
 <img src="static/hass_door.gif" width="360" alt="Animation of the door opening and closing to a chosen position in Home Assistant">
@@ -86,10 +93,12 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 |---|:---:|:---:|:---:|
 | Door: open, close, stop, position | ✓ | ✓ | ✓ |
 | Obstruction | ✓ | ✓ | ✓ |
+| Close refused by the opener | ✓ | | |
 | Light | ✓ | ✓ | |
 | Lock remotes | ✓ | ✓ | |
 | Motion | ✓ | ✓ | |
 | Wall button | ✓ | ✓ | ✓ |
+| Wall control's light button | ✓ | | |
 | Auto close | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
@@ -220,6 +229,22 @@ The board configs need **ESPHome 2026.12.0 or later**. The easiest way to upgrad
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
 - **Obstruction pin**: `obst_sleep_low` is deprecated, see [False obstruction events](#false-obstruction-events).
 
+## Building one release or branch
+
+ESPHome builds the newest code on `main`. To stay on one [release](https://github.com/ratgdo/esphome-ratgdo/releases) or to try a branch, set `ratgdo_ref`. In the config ESPHome made when it adopted your ratgdo, add it to the substitutions and use it after the `@`:
+
+```yaml
+substitutions:
+  ratgdo_ref: vNNNN
+
+packages:
+  ratgdo: github://ratgdo/esphome-ratgdo/v32board.yaml@${ratgdo_ref}
+```
+
+Keep the board file name and the rest of your config as they are. With a board config you downloaded instead, take the file from that release and change the `ratgdo_ref` in it.
+
+A release after the `@` alone is not enough: everything but the board config would still come from `main`. Releases whose board config has no `ratgdo_ref` are too old for this; they would mix files of the release and of `main`.
+
 ## Troubleshooting
 
 ### False obstruction events
@@ -292,6 +317,22 @@ The `id` must match your existing `ratgdo` component (`id_prefix` in the board c
 - `never`: never emulate, for an opener that has a wall panel. If the panel is missing or its wiring fails, ratgdo gets no door, light or lock states.
 
 `always` replaces the older `force_emulate: true`, which still works until the end of 2027.
+
+### The door status works, but the opener ignores commands (Security+ 2.0)
+
+ratgdo shows the door, light and wall panel correctly, but Open, Close and Light all do nothing. (If the light works and only the door does not, the messages do reach the opener; open an issue with a log.) Receiving and sending can fail separately, so a correct status does not prove that commands reach the opener. Check these in order:
+
+1. **Firmware for the right board.** The boards use different pins to send, and a wrong one can still receive. For example, a ratgdo32 with the firmware of a v2.5 board with an ESP32 D1 Mini shows every status but sends on a pin that is not connected. The [web installer](https://ratgdo.github.io/esphome-ratgdo/) has pictures of the boards, with the v2.0 and plug-in v2.5 ones under **Older boards**; pick yours there and install its firmware. A D1 Mini lite or Lolin S2 Mini module is not on that page; use its config from the [tables above](#boards).
+2. **Short, solid wires.** Connect the ratgdo right next to the opener, with wires ideally under 3 feet (1 m) and no extension or splices, and try again. About 10 feet (3 m) has already caused trouble: one opener ignored every command, and another setup was unreliable, with collisions and lost messages in the log. Both got better with shorter wires. `Collision detected`, `Discard incomplete packet` or `Decode failed` lines that keep coming back in the log are a sign of this.
+3. **Power cycle the opener.** Unplug it for 30 seconds, and disconnect its backup battery if it has one.
+
+On an ESP32 board, the [log](#capturing-logs) shows whether a message gets onto the wire at the ratgdo. ratgdo hears its own messages, so every `Sending packet` line should be followed by a `Received packet` line with the same bytes:
+
+- **No such line**: the message most likely never got onto the wire, usually because the firmware is for another board. If the firmware is right, check the wires.
+- **Different bytes, or `Discard incomplete packet` instead**: the message got damaged on the wire, by a collision or by the wiring. Check the wires.
+- **The same bytes, but no answer from the opener**: the message is on the wire at the ratgdo, but may not reach the opener cleanly. Check the wires.
+
+If none of this helps, open an issue with a log of one Open press.
 
 ### Capturing logs
 

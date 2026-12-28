@@ -6,12 +6,12 @@ from esphome.const import CONF_EFFECTS, CONF_ID
 from esphome.types import ConfigType
 
 from .. import (
-    RATGDO_CLIENT_SCHMEA,
+    RATGDO_CLIENT_SCHEMA,
+    ObservingPublisher,
     add_entity_dump,
-    observe,
     ratgdo_ns,
     register_ratgdo_child,
-    validate_unique,
+    single_secplus_entity,
 )
 
 DEPENDENCIES = ["ratgdo"]
@@ -19,22 +19,16 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 publish_light_state = ratgdo_ns.publish_light_state
 
-# Passed to the hub's set_light_publisher(), which subscribes it to the light state
-LIGHT_PUBLISHER = cg.HubFunction(
-    "light", cg.void, [(ratgdo_ns.enum("LightState", is_class=True), "state")]
+# Passed to the hub's set_light_state_publisher(), which subscribes it to the light state
+LIGHT_PUBLISHER = ObservingPublisher(
+    "light_state", ratgdo_ns.enum("LightState", is_class=True)
 )
 
 
-def validate_single_light(config: ConfigType) -> ConfigType:
-    """Validate that only one RATGDO light is configured."""
-    validate_unique("light", "ratgdo_light", "Only one RATGDO light is allowed")
-    return config
-
-
-CONFIG_SCHEMA = cv.All(
+CONFIG_SCHEMA = (
     # On/off only, so ESPHome can leave out the color mode and transition code
     light.light_schema(RATGDOLightOutput, light.LightType.BINARY)
-    .extend(RATGDO_CLIENT_SCHMEA)
+    .extend(RATGDO_CLIENT_SCHEMA)
     .extend(
         {
             # Each effect step would be a command to the opener
@@ -42,22 +36,22 @@ CONFIG_SCHEMA = cv.All(
                 "The ratgdo light does not support effects"
             ),
         }
-    ),
-    validate_single_light,
+    )
 )
 
 
-async def to_code(config):
+FINAL_VALIDATE_SCHEMA = single_secplus_entity("light")
+
+
+async def to_code(config: ConfigType) -> None:
     var = await light.new_light(config)
     hub = await register_ratgdo_child(var, config)
+    light_state = await cg.get_variable(config[CONF_ID])
     LIGHT_PUBLISHER.add(
-        hub, publish_light_state(parent_ref(var), LIGHT_PUBLISHER.param("state"))
+        hub,
+        publish_light_state(
+            parent_ref(var), parent_ref(light_state), LIGHT_PUBLISHER.param("state")
+        ),
     )
     # ESPHome has no log_light(); the light logs only its header line
-    add_entity_dump(
-        hub,
-        cg.esphome_ns.log_entity_header,
-        "Light",
-        await cg.get_variable(config[CONF_ID]),
-    )
-    observe("light_state")
+    add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Light", light_state)

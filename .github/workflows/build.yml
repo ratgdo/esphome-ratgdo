@@ -40,19 +40,65 @@ jobs:
       - name: Install dependencies
         run: uv pip install --system -r requirements-test.txt
 
+      - name: Cache the secplus library
+        # The hub tests fetch it (fetch_library() in tests/hub/firmware.py), and GitHub sometimes refuses
+        # that. The commit is in the folder's name, so an older entry serves until the commit changes
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .pytest_cache/secplus-*
+          key: secplus-${{ hashFiles('components/ratgdo/__init__.py') }}
+          restore-keys: secplus-
+
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: tests
+          host: true
+
       - name: Run tests
         run: |
           python -m pytest tests/ -v
 
+      - name: Check the configuration of every board
+        # In seconds, also for the boards that a pull request does not build
+        run: |
+          python3 scripts/update_refs_for_ci.py
+          esphome config v*.yaml
+
+  changes:
+    name: Look for firmware changes
+    runs-on: ubuntu-latest
+    outputs:
+      firmware: ${{ steps.look.outputs.firmware }}
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2  # HEAD^1, the base of the pull request, for the diff
+          persist-credentials: false
+
+      - name: Look for changes to what the boards are built or checked with
+        # Main always builds, so a file missing from this list still gets built after the merge
+        id: look
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet HEAD^1 HEAD -- \
+            components ':(glob)[!.]*.yaml' ':(glob)static/*.yaml' requirements-test.txt .clang-tidy \
+            .github/workflows/build.yml .github/actions .github/clang-tidy-matcher.json \
+            scripts/clang_tidy.py scripts/update_refs_for_ci.py
+          then
+            echo firmware=true >> "$GITHUB_OUTPUT"
+          fi
+
   clang-tidy:
     name: clang-tidy ${{ matrix.board }}
-    needs: test
+    needs: [test, changes]
+    if: needs.changes.outputs.firmware
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # The protocol and the encoder select the code at compile time, so each pair is checked,
-        # and each protocol on each chip; test_clang_tidy.py holds this list to that
+        # and each protocol on each chip; test_build_matrix.py holds this list to that
         board:
           - v25iboard
           - v25iboard_enc
@@ -100,10 +146,14 @@ jobs:
 
   build:
     name: Build ${{ matrix.firmware.name }}
-    needs: test  # Only build if tests pass
+    needs: [test, changes]
+    if: needs.changes.outputs.firmware
     runs-on: ubuntu-latest
     strategy:
       matrix:
+        # A pull request leaves out the main_only boards. The others and the clang-tidy jobs compile
+        # every kind of board (test_build_matrix.py), and main builds them all before a release
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"firmware":{"main_only":true}}]' || '[]') }}
         firmware:
           - file: v2board_esp8266_d1_mini_lite.yaml
             name: V2.0 Board ESP8266 D1 Mini Lite Security+ 2.0
@@ -117,6 +167,7 @@ jobs:
           - file: v25board_esp8266_d1_mini_lite.yaml
             name: V2.5 Board ESP8266 D1 Mini Lite Security+ 2.0
             manifest_filename: v25board_esp8266_d1_mini_lite-manifest.json
+            main_only: true
           - file: v25board_esp8266_d1_mini_lite_secplusv1.yaml
             name: V2.5 Board ESP8266 D1 Mini Lite Security+ 1.0
             manifest_filename: v25board_esp8266_d1_mini_lite_secplusv1-manifest.json
@@ -126,76 +177,97 @@ jobs:
           - file: v25board_esp8266_d1_mini_secplusv1.yaml
             name: V2.5 Board ESP8266 D1 Mini Security+ 1.0
             manifest_filename: v25board_esp8266_d1_mini_secplusv1-manifest.json
+            main_only: true
           - file: v25board_esp32_d1_mini.yaml
             name: V2.5 Board ESP32 D1 Mini Security+ 2.0
             manifest_filename: v25board_esp32_d1_mini-manifest.json
+            main_only: true
           - file: v25board_esp32_d1_mini_secplusv1.yaml
             name: V2.5 Board ESP32 D1 Mini Security+ 1.0
             manifest_filename: v25board_esp32_d1_mini_secplusv1-manifest.json
           - file: v25iboard.yaml
             name: V2.5i Board Security+ 2.0
             manifest_filename: v25iboard-manifest.json
+            main_only: true
           - file: v25iboard_secplusv1.yaml
             name: V2.5i Board Security+ 1.0
             manifest_filename: v25iboard_secplusv1-manifest.json
+            main_only: true
           - file: v25iboard_drycontact.yaml
             name: V2.5i Board Dry Contact
             manifest_filename: v25iboard_drycontact-manifest.json
+            main_only: true
           - file: v25iboard_drycontact_enc.yaml
             name: V2.5i Board Dry Contact Encoder
             manifest_filename: v25iboard_drycontact_enc-manifest.json
+            main_only: true
           - file: v32board.yaml
             name: V32 Board Security+ 2.0
             manifest_filename: v32board-manifest.json
+            main_only: true
           - file: v32board_secplusv1.yaml
             name: V32 Board Security+ 1.0
             manifest_filename: v32board_secplusv1-manifest.json
+            main_only: true
           - file: v32board_drycontact.yaml
             name: V32 Board Dry Contact
             manifest_filename: v32board_drycontact-manifest.json
+            main_only: true
           - file: v32disco.yaml
             name: V32 Disco Board Security+ 2.0
             manifest_filename: v32disco-manifest.json
+            main_only: true
           - file: v32disco_secplusv1.yaml
             name: V32 Disco Board Security+ 1.0
             manifest_filename: v32disco_secplusv1-manifest.json
+            main_only: true
           - file: v32disco_drycontact.yaml
             name: V32 Disco Board Dry Contact
             manifest_filename: v32disco_drycontact-manifest.json
           - file: v32board_drycontact_enc.yaml
             name: V32 Board Dry Contact Encoder
             manifest_filename: v32board_drycontact_enc-manifest.json
+            main_only: true
           - file: v32disco_drycontact_enc.yaml
             name: V32 Disco Board Dry Contact Encoder
             manifest_filename: v32disco_drycontact_enc-manifest.json
+            main_only: true
           - file: v25iboard_enc.yaml
             name: V2.5i Board Security+ 2.0 (with Encoder)
             manifest_filename: v25iboard_enc-manifest.json
+            main_only: true
           - file: v32board_enc.yaml
             name: V32 Board Security+ 2.0 (with Encoder)
             manifest_filename: v32board_enc-manifest.json
+            main_only: true
           - file: v32disco_enc.yaml
             name: V32 Disco Security+ 2.0 (with Encoder)
             manifest_filename: v32disco_enc-manifest.json
+            main_only: true
           - file: v25iboard_secplusv1_enc.yaml
             name: V2.5i Board Security+ 1.0 (with Encoder)
             manifest_filename: v25iboard_secplusv1_enc-manifest.json
+            main_only: true
           - file: v32board_secplusv1_enc.yaml
             name: V32 Board Security+ 1.0 (with Encoder)
             manifest_filename: v32board_secplusv1_enc-manifest.json
+            main_only: true
           - file: v32disco_secplusv1_enc.yaml
             name: V32 Disco Security+ 1.0 (with Encoder)
             manifest_filename: v32disco_secplusv1_enc-manifest.json
+            main_only: true
       fail-fast: false
     steps:
       - name: Checkout source code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Update external_components ref to current branch
-        if: github.ref != 'refs/heads/main'
+      - name: Build the component of this checkout
+        # Main too: GitHub sometimes refuses to let the build clone the repository again
+        env:
+          RELEASED: ${{ github.ref == 'refs/heads/main' && '--keep-dashboard-import' || '' }}
         run: |
-          python3 scripts/update_refs_for_ci.py
+          python3 scripts/update_refs_for_ci.py $RELEASED
           echo ""
           echo "Changes made:"
           git diff --color=always
@@ -206,38 +278,16 @@ jobs:
         env:
           RELEASE: ${{ github.run_number }}
         run: python3 scripts/set_release_version.py "$RELEASE"
-      - name: Point ccache at a cached dir
-        # Exported via GITHUB_ENV so $HOME expands; the build action
-        # forwards CCACHE_DIR into its container, and the path sits
-        # inside the container's $HOME bind mount. esphome enables
-        # ccache automatically when the binary is on PATH (in the
-        # image base already): native ESP-IDF esp32 today, esp8266
-        # once esphome/esphome#17722 ships. mkdir keeps the cache
-        # save from warning on boards that leave the dir unused.
-        run: |
-          echo "CCACHE_DIR=$HOME/.cache/esphome-ccache" >> "$GITHUB_ENV"
-          mkdir -p "$HOME/.cache/esphome-ccache"
-      - name: Cache ccache objects
-        # Rolling key: restored from the newest prior entry for this
-        # firmware on every run, saved fresh each run.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
         with:
-          path: ~/.cache/esphome-ccache
-          key: ccache-${{ matrix.firmware.file }}-${{ github.run_id }}
-          restore-keys: |
-            ccache-${{ matrix.firmware.file }}-
+          name: ${{ matrix.firmware.file }}
       - name: Build firmware
         uses: ratgdo/esphome-build-action@b70e33b39172b002d9ca420692da18feb7bbe034 # main
         id: esphome-build
         with:
           yaml-file: ${{ matrix.firmware.file }}
           version: latest
-      - name: Show ccache usage
-        # The host runner has no ccache binary; size + object count is
-        # the cheap stand-in for ccache -s.
-        run: |
-          du -sh "$HOME/.cache/esphome-ccache" 2>/dev/null || echo "ccache dir empty (esphome version predates ccache support)"
-          find "$HOME/.cache/esphome-ccache" -type f 2>/dev/null | wc -l
       - name: Copy firmware and manifest
         env:
           BUILD_NAME: ${{ steps.esphome-build.outputs.name }}
@@ -340,7 +390,7 @@ jobs:
           cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Create Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: release_assets/**/*
           tag_name: v${{ github.run_number }}

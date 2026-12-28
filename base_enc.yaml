@@ -1,4 +1,8 @@
 ---
+substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
+
 esphome:
   min_version: 2026.12.0
 
@@ -6,7 +10,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: main
+      ref: ${ratgdo_ref}
     refresh: 1s
   # - source:
   #     type: local
@@ -61,12 +65,12 @@ ratgdo:
             notification_id: "esphome_ratgdo_${id_prefix}_sync_failed"
 api:
   services:
-  - service: wipe_devices_from_gdo_memory
-    variables:
-      devices_to_wipe: string
-    then:
-      - lambda: !lambda |-
-          id($id_prefix).clear_paired_devices(devices_to_wipe);
+    - service: wipe_devices_from_gdo_memory
+      variables:
+        devices_to_wipe: string
+      then:
+        - lambda: !lambda |-
+            id($id_prefix).clear_paired_devices(devices_to_wipe);
 
 ota:
   - platform: esphome
@@ -163,9 +167,19 @@ binary_sensor:
     on_release:
       - switch.turn_off: ${id_prefix}_status_obstruction
   - platform: ratgdo
+    type: close_refused
+    id: ${id_prefix}_close_refused
+    name: "Close refused"
+    device_class: problem
+  - platform: ratgdo
     type: button
     id: ${id_prefix}_button
     name: "Button"
+    entity_category: diagnostic
+  - platform: ratgdo
+    type: light_button
+    id: ${id_prefix}_light_button
+    name: "Light button"
     entity_category: diagnostic
   - platform: ratgdo
     type: motor
@@ -173,9 +187,6 @@ binary_sensor:
     name: "Motor"
     device_class: running
     entity_category: diagnostic
-
-
-
 
 number:
   - platform: ratgdo
