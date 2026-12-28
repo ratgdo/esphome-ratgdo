@@ -124,6 +124,7 @@ To turn it on, close the door and pick a time in **Auto close time**.
 
 - The time can only be changed while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
 - The timer runs in the opener, so it keeps working when Home Assistant is down. The opener beeps and flashes its light for about 8 seconds before it closes the door.
+- If your wall control doesn't have this timer, ratgdo has to be running when the time is up. Otherwise the opener turns auto close off instead of closing the door.
 - Auto close does not work while the opener runs on its backup battery or something blocks the obstruction sensors.
 - If **Auto close state** stays `Unknown`, ratgdo got no answer from the opener. Check the wires between them, then press **Sync** to ask again.
 
