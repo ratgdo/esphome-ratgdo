@@ -229,14 +229,40 @@ def test_obstruction_discount_and_expiry(vehicle: ctypes.CDLL) -> None:
     vehicle.vehicle_distance(OUT_OF_RANGE)
     assert vehicle.vehicle_detected() == 0
 
-    # Wait out both the 3 s off-hold and the 15 s obstruction window, then re-detect
+    # Wait out both the 3 s off-hold and the 15 s obstruction window, then re-detect and re-measure
     vehicle.vehicle_advance(15000)
+    vehicle.vehicle_door(DOOR_CLOSED)
     _feed(vehicle, IN_RANGE, 256)
     assert vehicle.vehicle_detected() == 1
+    vehicle.vehicle_door(DOOR_OPENING)
 
     # Obstruction discount expired -> back to full 60 samples
     _feed(vehicle, OUT_OF_RANGE, 59)
     assert vehicle.vehicle_detected() == 1
+    vehicle.vehicle_distance(OUT_OF_RANGE)
+    assert vehicle.vehicle_detected() == 0
+
+
+def test_arrival_does_not_inherit_empty_garage_noise_or_arrival_obstruction(
+    vehicle: ctypes.CDLL,
+) -> None:
+    """Opening an empty garage and breaking the beam on arrival keeps the 256-sample default tier."""
+    vehicle.vehicle_door(DOOR_CLOSED)
+    _feed(vehicle, OUT_OF_RANGE, 256)
+    assert vehicle.vehicle_detected() == 0
+
+    vehicle.vehicle_door(DOOR_OPENING)
+    vehicle.vehicle_obstruction(OBST_OBSTRUCTED)
+    _feed(vehicle, IN_RANGE, 20)
+    vehicle.vehicle_obstruction(OBST_CLEAR)
+    assert vehicle.vehicle_detected() == 1
+    assert vehicle.vehicle_arriving() == 1
+
+    # Neither 20 samples (obstruction discount) nor 60 samples (empty-floor smooth tier) may clear
+    _feed(vehicle, OUT_OF_RANGE, 255)
+    assert vehicle.vehicle_detected() == 1
+    assert vehicle.vehicle_leaving() == 0
+
     vehicle.vehicle_distance(OUT_OF_RANGE)
     assert vehicle.vehicle_detected() == 0
 

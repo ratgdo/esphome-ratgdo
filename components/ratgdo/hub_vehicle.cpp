@@ -49,7 +49,7 @@ void HubVehicle::set_window_end_(uint32_t ms) {
 }
 
 void HubVehicle::measure_presence_noise_() {
-  if (this->sample_count_ < this->in_range_.size()) {
+  if (*this->vehicle_detected_state != VehicleDetectedState::YES || this->sample_count_ < this->in_range_.size()) {
     return;
   }
   int16_t transitions = 0;
@@ -93,7 +93,7 @@ void HubVehicle::door_changed(DoorState state) {
 }
 
 void HubVehicle::obstruction_changed(ObstructionState state) {
-  if (state == ObstructionState::OBSTRUCTED) {
+  if (state == ObstructionState::OBSTRUCTED && *this->vehicle_detected_state == VehicleDetectedState::YES) {
     this->obstruction_recent_ = true;
     this->hub_()->set_timeout(TIMEOUT_PRESENCE_OBSTRUCTION, PRESENCE_OBSTRUCTION_TIMEOUT,
                               [this] { this->obstruction_recent_ = false; });
@@ -117,6 +117,9 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
   if (*this->vehicle_detected_state != VehicleDetectedState::YES) {
     if (!this->off_hold_ && percent >= PRESENCE_DETECTION_ON_THRESHOLD) {
       this->out_of_range_counter_ = 0;
+      this->noise_floor_ = NOISE_FLOOR_UNSET;
+      this->obstruction_recent_ = false;
+      this->hub_()->cancel_timeout(TIMEOUT_PRESENCE_OBSTRUCTION);
       this->presence_change_(VehicleDetectedState::YES);
     }
     return;

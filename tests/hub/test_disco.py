@@ -298,11 +298,27 @@ def test_obstruction_fast_tracks_departure_for_15_seconds(garage: Garage) -> Non
     garage.readings(NO_CAR, 1, every_ms=1)
     assert not garage.detected
 
-    # After the 15 s obstruction window expires, full smooth threshold (60) applies again
-    garage.wait(15_000).readings(CAR, 256, every_ms=1)
+    # After the 15 s obstruction window expires, a newly parked car uses default (256) until re-measured
+    garage.wait(15_000).closed().readings(CAR, 256, every_ms=1).opened()
     assert garage.detected
     garage.readings(NO_CAR, 59, every_ms=1)
     assert garage.detected
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+
+
+def test_arrival_does_not_inherit_empty_garage_noise_or_arrival_obstruction(
+    garage: Garage,
+) -> None:
+    garage.readings(NO_CAR, 256, every_ms=1).opened()
+    garage.obstruct(True).car_in().obstruct(False)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
+
+    # Brief dropouts (20 or 60 samples) after arrival must not cause a spurious leaving event
+    garage.readings(NO_CAR, 255, every_ms=1)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
     garage.readings(NO_CAR, 1, every_ms=1)
     assert not garage.detected
 
