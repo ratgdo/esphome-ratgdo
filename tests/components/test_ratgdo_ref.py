@@ -92,6 +92,14 @@ packages:
     assert component_ref() == "v1"
 
 
+def test_a_downloaded_board_yaml_builds_a_release(tmp_path: Path) -> None:
+    """Its ratgdo_ref wins over that of the base YAML."""
+    board = (ROOT / "static/v32board.yaml").read_text(encoding="utf-8")
+    cpp = generate_cpp(tmp_path, board.replace("ratgdo_ref: main", "ratgdo_ref: v1"))
+    assert MAIN_MARK not in cpp
+    assert component_ref() == "v1"
+
+
 def test_an_adopted_config_still_builds_main(tmp_path: Path) -> None:
     cpp = generate_cpp(
         tmp_path,
