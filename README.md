@@ -229,6 +229,30 @@ The board configs need **ESPHome 2026.12.0 or later**. The easiest way to upgrad
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
 - **Obstruction pin**: `obst_sleep_low` is deprecated, see [False obstruction events](#false-obstruction-events).
 
+## Building one release or branch
+
+The board configs build the newest code on `main`. To stay on one release, or to try a branch, set `ratgdo_ref` to a [release](https://github.com/ratgdo/esphome-ratgdo/releases) or a branch. A small config of your own is enough; this one is for a ratgdo32:
+
+```yaml
+substitutions:
+  ratgdo_ref: vNNNN  # a release, or a branch
+
+packages:
+  ratgdo: github://ratgdo/esphome-ratgdo/v32board.yaml@${ratgdo_ref}
+
+esphome:
+  name: garage-door
+  friendly_name: Garage Door
+  name_add_mac_suffix: false
+
+# Your own settings, for example
+api:
+  encryption:
+    key: "your key"
+```
+
+The board file, the files it includes and the component then all come from there. A release whose board file has no `ratgdo_ref` is too old for this: part of it still comes from `main`. In a board config you downloaded, change `ratgdo_ref` in the file itself.
+
 ## Troubleshooting
 
 ### False obstruction events

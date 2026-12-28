@@ -48,7 +48,7 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
 
 ## Build the right code
 
-- Every board YAML pulls the component from GitHub (`external_components: type: git, ref: main`). For a
+- Every board YAML pulls the component from GitHub (`external_components: type: git`, at `ratgdo_ref`, which is `main`). For a
   test build, use a copy of the board YAML whose `packages:` includes the checkout's `base_*.yaml`, and
   switch that base file's source to the checkout under test:
   ```yaml

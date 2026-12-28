@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The branch or release of this repository that all files and the component come from
+  ratgdo_ref: main
   id_prefix: ratgdov2
   friendly_name: "RATGDOv2"
   uart_tx_pin: "16"
@@ -33,8 +35,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base.yaml]
     refresh: 1s
   # remote_package: !include

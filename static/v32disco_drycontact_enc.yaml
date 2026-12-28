@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The branch or release of this repository that all files and the component come from
+  ratgdo_ref: main
   id_prefix: ratgdo32disco
   friendly_name: "ratgdo32disco"
   uart_tx_pin: GPIO17
@@ -36,8 +38,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base_drycontact_enc.yaml]
     refresh: 1s
   # remote_package: !include
