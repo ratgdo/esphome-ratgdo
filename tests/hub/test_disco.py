@@ -100,6 +100,7 @@ class Garage(Board):
         super().__init__(firmware)
         firmware.beeping.restype = ctypes.c_bool
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
+        firmware.vehicle_obstruct.argtypes = [ctypes.c_bool]
         self.command("Target", TARGET_MM)
         firmware.vehicle_door(door_open, not door_open)
         self.wait(2000)
@@ -145,6 +146,21 @@ class Garage(Board):
 
     def car_out(self) -> Garage:
         return self.readings(NO_CAR, READINGS_TO_CLEAR)
+
+    def obstruct(self, obstructed: bool) -> Garage:
+        self.firmware.vehicle_obstruct(obstructed)
+        return self.wait(100)
+
+    def fill_transitions(self, transitions: int) -> Garage:
+        """Fill the 256-sample window with a parked car and an exact transition count."""
+        pattern = [CAR] * 256
+        for idx in range(transitions // 2):
+            pattern[2 + idx * 2] = NO_CAR
+        if transitions % 2 == 1:
+            pattern[0] = NO_CAR
+        for meters in pattern:
+            self.distance(meters).wait(1)
+        return self
 
     @property
     def detected(self) -> bool:
@@ -253,6 +269,52 @@ def test_two_stray_readings_do_not_start_the_wait_over(garage: Garage) -> None:
     assert garage.detected
     garage.readings(NO_CAR, 1)
     assert not garage.detected
+
+
+@pytest.mark.parametrize(
+    ("transitions", "expected"),
+    [
+        pytest.param(0, 60, id="smooth"),
+        pytest.param(4, 256, id="default"),
+        pytest.param(10, 768, id="jittery"),
+    ],
+)
+def test_pre_movement_noise_selects_departure_tier(
+    garage: Garage, transitions: int, expected: int
+) -> None:
+    garage.fill_transitions(transitions).opened()
+    garage.readings(NO_CAR, expected - 1, every_ms=1)
+    assert garage.detected
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+    assert garage.vehicle == "leaving"
+
+
+def test_obstruction_fast_tracks_departure_for_15_seconds(garage: Garage) -> None:
+    garage.fill_transitions(0).opened()
+    garage.obstruct(True).obstruct(False)
+    garage.readings(NO_CAR, 19, every_ms=1)
+    assert garage.detected
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+
+    # After the 15 s obstruction window expires, full smooth threshold (60) applies again
+    garage.wait(15_000).readings(CAR, 256, every_ms=1)
+    assert garage.detected
+    garage.readings(NO_CAR, 59, every_ms=1)
+    assert garage.detected
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+
+
+def test_off_hold_prevents_immediate_bounce_back_to_detected(garage: Garage) -> None:
+    garage.fill_transitions(0).opened().readings(NO_CAR, 60, every_ms=1)
+    assert not garage.detected
+    # Brief in-range samples during the 3 s hold do not flip back to detected
+    garage.readings(CAR, 20, every_ms=1)
+    assert not garage.detected
+    garage.wait(OFF_HOLD_MS).readings(CAR, 1, every_ms=1)
+    assert garage.detected
 
 
 def test_no_target_in_view_is_out_of_range(garage: Garage) -> None:
