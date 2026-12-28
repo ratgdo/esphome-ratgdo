@@ -8,10 +8,12 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     ENTITY_SETUP,
+    OBSTRUCTION_STATE_PUBLISHER,
     RATGDO_CLIENT_SCHEMA,
     VEHICLE_ARRIVING_PUBLISHER,
     VEHICLE_SENSOR_TYPES,
     ObservingPublisher,
+    ObstructionState,
     VehicleArrivingState,
     add_entity_dump,
     ratgdo_ns,
@@ -31,7 +33,8 @@ def _type(value: str, enum: str, on: str) -> tuple[ObservingPublisher, cg.MockOb
 # Binary sensor type -> (the publisher of its hub value, the state that reads as on)
 TYPES = {
     "motion": _type("motion_state", "MotionState", "DETECTED"),
-    "obstruction": _type("obstruction_state", "ObstructionState", "OBSTRUCTED"),
+    # Shared with the vehicle sensors
+    "obstruction": (OBSTRUCTION_STATE_PUBLISHER, ObstructionState.OBSTRUCTED),
     "close_refused": _type("close_refused", "CloseRefusedState", "YES"),
     "motor": _type("motor_state", "MotorState", "ON"),
     "button": _type("button_state", "ButtonState", "PRESSED"),

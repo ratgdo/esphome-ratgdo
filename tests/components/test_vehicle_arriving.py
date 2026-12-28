@@ -148,6 +148,38 @@ def test_one_function_takes_the_door_state(
     assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
 
 
+@pytest.mark.parametrize(
+    ("extra_sensor", "vehicle_calls"),
+    [
+        pytest.param("motion", 0, id="obstruction_only"),
+        pytest.param("vehicle_detected", 1, id="vehicle_detected"),
+    ],
+)
+def test_one_function_takes_the_obstruction_state(
+    tmp_path: Path, extra_sensor: str, vehicle_calls: int
+) -> None:
+    """It passes it to the obstruction binary sensor, and to the hub's vehicle sensors when one is configured."""
+    obstruction = """
+binary_sensor:
+  - platform: ratgdo
+    id: obst
+    name: Obstruction
+    type: obstruction
+  - platform: ratgdo
+    id: other
+    name: Other
+    type: {extra_sensor}
+"""
+    main = generate_cpp(
+        tmp_path,
+        HUB + obstruction.format(extra_sensor=extra_sensor),
+    )
+    assert main.count("->set_obstruction_state_publisher(") == 1
+    assert main.count("::obst->publish_state(") == 1
+    assert main.count("->obstruction_changed(") == vehicle_calls
+    assert defines()["RATGDO_OBSTRUCTION_STATE_OBSERVED"] == "1"
+
+
 def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:
     """The song is played from flash, with no copy in RAM."""
     main = _generate(tmp_path, "motion")

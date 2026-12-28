@@ -115,6 +115,9 @@ class ObservingPublisher(cg.HubFunction):
 # The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
 DoorState = ratgdo_ns.enum("DoorState", is_class=True)
 DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
+# The obstruction binary sensor and the vehicle sensors (for fast-tracking departure after a beam break)
+ObstructionState = ratgdo_ns.enum("ObstructionState", is_class=True)
+OBSTRUCTION_STATE_PUBLISHER = ObservingPublisher("obstruction_state", ObstructionState)
 
 # Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
@@ -773,6 +776,12 @@ async def to_code(config: ConfigType) -> None:
             var,
             automation.parent_ref(var).door_changed(
                 DOOR_STATE_PUBLISHER.param("state")
+            ),
+        )
+        OBSTRUCTION_STATE_PUBLISHER.add(
+            var,
+            automation.parent_ref(var).obstruction_changed(
+                OBSTRUCTION_STATE_PUBLISHER.param("state")
             ),
         )
 

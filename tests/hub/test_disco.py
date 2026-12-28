@@ -79,13 +79,15 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone OFF_READINGS after they
-# dropped to 0%, which is rounded down: up to two of the 256 may still be in range
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after
+# OFF_SAMPLES_DEFAULT out-of-range readings before a full pre-movement baseline is measured
 READINGS_TO_DETECT = 13
-READINGS_TO_CLEAR = 256 - 2 + 512
+READINGS_TO_CLEAR = 256
+OFF_IN_RANGE_PENALTY = 20
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
+OFF_HOLD_MS = 3_000
 SONG_MS = 2250  # the notes and pauses of the song above
 PRESS_MS = 500
 BUTTON_PIN, OPEN_PIN, CLOSE_PIN, LED_PIN = 1, 4, 5, 6
@@ -239,13 +241,15 @@ def test_the_readings_are_logged_only_at_the_distance_level(
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
     garage.car_in()
-    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10).readings(CAR, 3)
+    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10).readings(CAR, READINGS_TO_DETECT)
     garage.readings(NO_CAR, READINGS_TO_CLEAR - 1)
     assert garage.detected
 
 
 def test_two_stray_readings_do_not_start_the_wait_over(garage: Garage) -> None:
     garage.car_in().readings(NO_CAR, READINGS_TO_CLEAR - 3).readings(CAR, 2)
+    assert garage.detected
+    garage.readings(NO_CAR, 2 * OFF_IN_RANGE_PENALTY + 2)
     assert garage.detected
     garage.readings(NO_CAR, 1)
     assert not garage.detected
@@ -336,7 +340,7 @@ def test_a_door_found_open_at_boot_does_not_start_a_window(
 def test_a_car_that_leaves_and_comes_back_arrives(garage: Garage) -> None:
     garage.car_in().opened().car_out()
     assert garage.vehicle == "leaving"
-    garage.car_in()
+    garage.wait(OFF_HOLD_MS).car_in()
     assert garage.vehicle == "arriving"
 
 
