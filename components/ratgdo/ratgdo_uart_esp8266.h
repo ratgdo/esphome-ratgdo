@@ -35,12 +35,14 @@ class RatgdoUART : public uart::UARTDevice {
     rx_pin->pin_mode(gpio::FLAG_INPUT);
   }
 
+#ifdef PROTOCOL_SECPLUSV2
   void transmit_secplus2_preamble() {
     this->parent_->set_tx_break(true);
     delayMicroseconds(PREAMBLE_DURATION_US);
     this->parent_->set_tx_break(false);
     delayMicroseconds(PREAMBLE_MARK_US);
   }
+#endif
 
  protected:
   static constexpr uint32_t RELEASE_AFTER_MS = 15;

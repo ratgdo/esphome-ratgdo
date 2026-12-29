@@ -89,9 +89,9 @@ Useful entry points:
 | `components/ratgdo/encoder_tracker.h`           | `EncoderTracker`: the encoder's count, learned ends, direction and step times, and what follows from them (motion, position, how long to wait for a stop, whether ratgdo sent it); held by value in `HubEncoder`. `RATGDOEncoderSettings`: what of it is saved |
 | `components/ratgdo/encoder_input.{h,cpp}`       | `EncoderInput`: the encoder's pins, their interrupt with the quadrature decoder, and the steps `loop()` takes every 100 ms; compiled only with an encoder, and by the unit tests against stand-in pins |
 | `components/ratgdo/obstruction_input.{h,cpp}`   | `ObstructionInput`: the obstruction sensor's pin, the interrupt that counts its pulses and, on dry contact, times the gaps between them, and when each check is due and whether the sensor has been awake for long enough; held by value in `RATGDOComponent`, which passes each check to `DoorControl`; the unit tests build it against a stand-in pin |
-| `components/ratgdo/hub_encoder.h`             | `HubEncoder`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty on a board without an encoder |
+| `components/ratgdo/hub_encoder.h`             | `HubEncoder`: the encoder's members of the hub, a base of `RATGDOComponent` and of the tests' `FakeHost`; on a board without an encoder only where the move under way began, for the estimated position |
 | `components/ratgdo/hub_vehicle.{h,cpp}`         | `HubVehicle`: the vehicle sensors, a base of `RATGDOComponent`: whether a car is within the target distance of the distance sensor, and whether it arrives or leaves; empty, and its `.cpp` left out, without a vehicle sensor configured |
-| `components/ratgdo/hub_secplus2.{h,cpp}`       | `HubSecplus2`: the values only Security+ 2.0 reports (openings, paired devices, learn, auto close, battery, light button, close refused) and what stores them, a base of `RATGDOComponent` and of the tests' `FakeHost`; empty, and its `.cpp` left out, on the other protocols |
+| `components/ratgdo/hub_secplus2.{h,cpp}`       | `HubSecplus2`: the values only Security+ 2.0 reports (openings, paired devices, learn, auto close, battery, light button, close refused) and what stores them, and `for_each_paired_count()`: which value holds the count of each kind of paired device; a base of `RATGDOComponent` and of the tests' `FakeHost`; empty, and its `.cpp` left out, on the other protocols |
 | `components/ratgdo/door_protocol.h`             | `DoorProtocolContract`: the hooks and flags `DoorControl` asks of every protocol, checked at compile time |
 | `components/ratgdo/hook_bases.h`                | the empty answers to the DoorControl hooks of a feature more than one protocol class does without, in bases a class names |
 | `components/ratgdo/secplus_door.h`              | DoorControl hooks Security+ 1.0 and 2.0 answer alike and the last door press sent, inherited by both door classes |
@@ -110,7 +110,6 @@ Useful entry points:
 | `components/ratgdo/secplus2_command{,_queue,_queue_impl}.h` | Security+ 2.0 `Command`, as it goes over the wire, and its types; `CommandQueue`: those waiting to go out, the door's first, and which one a newer one replaces |
 | `components/ratgdo/secplus_press.h`             | `DoorPressSent`: the last door press sent, where it sends the door and whether a report answered it; held by `SecplusSharedHooks` (`secplus_door.h`) for both Security+ versions |
 | `components/ratgdo/secplus2_press_impl.h`       | Security+ 2.0's use of `DoorPressSent` (the press going out, and the hooks that ask about it), whether the door was seen leaving CLOSED, and the status read when the report of a move may be lost; compiled with DoorControl by `door_control.cpp` |
-| `components/ratgdo/paired_devices.h`            | `for_each_paired_count()`: which hub value holds the count of each kind of paired device |
 | `components/ratgdo/secplus2_transmit{,_impl}.h` | Security+ 2.0 sending (the command queue, the gap between packets, a press and its release, a busy line), the base of `Secplus2Door` |
 | `components/ratgdo/secplus2_receive{,_impl}.h`  | Security+ 2.0 packet reader (the sync sequence, partial packets), split from `Secplus2` for unit tests |
 | `components/ratgdo/secplus2_ttc{,_impl}.h`      | Security+ 2.0 auto close (TTC): hold and limit requests, the sync's TTC queries and the answer to the opener's check, split from `Secplus2` for unit tests |
@@ -151,6 +150,9 @@ Useful entry points:
 | `.github/workflows/lint.yml`                    | runs pylint, ty and ESPHome's own code rules                                        |
 | `.github/workflows/coverage.yml`                | reports to Codecov which lines of the C++ and the Python the tests run             |
 | `.github/workflows/cancel-closed-pr.yml`        | cancels the runs of a PR that was merged or closed                                 |
+| `.github/workflows/pr-event.yml`                | does nothing; `pr-type-label.yml` runs when it ends                                |
+| `.github/workflows/issue-protocol-label.yml`    | labels an issue with the opener protocol chosen in its form                        |
+| `.github/workflows/missing-logs.yml`            | asks for logs on an issue that gets the `missing-logs` label                       |
 
 ## Framework: ESP-IDF vs Arduino
 
@@ -232,7 +234,8 @@ every protocol:
 
 - Never send a press or command that could close the door, and do
   not stop a door on its way up unless the user asked for the
-  Stop.
+  Stop while it went up. A Stop for a closing door ends once the
+  door has turned up.
 - A door that is still closing is stopped or turned as usual.
   Never hold that press back: the opener may not react to the
   beam, and the door would close onto it. The one exception is a

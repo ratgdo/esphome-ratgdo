@@ -111,6 +111,7 @@ class FakeSecplus2 : public Component {
   void noise_fill_();
   void noise_loop_();
   void start_move_(bool opening);
+  void turn_at_top_();
   Ev *schedule_(uint32_t delay, EvKind kind, uint8_t a, uint8_t b, bool door);  // nullptr: queue full
   bool plan_ok_(bool queued, const char *what);
   bool fire_(Ev &ev);
@@ -145,8 +146,8 @@ class FakeSecplus2 : public Component {
   uint16_t openings_{900};
   int8_t moving_{0};  // +1 opening, -1 closing
   int8_t last_dir_{-1};
-  bool pending_start_{false};
-  int32_t pos_ms_{0};  // 0 closed .. travel_ms_ open, at move_t0_
+  int8_t pending_dir_{0};  // the same for a start still to come
+  int32_t pos_ms_{0};      // 0 closed .. travel_ms_ open, at move_t0_
   uint32_t move_t0_{0};
   // behaviour
   bool auto_{true};

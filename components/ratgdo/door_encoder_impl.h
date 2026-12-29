@@ -321,7 +321,7 @@ template<typename Host> void DoorEncoder<Host>::check_encoder_stopped() {
     host.cancel_timeout(TIMEOUT_ENCODER_STOPPED);
     // The door is at rest, however it stopped (the wall button, even in a move's first steps): a
     // move's timer would now restart it. A move queued behind a STOP arms its own below
-    host.cancel_timeout(TIMEOUT_MOVE_TO_POSITION);
+    host.cancel_move_stop_();
   }
 
   // Use the direction of the move rather than of its last step, so that

@@ -111,6 +111,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_lock_state",
     "dc_sp1_enqueue",
     "dc_sp1_run",
+    "dc_sp1_run_ticking",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
@@ -339,6 +340,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_lock_state": ([h], ctypes.c_int),
         "dc_sp1_enqueue": ([h, ctypes.c_int], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
+        "dc_sp1_run_ticking": ([h], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_set_clock": ([h, ctypes.c_uint32], None),
@@ -803,6 +805,10 @@ class Door:
         as they come due (see sent()); busy: other traffic keeps the bus busy, so nothing goes
         out."""
         return self._call(self.lib.dc_sp1_run, ms, int(busy))
+
+    def run_ticking(self) -> Door:
+        """Security+ 1.0: one pass of Secplus1::loop() whose clock ticks at every read."""
+        return self._call(self.lib.dc_sp1_run_ticking)
 
     def sp2_status(  # noqa: PLR0913
         self,

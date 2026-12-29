@@ -3,13 +3,11 @@
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
 #include "ratgdo_state.h"
+#include "scheduler_ids.h"
 
 #include <cstdint>
 
 namespace esphome::ratgdo {
-
-// door_position and door_start_position before anything is known
-const float DOOR_POSITION_UNKNOWN = -1.0;
 
 // The door commands and the door state of RATGDOComponent, split out so unit tests can build them
 // against a fake host instead of ESPHome. Host is the class that derives from this one (CRTP), so
@@ -36,8 +34,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void set_closing_duration(float duration) { this->set_duration_(/* opens= */ false, duration); }
   // The next move shown may have begun earlier: neither it nor the one under way is learned from
   void move_start_missed() { this->host_()->flags_.full_move = false; }
-  // Estimate the position every POSITION_SYNC_MS until the estimate reaches an end
-  void schedule_door_position_sync();
   // The estimate now, from door_start_position and the time since door_start_moving. False when there is
   // nothing more to estimate
   bool door_position_update();
@@ -76,8 +72,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void door_command_removed(DoorAction removed);
   void door_action(DoorAction action);
   void door_move_to_position(float position);
-  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING)
-  DoorState effective_door_state() { return this->effective_state_(); }
+  // The door state, an unanswered press counting ahead of the report (an Open that went out reads OPENING, so
+  // a Stop right after it stops the door)
+  DoorState effective_door_state();
   // DoorControl holds a door command back: waiting for an earlier press's answer or the door to stop
   bool door_command_pending() { return this->host_()->door_pending_ != DoorPending::NONE; }
 
@@ -131,6 +128,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   bool cancel_delayed_action_();
   // Whether the closing delay holds back a close or a toggle
   bool action_delayed_() { return *this->host_()->door_action_delayed == DoorActionDelayed::YES; }
+  // Whether a repeated Close leaves the countdown of the one held back running: not after the delay was changed,
+  // for a move to a position, or unless the door rests at OPEN or STOPPED
+  inline bool ESPHOME_ALWAYS_INLINE close_keeps_countdown_();
   // Drops the Close or the move down the closing delay holds back, if there is one
   void drop_delayed_close_();
   // Sends a press, after the closing delay if it closes or may close the door. closes: it is a Close, also as
@@ -140,6 +140,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // nothing is ever held back
   bool cancel_delayed_action_() { return false; }
   bool action_delayed_() { return false; }
+  bool close_keeps_countdown_() { return false; }
   void drop_delayed_close_() {}
   void send_or_hold_back_(DoorAction action, bool) { this->host_()->protocol_.door_action(action); }
 #endif
@@ -149,11 +150,12 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   bool move_timed_() { return this->host_()->door_start_moving != 0; }
   // The move is over: no more estimates, no STOP for a position move, and no duration learned from it
   void end_timed_move_();
+  // Calls off the STOP of a move to a position. True if one was timed
+  bool cancel_move_stop_() { return this->host_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION); }
   // How long a full move that way takes, in seconds; 0 for unknown
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
   float move_ms_(float delta);
-  DoorState effective_state_();
   // Settle the position estimate where the door is now, and run it on no further
   inline void ESPHOME_ALWAYS_INLINE freeze_estimate_() {
     this->host_()->door_position_update();

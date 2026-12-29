@@ -13,9 +13,12 @@
 
 namespace esphome::ratgdo {
 
-// The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). Nothing on
-// a board without one
-template<bool FITTED> class HubEncoder {};
+// The hub's members for the door encoder, a base of RATGDOComponent (and of the tests' FakeHost). A board without one
+// estimates the position from the time a move takes, and keeps only where the move began
+template<bool FITTED> class HubEncoder {
+ public:
+  float door_start_position{DOOR_POSITION_UNKNOWN};
+};
 
 // What DoorEncoder keeps in the hub: a member in DoorEncoder or DoorControl costs flash in every call, as their
 // this pointer is then no longer the component's

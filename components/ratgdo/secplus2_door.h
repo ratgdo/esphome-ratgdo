@@ -4,7 +4,7 @@
 
 #include "door_encoder.h"
 #include "esphome/core/helpers.h"
-#include "paired_devices.h"
+#include "hub_secplus2.h"
 #include "ratgdo_state.h"
 #include "secplus2_encoder.h"
 #include "secplus2_transmit.h"
@@ -101,8 +101,9 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   static_assert(SYNC_RETRIES < 32, "DoorFlags::sync_retries has five bits");
   static constexpr uint32_t SYNC_DELAY_START_MS = 750;
   static constexpr uint8_t SYNC_RETRIES_PER_DELAY = 3;
-  // A sync query unanswered this long counts as unanswered: the opener answers in about 1.1 s
-  static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 1500;
+  // A sync query unanswered this long counts as unanswered: well past the opener's answer (about 1.1 s). The
+  // third pass counts one that went out up to 100 ms after the first
+  static constexpr uint16_t SYNC_ANSWER_WAIT_MS = 2 * SYNC_DELAY_START_MS - 100;
   // How long the opener has to report Charging or no battery before it shows, see battery_received_():
   // longer than a top-up of a full battery (about 70 s at most), far shorter than a charge (23 min and more)
   static constexpr uint32_t BATTERY_SETTLED_MS = 120000;

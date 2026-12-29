@@ -16,7 +16,11 @@ def toggle_env(mode, ref="softserial-killer"):
 
         content = filepath.read_text(encoding="utf-8")
 
-        new_content = content
+        new_content, found = re.subn(
+            r"^  ratgdo_ref: .*$", f"  ratgdo_ref: {ref}", content, flags=re.MULTILINE
+        )
+        # A YAML saved before ratgdo_ref does not define it
+        source_ref = "${ratgdo_ref}" if found else ref
         # 1. Handle board files with `packages:` block
         if "packages:" in new_content:
             # Extract the base file name (e.g. base.yaml, base_secplusv1.yaml)
@@ -30,8 +34,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 if mode == "local":
                     packages_block = f"""packages:
   # remote_package:
-  #   url: https://github.com/ratgdo/esphome-ratgdo
-  #   ref: {ref}
+  #   url: https://github.com/ratgdo/esphome-ratgdo.git
+  #   ref: {source_ref}
   #   files: [{base_file}]
   #   refresh: 1s
   remote_package: !include
@@ -39,8 +43,8 @@ def toggle_env(mode, ref="softserial-killer"):
                 else:
                     packages_block = f"""packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: {ref}
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: {source_ref}
     files: [{base_file}]
     refresh: 1s
   # remote_package: !include
@@ -61,7 +65,7 @@ def toggle_env(mode, ref="softserial-killer"):
   # - source:
   #     type: git
   #     url: https://github.com/ratgdo/esphome-ratgdo
-  #     ref: {ref}
+  #     ref: {source_ref}
   #   refresh: 1s
   - source:
       type: local
@@ -71,7 +75,7 @@ def toggle_env(mode, ref="softserial-killer"):
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: {ref}
+      ref: {source_ref}
     refresh: 1s
   # - source:
   #     type: local
