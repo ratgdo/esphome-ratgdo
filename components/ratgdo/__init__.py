@@ -539,7 +539,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
-    cv.require_esphome_version(2026, 12, 0),
+    cv.require_esphome_version(2026, 12, 3),
     translate_obst_sleep_low,
     translate_force_emulate,
     cv.Schema(
