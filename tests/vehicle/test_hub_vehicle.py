@@ -243,6 +243,25 @@ def test_obstruction_discount_and_expiry(vehicle: ctypes.CDLL) -> None:
     assert vehicle.vehicle_detected() == 0
 
 
+def test_obstruction_timeout_expires_while_vehicle_stays_detected(
+    vehicle: ctypes.CDLL,
+) -> None:
+    """The 15 s obstruction timeout restores the full threshold without re-detecting."""
+    vehicle.vehicle_door(DOOR_CLOSED)
+    _feed(vehicle, IN_RANGE, 256)
+    vehicle.vehicle_door(DOOR_OPENING)
+
+    vehicle.vehicle_obstruction(OBST_OBSTRUCTED)
+    vehicle.vehicle_obstruction(OBST_CLEAR)
+    vehicle.vehicle_advance(15000)
+
+    # Discount expired while still detected -> requires full 60 samples, not 20
+    _feed(vehicle, OUT_OF_RANGE, 59)
+    assert vehicle.vehicle_detected() == 1
+    vehicle.vehicle_distance(OUT_OF_RANGE)
+    assert vehicle.vehicle_detected() == 0
+
+
 def test_arrival_does_not_inherit_empty_garage_noise_or_arrival_obstruction(
     vehicle: ctypes.CDLL,
 ) -> None:
@@ -281,8 +300,13 @@ def test_off_hold_prevents_immediate_bounce_back_to_detected(
     _feed(vehicle, IN_RANGE, 20)
     assert vehicle.vehicle_detected() == 0
 
-    # After the 3 s hold expires, a real returning car is detected
+    # After the 3 s hold expires, an out-of-range reading must NOT trigger a false arrival
     vehicle.vehicle_advance(3000)
+    vehicle.vehicle_distance(OUT_OF_RANGE)
+    assert vehicle.vehicle_detected() == 0
+    assert vehicle.vehicle_arriving() == 0
+
+    # A fresh in-range reading after the hold detects the returning car
     vehicle.vehicle_distance(IN_RANGE)
     assert vehicle.vehicle_detected() == 1
     assert vehicle.vehicle_arriving() == 1

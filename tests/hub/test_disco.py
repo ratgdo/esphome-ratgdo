@@ -307,6 +307,18 @@ def test_obstruction_fast_tracks_departure_for_15_seconds(garage: Garage) -> Non
     assert not garage.detected
 
 
+def test_obstruction_timeout_expires_while_vehicle_stays_detected(
+    garage: Garage,
+) -> None:
+    garage.fill_transitions(0).opened()
+    garage.obstruct(True).obstruct(False)
+    garage.wait(15_000)
+    garage.readings(NO_CAR, 59, every_ms=1)
+    assert garage.detected
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+
+
 def test_arrival_does_not_inherit_empty_garage_noise_or_arrival_obstruction(
     garage: Garage,
 ) -> None:
@@ -329,7 +341,10 @@ def test_off_hold_prevents_immediate_bounce_back_to_detected(garage: Garage) -> 
     # Brief in-range samples during the 3 s hold do not flip back to detected
     garage.readings(CAR, 20, every_ms=1)
     assert not garage.detected
-    garage.wait(OFF_HOLD_MS).readings(CAR, 1, every_ms=1)
+    # An out-of-range reading after the hold expires must not re-detect from stale hold bits
+    garage.wait(OFF_HOLD_MS).readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+    garage.readings(CAR, 1, every_ms=1)
     assert garage.detected
 
 

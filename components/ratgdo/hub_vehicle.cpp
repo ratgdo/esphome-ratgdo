@@ -115,7 +115,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
   }
 
   if (*this->vehicle_detected_state != VehicleDetectedState::YES) {
-    if (!this->off_hold_ && percent >= PRESENCE_DETECTION_ON_THRESHOLD) {
+    if (!this->off_hold_ && in_range_now && percent >= PRESENCE_DETECTION_ON_THRESHOLD) {
       this->out_of_range_counter_ = 0;
       this->noise_floor_ = NOISE_FLOOR_UNSET;
       this->obstruction_recent_ = false;
