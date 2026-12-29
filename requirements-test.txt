@@ -1,5 +1,5 @@
 # Test dependencies
-esphome>=2026.12.0
+esphome>=2026.12.3
 pytest>=7.4.0
 pytest-cov>=4.1.0
 pytest-mock>=3.11.0
@@ -8,9 +8,9 @@ gcovr>=8.4
 # Script dependencies
 pyyaml>=6.0.1
 
-# Static analysis: the versions of ESPHome 2026.12.2, as .clang-tidy and the one
+# Static analysis: the versions of ESPHome 2026.12.3, as .clang-tidy and the one
 # lint.yml installs are; update them together
 clang-tidy==23.1.4
 pylint==4.1.4
-# ESPHome's dev branch has this one, 2026.12.2 none yet
+# ESPHome's dev branch has this one, 2026.12.3 none yet
 ty==1.5.0
