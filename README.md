@@ -108,9 +108,12 @@ What each entity does is described in the [web UI guide](https://ratgdo.github.i
 
 ## Auto close
 
-Most Security+ 2.0 openers can close the door by themselves after a set time (also called TTC, time to close), even if you don't have a wall control with that feature. ratgdo sets up and shows that timer, so no extra wall control is needed.
+Security+ 2.0 openers can close the door by themselves after a set time (also called TTC, timer to close). The timer is built into the opener, but only some wall controls can set it. With ratgdo you control it from Home Assistant or the ratgdo's web page, with any wall control or none.
 
-There is no way to tell whether your opener supports it until the ratgdo is connected. Then look at **Auto close state**: if it stays `Unknown`, the opener doesn't have the feature and the controls do nothing. Models where it is confirmed to work are collected in [this issue](https://github.com/ratgdo/esphome-ratgdo/issues/938); please add yours.
+> [!WARNING]
+> Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on. Do not use it with a one-piece door, only with a sectional one.
+
+To turn it on, close the door and pick a time in **Auto close time**.
 
 | Entity | What it does |
 |---|---|
@@ -119,11 +122,12 @@ There is no way to tell whether your opener supports it until the ratgdo is conn
 | **Auto close state** | `Ready`, `Counting`, `Holding`, `Closing alert`, `Disabled` and so on. |
 | **Auto close at** | When the door will close, while the timer counts down. The opener's minutes run a little long, so 10 minutes is closer to 10 and a half. |
 
-- The time can only be changed while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
-- The timer runs in the opener, not in ratgdo or Home Assistant. The opener beeps and flashes its light for about 8 seconds before it closes the door.
-
-> [!WARNING]
-> Auto close moves the door with nobody there. Check that the obstruction sensors work before you turn it on.
+- The time can only be changed, or turned off, while the door is closed and still. Otherwise the select goes back to the opener's value and the log says why.
+- It can't be changed either while **Auto close state** shows `Init (enabled)`. If that stays after the opener lost power, open and close the door once.
+- The timer runs in the opener, so it keeps working when Home Assistant is down. The opener beeps and flashes its light for about 8 seconds before it closes the door.
+- If your wall control doesn't have this timer, ratgdo has to be running when the time is up. Otherwise the opener turns auto close off instead of closing the door.
+- Auto close does not work while the opener runs on its backup battery or something blocks the obstruction sensors.
+- If **Auto close state** stays `Unknown`, ratgdo got no answer from the opener. Check the wires between them, then press **Sync** to ask again.
 
 ## Backup battery
 
