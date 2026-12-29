@@ -458,7 +458,7 @@ def validate_uart(config: ConfigType) -> ConfigType:
             "re-import the board yaml from https://ratgdo.github.io/esphome-ratgdo/"
         )
     # Before 2026.12.3 the TX pin held the opener's line low during boot, which shut off some
-    # wall controls (#891)
+    # wall controls (#891), and sending at 1200 baud could trip the Wi-Fi watchdog (#685)
     cv.require_esphome_version(2026, 12, 3)(config)
     if CONF_UART_ID not in config:
         config[CONF_UART_ID] = cv.use_id(uart.UARTComponent)(None)

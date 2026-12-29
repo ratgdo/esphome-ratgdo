@@ -1,5 +1,5 @@
 ---
-# The .clang-tidy of ESPHome 2026.12.2, with two more checks off:
+# The .clang-tidy of ESPHome 2026.12.3, with two more checks off:
 # - bugprone-crtp-constructor-accessibility and misc-definitions-in-headers go against how the
 #   door and protocol classes are split into _impl.h files that take their host as a template
 Checks: >-
