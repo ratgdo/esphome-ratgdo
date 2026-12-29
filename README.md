@@ -223,7 +223,7 @@ data:
 
 ## Upgrading an existing config
 
-The board configs need **ESPHome 2026.12.0 or later**, or **2026.12.3 or later** for Security+ on ESP8266 boards. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
+The board configs need **ESPHome 2026.12.3 or later**. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
 
 - **Security+ on ESP8266 boards** talks to the opener through ESPHome's software UART and needs the `uart:` block from the board config. Before ESPHome 2026.12.3, some wall panels shut off when ratgdo started, and on Security+ 1.0 the board could crash and restart.
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.
