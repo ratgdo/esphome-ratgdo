@@ -1,7 +1,6 @@
 #include "hub_secplus2.h"
 
 #include "common.h"
-#include "paired_devices.h"
 
 #include "esphome/core/log.h"
 
@@ -19,18 +18,17 @@ bool HubSecplus2::received(const LearnState learn_state) {
 }
 
 void HubSecplus2::received(const Openings openings) {
-  if (openings.flag == 0 || *this->openings != 0) {
-    this->openings = openings.count;
-    ESP_LOGD(TAG, "Openings: %d", *this->openings);
-  } else {
-    ESP_LOGD(TAG, "Ignoring openings, not from our request");
-  }
+  ESP_LOGD(TAG, "Openings: %d", openings.count);
+  this->openings = openings.count;
 }
 
 void HubSecplus2::received(const PairedDeviceCount pdc) {
   ESP_LOGD(TAG, "Paired device count, kind=%s count=%d", LOG_STR_ARG(PairedDevice_to_string(pdc.kind)), pdc.count);
-
-  store_paired_count(*this, pdc);
+  for_each_paired_count(*this, [&pdc](PairedDevice kind, auto &count) {
+    if (kind == pdc.kind) {
+      count = pdc.count;
+    }
+  });
 }
 
 // The TTC state sensor follows the opener's TTC_STATE broadcasts

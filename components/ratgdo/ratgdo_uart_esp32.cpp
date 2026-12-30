@@ -36,16 +36,24 @@ static constexpr size_t RMT_TRANS_QUEUE_DEPTH = 1;  // each preamble is waited f
 static constexpr uart_port_t UART_PORT = UART_NUM_1;
 static constexpr int UART_TX_SIGNAL_IDX = U1TXD_OUT_IDX;
 
-void RatgdoUART::start_(int rx_pin) {
+// One copy of what ESP_ERROR_CHECK adds to each call. The backtrace of the abort shows which call failed
+static void __attribute__((noinline)) check(esp_err_t err) { ESP_ERROR_CHECK(err); }
+
+void RatgdoUART::begin(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+  this->tx_pin_ = static_cast<gpio_num_t>(tx_pin->get_pin());
 #ifdef PROTOCOL_SECPLUSV1
-  // Keep the bus pull-down transistor off until inverted UART TX takes over.
-  // Security+ 2.0 needs no preload: setup() leaves the pin a low output and
-  // the RMT channel created below holds it low until the UART takes it.
-  ESP_ERROR_CHECK(gpio_set_level(this->tx_pin_, 0));
-  ESP_ERROR_CHECK(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
+  // Keep the bus pull-down transistor off until inverted UART TX takes over
+  check(gpio_set_level(this->tx_pin_, 0));
+  check(gpio_set_direction(this->tx_pin_, GPIO_MODE_OUTPUT));
   // Some pins start with another function than GPIO, which the matrix does not reach
   esp_rom_gpio_pad_select_gpio(this->tx_pin_);
+#else
+  // A low output, and the RMT channel created below holds it low until the UART takes it
+  tx_pin->setup();
+  tx_pin->pin_mode(gpio::FLAG_OUTPUT);
 #endif
+  rx_pin->setup();
+  rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
 
   uart_config_t uart_config = {};
   uart_config.baud_rate = RATGDO_UART_BAUD_RATE;
@@ -55,15 +63,15 @@ void RatgdoUART::start_(int rx_pin) {
   uart_config.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
   uart_config.source_clk = UART_SCLK_DEFAULT;
 
-  ESP_ERROR_CHECK(uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
-  ESP_ERROR_CHECK(uart_param_config(UART_PORT, &uart_config));
+  check(uart_driver_install(UART_PORT, UART_RX_BUFFER_SIZE, 0, 0, NULL, 0));
+  check(uart_param_config(UART_PORT, &uart_config));
 
 #ifdef PROTOCOL_SECPLUSV1
   // Security+ 1.0 uses 1- and 2-byte messages at 1200 baud (9.17ms/byte).
   // The default 10-frame RX timeout delays 1-byte commands (like 0x37) by
   // ~92ms, causing injected 0x38 queries to miss their window and collide
   // with the wall panel. Wake on every byte instead.
-  ESP_ERROR_CHECK(uart_set_rx_full_threshold(UART_PORT, 1));
+  check(uart_set_rx_full_threshold(UART_PORT, 1));
 #endif
 
   // Wake the main loop from the UART rx ISR so bytes are consumed on the
@@ -77,23 +85,22 @@ void RatgdoUART::start_(int rx_pin) {
   tx_chan_config.resolution_hz = RMT_RESOLUTION_HZ;
   tx_chan_config.mem_block_symbols = RMT_MEM_BLOCK_SYMBOLS;
   tx_chan_config.trans_queue_depth = RMT_TRANS_QUEUE_DEPTH;
-  tx_chan_config.flags.invert_out = 0;
-  ESP_ERROR_CHECK(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
+  check(rmt_new_tx_channel(&tx_chan_config, &this->rmt_chan_handle_));
 
   rmt_copy_encoder_config_t copy_encoder_config = {};
-  ESP_ERROR_CHECK(rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
+  check(rmt_new_copy_encoder(&copy_encoder_config, &this->rmt_copy_encoder_));
 
-  ESP_ERROR_CHECK(rmt_enable(this->rmt_chan_handle_));
+  check(rmt_enable(this->rmt_chan_handle_));
 
   // Cache the channel ID for GPIO matrix switching during preamble.
   // The RMT driver allocates channels dynamically, so we query it once
   // here rather than relying on the private esp_private/rmt.h API at runtime.
-  ESP_ERROR_CHECK(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
+  check(rmt_get_channel_id(this->rmt_chan_handle_, &this->rmt_channel_id_));
 #endif
 
   // RX is inverted in the UART, TX in the GPIO matrix
-  ESP_ERROR_CHECK(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
-  ESP_ERROR_CHECK(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+  check(uart_set_line_inverse(UART_PORT, UART_SIGNAL_RXD_INV));
+  check(uart_set_pin(UART_PORT, UART_PIN_NO_CHANGE, rx_pin->get_pin(), UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
   // The matrix keeps its inversion when a crash or a watchdog resets the UART. Without one the idle UART
   // would hold the opener's line low until begin() runs again, about 0.8 s, which a Security+ 1.0 opener
   // can take as a press of the wall button
@@ -119,7 +126,6 @@ void RatgdoUART::transmit_secplus2_preamble() {
   symbols[0].level1 = 0;
 
   rmt_transmit_config_t transmit_config = {};
-  transmit_config.loop_count = 0;
   rmt_transmit(this->rmt_chan_handle_, this->rmt_copy_encoder_, symbols, sizeof(symbols), &transmit_config);
   rmt_tx_wait_all_done(this->rmt_chan_handle_, -1);
 
@@ -129,12 +135,12 @@ void RatgdoUART::transmit_secplus2_preamble() {
 }
 #endif
 
-void RatgdoUART::write(const uint8_t *data, size_t len) {
-  uart_write_bytes(UART_PORT, (const char *) data, len);
+void RatgdoUART::write(const uint8_t *data, size_t len) { uart_write_bytes(UART_PORT, (const char *) data, len); }
+
+void RatgdoUART::write(uint8_t data) {
+  this->write(&data, 1);
   uart_wait_tx_done(UART_PORT, portMAX_DELAY);
 }
-
-void RatgdoUART::write(uint8_t data) { write(&data, 1); }
 
 int RatgdoUART::available() {
   size_t length = 0;
@@ -174,6 +180,8 @@ void IRAM_ATTR RatgdoUART::uart_rx_isr_callback(uart_port_t uart_num, uart_selec
 void RatgdoUART::connect_tx_() { esp_rom_gpio_connect_out_signal(this->tx_pin_, UART_TX_SIGNAL_IDX, true, false); }
 
 void RatgdoUART::on_shutdown(InternalGPIOPin *rx_pin, InternalGPIOPin *) {
+  // Security+ 2.0's write() does not wait: let the packet on the wire out
+  uart_wait_tx_done(UART_PORT, portMAX_DELAY);
   // Hold TX low through the restart: a released pin can float high, which holds the opener's
   // line low and shuts off the wall control. Unmap the matrix output signal so that UART
   // peripheral resets do not pull the line low either. No gpio_hold_en(): the hold outlives

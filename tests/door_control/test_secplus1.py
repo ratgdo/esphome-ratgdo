@@ -22,10 +22,14 @@ from .door import (
     SECPLUS1_STATUS,
     SOFT_STOP_GAPS,
     Door,
+    set_up,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+# Answers of openers whose door is at rest at CLOSED
+CLOSED_AS_001 = pytest.mark.parametrize("resp", [0x51, 0xB1])
 
 
 def test_status_is_published_once_confirmed(sp1: Door) -> None:
@@ -49,15 +53,29 @@ def test_0x37_panel_status_needs_no_confirmation(sp1: Door) -> None:
     assert sp1.states(m) == ["OPENING"]
 
 
-def test_closed_at_rest_0x51(sp1: Door) -> None:
-    """Some openers report 0x51 for closed at rest (#582)."""
-    sp1.status(0x51).status(0x51)
+@CLOSED_AS_001
+def test_closed_at_rest_as_001_after_boot(sp1: Door, resp: int) -> None:
+    """Some openers report closed at rest with low bits 001, also as the first answer (#582)."""
+    sp1.status(resp).status(resp)
     assert sp1.state == "CLOSED"
+
+
+@CLOSED_AS_001
+def test_closed_at_rest_as_001_or_101(sp1: Door, resp: int) -> None:
+    """The same opener sometimes answers with low bits 101 instead: the door stays CLOSED (#582)."""
+    as_101 = resp | 0x04
+    sp1.status(as_101).status(as_101)
+    set_up(sp1, sp1.state == "CLOSED")
+    m = sp1.mark()
+    sp1.status(resp).status(resp).status(as_101).status(as_101).status(resp).status(
+        resp
+    )
+    assert sp1.states(m) == []
 
 
 def test_0x11_is_opening_not_closed(sp1: Door) -> None:
     """Bit 4 alone does not mean closed at rest: an open the opener reports as 0x11 for the whole
-    travel shows OPENING, not CLOSED then OPEN (#730). Only 0x51 is closed at rest (#582).
+    travel shows OPENING, not CLOSED then OPEN (#730). Only 0x51 and 0xB1 are closed at rest (#582).
     """
     sp1.opener("CLOSED")
     m = sp1.mark()
@@ -354,7 +372,9 @@ def test_unanswered_stop_while_closing_leaves_no_stale_toggle(sp1: Door) -> None
     sp1.position(0.9).run(300)  # both start as the STOP goes out
     assert sp1.timer_pending("door_control_expiry")
     assert sp1.timer_pending("door_state_expiry")
-    sp1.run(3000)
+    sp1.run(6000)  # the STOP can be pressed a second time, with waits of its own
+    assert not sp1.timer_pending("door_control_expiry")
+    assert not sp1.timer_pending("door_state_expiry")
     m = sp1.mark()
     sp1.opener("OPENING").run(3000)
     assert sp1.toggles(m) == 0, sp1.trace(m)
@@ -421,7 +441,7 @@ def test_secplus1_close_cancels_the_open_sequence(sp1: Door) -> None:
 )
 def test_status_low_bits_set_the_state(sp1: Door, resp: int, state: str) -> None:
     """#171: the low three bits of a QUERY_DOOR_STATUS response are the door state; the upper bits
-    are ignored (except 0x51, closed at rest)."""
+    are ignored (except 0x51 and 0xB1, closed at rest)."""
     sp1.status(resp).status(resp)
     assert sp1.state == state, sp1.trace()
 
@@ -594,6 +614,16 @@ def test_0x37_poll_injects_a_status_query(sp1: Door) -> None:
     assert sp1.sent(m) == ["38"]
     sp1.wait(9500).rx(0x37)
     assert sp1.sent(m) == ["38", "38"]
+
+
+def test_0x37_polls_keep_asking_what_a_stop_did_after_an_open_report(sp1: Door) -> None:
+    """The opener can report OPEN before it acts on the Stop's press, which then closes the door."""
+    sp1.panel_0x37().status(0x01).stop()
+    sp1.run(300).status(0x02).run(700)
+    m = sp1.mark()
+    sp1.rx(0x37).status(0x04).run(1200)
+    # The second 38 is asked ahead of the press, which goes out without an answer too
+    assert sp1.sent(m) == ["38", "38", "30", "31"], sp1.trace(m)
 
 
 LIGHT_OFF = 0x00  # answers QUERY_OTHER_STATUS, as LIGHT_ON
@@ -1340,6 +1370,19 @@ def test_opener_obstruction_still_counts_once_the_pin_is_detected(sp1: Door) -> 
     assert sp1.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp1.trace(m)
 
 
+def test_repeated_opener_obstruction_is_logged_once(sp1: Door) -> None:
+    """Without a detected pin, the wall panel's poll brings the same answer every 750 ms."""
+    m = sp1.mark()
+    for answer in (0x00, 0x00, 0x01, 0x01, 0x00):
+        sp1.rx(0x39, answer).wait(750)
+    assert sp1.obstructions(m) == ["CLEAR", "OBSTRUCTED", "CLEAR"], sp1.trace(m)
+    assert sp1.log_texts("Obstruction state=", m) == [
+        "D Obstruction state=CLEAR",
+        "D Obstruction state=OBSTRUCTED",
+        "D Obstruction state=CLEAR",
+    ], sp1.trace(m)
+
+
 def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
     """Nothing shows a 0x37 panel polls 0x39 every cycle, so behind one the opener's answer is
     ignored once the beam pin is detected, as on main."""
@@ -1361,15 +1404,25 @@ def test_0x37_panel_obstruction_answer_is_a_fallback(sp1: Door) -> None:
 def test_opener_obstruction_expires_without_a_new_answer(
     sp1: Door, pulses: int
 ) -> None:
-    """A gap in the polls leaves no stale OBSTRUCTED: every obstruction check ages the opener's
-    answer, a pin reading or not (too few pulses, or the sensor asleep with the line low), and
-    once it is older than OPENER_FRESH_MS the pin's last clear reading is shown."""
+    """A gap in the polls leaves no stale OBSTRUCTED: once the opener's answer is older than
+    OPENER_FRESH_MS the pin's last clear reading is shown, whether the checks bring a pin reading or
+    not (too few pulses, or the sensor asleep with the line low)."""
     fresh = sp1.opener_fresh_ms
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     sp1.obstruction_checks(fresh - 50, pulses=pulses)
     assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
     sp1.obstruction_checks(50, pulses=pulses)
+    assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
+
+
+def test_opener_obstruction_expires_between_the_checks(sp1: Door) -> None:
+    fresh = sp1.opener_fresh_ms
+    sp1.pin(False).rx(0x39, 0x01)
+    m = sp1.mark()
+    sp1.run(fresh)
+    assert sp1.obstruction == "OBSTRUCTED", sp1.trace(m)
+    sp1.run(1)
     assert sp1.obstructions(m) == ["CLEAR"], sp1.trace(m)
 
 
@@ -1405,8 +1458,7 @@ def test_each_opener_answer_renews_its_obstruction(sp1: Door) -> None:
     sp1.pin(False).rx(0x39, 0x01)
     m = sp1.mark()
     for _ in range(3 * fresh // 750):
-        for _ in range(15):
-            sp1.wait(50).pin(False)
+        sp1.obstruction_checks(750, pulses=5)
         sp1.rx(0x39, 0x01)
     assert sp1.obstructions(m) == [], sp1.trace(m)
     assert sp1.obstruction == "OBSTRUCTED"

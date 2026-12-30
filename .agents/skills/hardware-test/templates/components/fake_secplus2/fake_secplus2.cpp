@@ -22,6 +22,10 @@ static constexpr uart_port_t PORT = UART_NUM_1;
 static constexpr uint32_t RX_PREAMBLE_BYTES = 2;
 // ratgdo sends a press's release 150 ms later, or once a busy line frees; it drops its queue after 10 s busy
 static constexpr uint32_t RELEASE_WAIT_MS = 10500;
+// An Open right after a Close, on a real opener: OPENING comes this much later than after a normal Open. A door that
+// had not left the top yet reports STOPPED this long after that
+static constexpr uint32_t TURN_MS = 800;
+static constexpr uint32_t TOP_STOP_MS = 1700;
 static const char *const DOORS[] = {"UNKNOWN", "OPEN", "CLOSED", "STOPPED", "OPENING", "CLOSING", "?6", "?7"};
 static const char *const ACTIONS[] = {"CLOSE", "OPEN", "TOGGLE", "STOP"};
 
@@ -176,7 +180,7 @@ void FakeSecplus2::apply_door_(uint8_t door) {
   this->pos_ms_ = this->pos_now_();
   this->move_t0_ = millis();
   this->door_ = door;
-  this->pending_start_ = false;
+  this->pending_dir_ = 0;
   if (door == 4 || door == 5) {
     this->moving_ = door == 4 ? 1 : -1;
     this->last_dir_ = this->moving_;
@@ -239,7 +243,7 @@ void FakeSecplus2::cancel_plan() {
     if (ev.door)
       ev.kind = EV_NONE;
   }
-  this->pending_start_ = false;
+  this->pending_dir_ = 0;
 }
 
 void FakeSecplus2::ignore_presses(int presses) {
@@ -351,7 +355,7 @@ bool FakeSecplus2::fire_(Ev &ev) {
       return true;
     }
     case EV_MOTOR: {
-      if (ev.a && this->moving_ == 0 && !this->pending_start_)
+      if (ev.a && this->moving_ == 0 && this->pending_dir_ == 0)
         return true;  // the repeat ends with the move
       const Sent sent = this->send_(0x284, 0, 0, 0);
       if (sent == Sent::BUSY)
@@ -580,9 +584,13 @@ bool FakeSecplus2::plan_ok_(bool queued, const char *what) {
 
 void FakeSecplus2::start_move_(bool opening) {
   this->cancel_plan();
-  this->pending_start_ = true;
-  const int32_t pos = this->pos_now_();
-  const uint32_t r = this->react_ms_;
+  this->pending_dir_ = opening ? 1 : -1;
+  uint32_t r = this->react_ms_;
+  int32_t pos = this->pos_now_();
+  if (opening && this->moving_ < 0) {
+    r += TURN_MS;
+    pos = std::max<int32_t>(0, pos - (int32_t) r);  // it goes on down until then
+  }
   const int32_t left = opening ? this->travel_ms_ - pos : pos;
   const bool queued = this->schedule_(r, EV_STATUS, opening ? 4 : 5, 0, true) &&
                       this->schedule_(r + (opening ? 900 : 6200), EV_MOTOR, 1, 0, true) &&
@@ -600,10 +608,20 @@ void FakeSecplus2::start_move_(bool opening) {
   ESP_LOGI(TAG, "model: %s from pos %d ms", opening ? "opening" : "closing", (int) pos);
 }
 
+// An Open while the Close before it has not moved the door yet: the opener takes it, and never reports CLOSING
+void FakeSecplus2::turn_at_top_() {
+  this->cancel_plan();
+  this->pending_dir_ = 1;
+  const uint32_t r = this->react_ms_ + TURN_MS;
+  if (this->plan_ok_(
+          this->schedule_(r, EV_STATUS, 4, 0, true) && this->schedule_(r + TOP_STOP_MS, EV_STATUS, 3, 0, true), "OPEN"))
+    ESP_LOGI(TAG, "model: OPEN before the CLOSE moved the door");
+}
+
 void FakeSecplus2::door_action_(uint8_t action) {
   if (!this->auto_)
     return;
-  const bool moving = this->moving_ != 0 || this->pending_start_;
+  const bool moving = this->moving_ != 0 || this->pending_dir_ != 0;
   if (action == 2) {  // TOGGLE
     if (moving)
       action = 3;
@@ -615,7 +633,7 @@ void FakeSecplus2::door_action_(uint8_t action) {
       action = this->last_dir_ > 0 ? 0 : 1;
   }
   if (action == 3) {  // STOP
-    if (this->pending_start_ && this->moving_ == 0) {
+    if (this->pending_dir_ != 0 && this->moving_ == 0) {
       // the press before it never got the motor going: the opener answers at the limit
       this->cancel_plan();
       if (!this->plan_ok_(this->schedule_(this->react_ms_, EV_STATUS, this->early_stop_reply_, 0, true), "STOP"))
@@ -637,7 +655,13 @@ void FakeSecplus2::door_action_(uint8_t action) {
     return;
   }
   const bool opening = action == 1;
-  if ((opening && (this->door_ == 1 || this->moving_ > 0)) || (!opening && (this->door_ == 2 || this->moving_ < 0))) {
+  if (opening && this->door_ == 1 && this->pending_dir_ < 0) {
+    this->turn_at_top_();
+    return;
+  }
+  const int8_t dir = opening ? 1 : -1;
+  // at that end, on the way there, or about to be
+  if (this->door_ == (opening ? 1 : 2) || this->moving_ == dir || this->pending_dir_ == dir) {
     ESP_LOGI(TAG, "model: %s ignored (door %s)", ACTIONS[action], door_name(this->door_));
     if (this->ttc_phase_ == 2)
       this->ttc_stop_(TTC_READY, 0);

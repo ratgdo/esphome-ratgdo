@@ -58,7 +58,8 @@ def test_a_limit_switch_wins_over_the_saved_position(
     with boot(library, tmp_path, high=[CLOSED_PIN]) as firmware:
         board = Board(firmware).wait(2000)
         firmware.fw_set_pin(CLOSED_PIN, 0)
-        assert board.wait(100).shown("Door") == 0
+        # 1 %: 0 is for a door that is closed
+        assert board.wait(100).shown("Door") == pytest.approx(0.01)
 
 
 def test_a_board_without_an_obstruction_pin_never_shows_the_beam_blocked(

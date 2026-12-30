@@ -18,11 +18,12 @@ namespace esphome::ratgdo {
 class RatgdoUART : public uart::UARTDevice {
  public:
   // The uart: block sets both pins up
-  void begin(InternalGPIOPin *, InternalGPIOPin *tx_pin) { LineRelease::setup(tx_pin); }
+  void begin(InternalGPIOPin *, InternalGPIOPin *) { LineRelease::setup(); }
 
   void write(uint8_t data) {
-    LineRelease release;
+    LineRelease::arm(RELEASE_AFTER_MS);
     this->write_byte(data);
+    LineRelease::disarm();
   }
   void write(const uint8_t *data, size_t len) { this->write_array(data, len); }
 
@@ -34,12 +35,20 @@ class RatgdoUART : public uart::UARTDevice {
     rx_pin->pin_mode(gpio::FLAG_INPUT);
   }
 
+#ifdef PROTOCOL_SECPLUSV2
   void transmit_secplus2_preamble() {
     this->parent_->set_tx_break(true);
     delayMicroseconds(PREAMBLE_DURATION_US);
     this->parent_->set_tx_break(false);
     delayMicroseconds(PREAMBLE_MARK_US);
   }
+#endif
+
+ protected:
+  static constexpr uint32_t RELEASE_AFTER_MS = 15;
+  // Start, 8 data, parity and stop bits. An interrupt can stretch a byte a little, and it must not be cut off
+  static constexpr uint32_t BYTE_MS = (10 + RATGDO_UART_PARITY_BITS) * 1000 / RATGDO_UART_BAUD_RATE;
+  static_assert(RELEASE_AFTER_MS >= BYTE_MS + 5);
 };
 
 }  // namespace esphome::ratgdo

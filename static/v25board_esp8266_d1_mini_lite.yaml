@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
   id_prefix: ratgdov25
   friendly_name: "ratgdov2.5"
   uart_tx_pin: D1
@@ -24,9 +26,6 @@ esphome:
 esp8266:
   board: d1_mini_lite
   restore_from_flash: true
-  # ESPHome's early pin setup would drive the inverted UART TX pin high, which holds the opener's
-  # line low during boot and shuts off some wall controls (#891)
-  early_pin_init: false
 
 uart:
   tx_pin:
@@ -49,8 +48,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base.yaml]
     refresh: 1s
   # remote_package: !include

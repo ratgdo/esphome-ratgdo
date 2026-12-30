@@ -73,6 +73,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
     assert observed() == {
         "RATGDO_DISTANCE_OBSERVED",
         "RATGDO_DOOR_STATE_OBSERVED",
+        "RATGDO_OBSTRUCTION_STATE_OBSERVED",
         f"RATGDO_{sensor_type.upper()}_STATE_OBSERVED",
     }
 

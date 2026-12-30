@@ -81,9 +81,7 @@ template<typename Host> class Secplus1Transmit {
   void enqueue_transmit_(CommandType cmd, uint32_t time);
   // A press not sent yet is called off
   void remove_transmit_(CommandType press) { this->pending_tx_.remove(press); }
-  // The front of the queue if it is due, which settle_front_() may still hold back or drop
-  optional<CommandType> due_front_();
-  bool do_transmit_if_pending_();
+  bool do_transmit_if_pending_(uint32_t now);
   // cmd's bit in held_, set while a door or lock press is out and its release is not: the opener
   // would read a second press then as the first one, still held. Bit 0 for the door (0x30, 0x31) and
   // bit 2 for the lock (0x34, 0x35); 0 for the rest (light presses are spaced when queued)
@@ -92,11 +90,11 @@ template<typename Host> class Secplus1Transmit {
   // not take the turn of the byte after it: a door press the beam rules out leaves the queue, and a
   // press whose last release still waits is looked at again PRESS_RETRY_MS later (a status query due by then
   // may go ahead of it)
-  optional<CommandType> settle_front_();
+  optional<CommandType> settle_front_(uint32_t now);
   // A press is going out: queue its release(s), and after a door press the query for what it did
-  void enqueue_command_pair_(CommandType cmd);
+  void enqueue_command_pair_(CommandType cmd, uint32_t now);
   // What loop() sends: the earliest due byte, more than TX_GAP_MS after the last byte sent
-  void transmit_if_due_();
+  void transmit_if_due_(uint32_t now);
 
   Host *host_() { return static_cast<Host *>(this); }
 

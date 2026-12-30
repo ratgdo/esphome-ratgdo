@@ -33,7 +33,8 @@ SECPLUS2_DEFINES = [
 VARIANTS = {
     "drycontact_enc": DRYCONTACT_ENC,
     "drycontact_enc_delay": [*DRYCONTACT_ENC, "-DRATGDO_USE_CLOSING_DELAY"],
-    "drycontact": ["-DPROTOCOL_DRYCONTACT"],
+    # As on an ESP8266, which releases the line in a hang
+    "drycontact": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_LINE_RELEASE"],
     "drycontact_delay": ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_CLOSING_DELAY"],
     "secplus2_enc": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_ENCODER"],
     "secplus2": ["-DPROTOCOL_SECPLUSV2"],
@@ -45,9 +46,19 @@ VARIANTS = {
         "-DRATGDO_BATTERY_STATE_OBSERVED=0",
     ],
     "secplus2_delay": ["-DPROTOCOL_SECPLUSV2", "-DRATGDO_USE_CLOSING_DELAY"],
+    "secplus2_enc_delay": [
+        "-DPROTOCOL_SECPLUSV2",
+        "-DRATGDO_USE_ENCODER",
+        "-DRATGDO_USE_CLOSING_DELAY",
+    ],
     "secplus1": ["-DPROTOCOL_SECPLUSV1"],
     "secplus1_enc": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_ENCODER"],
     "secplus1_delay": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_USE_CLOSING_DELAY"],
+    "secplus1_enc_delay": [
+        "-DPROTOCOL_SECPLUSV1",
+        "-DRATGDO_USE_ENCODER",
+        "-DRATGDO_USE_CLOSING_DELAY",
+    ],
     # Reading as on an ESP8266, whose reader drops the echo of the presses ratgdo sends
     "secplus1_echo": ["-DPROTOCOL_SECPLUSV1", "-DECHO_HANDLING"],
     "secplus1_forced": ["-DPROTOCOL_SECPLUSV1", "-DRATGDO_FORCE_WALL_PANEL_EMULATION"],
@@ -100,6 +111,7 @@ SECPLUS1_ONLY = {
     "dc_sp1_lock_state",
     "dc_sp1_enqueue",
     "dc_sp1_run",
+    "dc_sp1_run_ticking",
 }
 SECPLUS2_ONLY = {
     "dc_sp2_status",
@@ -145,6 +157,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_discrete_pins",
     "dc_dry_stop_reverses_while_closing",
     "dc_dry_beam_break",
+    "dc_dry_line_release_armed",
 }
 ENCODER_ONLY = {
     "de_sync",
@@ -189,7 +202,7 @@ ENCODER_ONLY = {
     "et_steady",
     "et_opening",
     "et_stopped_wait_ms",
-    "et_count_to",
+    "et_add",
     "et_learn_end",
     "et_end_known",
     "et_ends_known",
@@ -327,6 +340,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_sp1_lock_state": ([h], ctypes.c_int),
         "dc_sp1_enqueue": ([h, ctypes.c_int], None),
         "dc_sp1_run": ([h, ctypes.c_uint32, ctypes.c_int], None),
+        "dc_sp1_run_ticking": ([h], None),
         "dc_sp2_status": ([h, ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
         "dc_sp2_buffer_status": ([h, ctypes.c_int], None),
         "dc_set_clock": ([h, ctypes.c_uint32], None),
@@ -368,6 +382,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
+        "dc_dry_line_release_armed": ([h], ctypes.c_int),
         "dc_dry_beam_break": (
             [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int],
             ctypes.c_int,
@@ -438,7 +453,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "et_steady": ([h], ctypes.c_int),
         "et_opening": ([h], ctypes.c_int),
         "et_stopped_wait_ms": ([h], ctypes.c_uint32),
-        "et_count_to": ([h, ctypes.c_int], ctypes.c_int),
+        "et_add": ([h, ctypes.c_int], None),
         "et_learn_end": ([h, ctypes.c_int], None),
         "et_end_known": ([h, ctypes.c_int], ctypes.c_int),
         "et_ends_known": ([h], ctypes.c_int),
@@ -571,7 +586,7 @@ class Door:
         reverse: bool | None = None,
     ) -> Door:
         """Boot with this saved calibration, as setup_encoder_sensor() and sync() restore it.
-        reverse: the direction Security+ 2.0 saved with it, None for none (a calibration saved
+        reverse: the direction Security+ saved with it, None for none (a calibration saved
         before directions were)."""
         saved_min = int(min_cal)
         if reverse is not None:
@@ -589,7 +604,7 @@ class Door:
         self, closed: int = 0, opened: int = 100, at: int = 0, reverse: bool = False
     ) -> Door:
         """Boot with a full saved calibration and the count at `at`, the direction known (on
-        Security+ 2.0); the boot events are dropped."""
+        Security+); the boot events are dropped."""
         self.load(closed, opened, at, True, True, reverse=reverse)
         self.events.clear()
         return self
@@ -791,6 +806,10 @@ class Door:
         out."""
         return self._call(self.lib.dc_sp1_run, ms, int(busy))
 
+    def run_ticking(self) -> Door:
+        """Security+ 1.0: one pass of Secplus1::loop() whose clock ticks at every read."""
+        return self._call(self.lib.dc_sp1_run_ticking)
+
     def sp2_status(  # noqa: PLR0913
         self,
         state: str,
@@ -867,12 +886,12 @@ class Door:
         return self._call(self.lib.dc_sp2_learn, int(on))
 
     def sync_start(self) -> Door:
-        """Security+ 2.0: what Secplus2::sync() does before its first pass."""
+        """Security+ 2.0: what Secplus2Door::sync() does before its first pass."""
         self.lib.dc_sp2_sync_start(self.h)
         return self
 
     def sync_pass(self) -> bool:
-        """Security+ 2.0: one pass of Secplus2::sync_helper_(), which queues a query for each
+        """Security+ 2.0: one pass of Secplus2Door::sync_pass_(), which queues a query for each
         value still unknown; True while one is."""
         unsynced = bool(self.lib.dc_sp2_sync_pass(self.h))
         self._collect()
@@ -952,7 +971,7 @@ class Door:
         return self.sp2_arrive(TTC_SET_LIMIT, 0, *seconds_bytes(seconds))
 
     def sync_ttc(self) -> Door:
-        """Security+ 2.0: what Secplus2::sync() does for the TTC state after its first pass."""
+        """Security+ 2.0: what Secplus2Door::sync() does for the TTC state after its first pass."""
         return self._call(self.lib.dc_sp2_sync_ttc)
 
     def open_limit(self, reached: bool) -> Door:
@@ -971,6 +990,11 @@ class Door:
     def wall_button(self, pressed: bool) -> Door:
         """One read of the dry contact control line: shorted by a button or not."""
         return self._call(self.lib.dc_dry_wall_button, int(pressed))
+
+    @property
+    def line_release_armed(self) -> bool:
+        """Dry contact on an ESP8266: whether a hang now would release the outputs."""
+        return bool(self.lib.dc_dry_line_release_armed(self.h))
 
     def beam_break(self, pulses: int, elapsed_ms: int = 50, awake: bool = True) -> bool:
         """Dry contact: an obstruction check, as ObstructionInput::loop() passes it on (``awake``: the

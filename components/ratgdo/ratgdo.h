@@ -30,7 +30,7 @@
 #include "ratgdo_state.h"
 #include "short_time.h"
 
-// Each protocol class provides setup_pins, setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
+// Each protocol class provides setup, loop, dump_config, on_shutdown, sync, the door actions, the light and
 // lock actions (Security+ only), and the setters for the discrete outputs (set_discrete_*(), dry contact only).
 #if defined(PROTOCOL_SECPLUSV2)
 #include "secplus2.h"
@@ -50,15 +50,13 @@ using ProtocolImpl = dry_contact::DryContact;
 #else
 #error "No ratgdo protocol selected"
 #endif
+
 namespace esphome::ratgdo {
+
 class RATGDOComponent;
 static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
               "The protocol's door class must provide every DoorControl hook (door_protocol.h)");
-}  // namespace esphome::ratgdo
 
-namespace esphome::ratgdo {
-
-class RATGDOComponent;
 using RATGDOClient = Parented<RATGDOComponent>;
 
 class RATGDOComponent : public Component,
@@ -86,8 +84,6 @@ class RATGDOComponent : public Component,
 
  public:
   using Protocol = ProtocolImpl;  // protocol_t (door_encoder.h)
-
-  RATGDOComponent() {}
 
   void setup() override;
   void loop() override;
@@ -118,7 +114,6 @@ class RATGDOComponent : public Component,
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
 
   uint32_t door_start_moving{0};  // when the move under way began; 0 when none is timed (move_timed_())
-  float door_start_position{DOOR_POSITION_UNKNOWN};
 
   void set_output_gdo_pin(InternalGPIOPin *pin) { this->output_gdo_pin_ = pin; }
   void set_input_gdo_pin(InternalGPIOPin *pin) { this->input_gdo_pin_ = pin; }
@@ -173,7 +168,6 @@ class RATGDOComponent : public Component,
   // Beeper output, the same way
   void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
   // Number platform, the same way
-  void set_rolling_code_counter_publisher(void (*fn)(uint32_t));
   void set_opening_duration_publisher(void (*fn)(float)) { this->opening_duration.subscribe(fn); }
   void set_closing_duration_publisher(void (*fn)(float)) { this->closing_duration.subscribe(fn); }
 #ifdef RATGDO_USE_DISTANCE_SENSOR
@@ -204,6 +198,9 @@ class RATGDOComponent : public Component,
   void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
   void set_learn(bool on) { this->protocol_.set_learn(on); }
   void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
+  void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
+    this->protocol_.rolling_code_counter().subscribe(fn);
+  }
   void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
   void set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
@@ -237,6 +234,7 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
+  void set_rolling_code_counter_publisher(void (*)(uint32_t)) {}
   void set_client_id(uint32_t client_id) {}
 #endif
 
@@ -270,8 +268,8 @@ class RATGDOComponent : public Component,
   // What DoorControl waits for after it sent a STOP (ratgdo_state.h)
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef RATGDO_USE_CLOSING_DELAY
-  uint8_t closing_delay_{0};   // seconds; only its number sets it
-  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
+  uint8_t closing_delay_{0};    // seconds; only its number sets it
+  uint8_t close_delayed_s_{0};  // the delay of the Close or move down it holds back; 0 for a Toggle command
 #endif
 #ifdef PROTOCOL_DRYCONTACT
   ShortTime wall_button_ms_;  // when a different wall button read first appeared (here to fill padding)
@@ -290,12 +288,5 @@ class RATGDOComponent : public Component,
 
   ObstructionInput obstruction_input_;
 };  // RATGDOComponent
-
-// The counter lives in the protocol: only Security+ 2.0 has one
-inline void RATGDOComponent::set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
-#ifdef PROTOCOL_SECPLUSV2
-  this->protocol_.rolling_code_counter().subscribe(fn);
-#endif
-}
 
 }  // namespace esphome::ratgdo

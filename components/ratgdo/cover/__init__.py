@@ -33,6 +33,8 @@ CONFIG_SCHEMA = (
 
 async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
+    # Not cover.new_cover(): register_cover() waits for the IDs the cover's automations use. Registered after it,
+    # the component could move back in the setup order, which the saved values follow on ESP8266
     await cg.register_component(var, config)
     await cover.register_cover(var, config)
 

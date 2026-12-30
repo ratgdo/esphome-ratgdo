@@ -49,6 +49,12 @@ jobs:
           key: secplus-${{ hashFiles('components/ratgdo/__init__.py') }}
           restore-keys: secplus-
 
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: coverage
+          host: true
+
       - name: Run the tests that build C++
         env:
           RATGDO_COVERAGE: "1"

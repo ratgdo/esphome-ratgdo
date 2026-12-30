@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, dump_call, generate_cpp
+from .conftest import ESP8266_SECPLUS2, HUB_YAML, defines, dump_call, generate_cpp
 
 LIGHT_YAML = """
 light:
@@ -43,3 +43,9 @@ def test_light_generates_call(tmp_path: Path, call: str) -> None:
 def test_light_state_observed(tmp_path: Path, yaml: str, observed: str) -> None:
     generate_cpp(tmp_path, yaml)
     assert defines()["RATGDO_LIGHT_STATE_OBSERVED"] == observed
+
+
+def test_dump_indent_stays_in_flash_on_esp8266(tmp_path: Path) -> None:
+    """A plain string literal would take RAM there."""
+    cpp = generate_cpp(tmp_path, ESP8266_SECPLUS2 + LIGHT_YAML)
+    assert 'PROGMEM = "  ";' in cpp

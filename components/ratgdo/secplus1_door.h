@@ -88,7 +88,7 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   void set_light(bool on);
   void set_lock(bool locked);
   // Calls off the press not sent yet, a command that waits for the last press's answer, and the rest
-  // of a sequence. Only a STOP already out keeps its second toggle, whatever waits behind it
+  // of a sequence. Only a STOP already out keeps its second toggle (stop_if_moving())
   DoorAction cancel_queued_door_commands();
   void drop_sequence();
 
@@ -126,27 +126,16 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     return reported;
   }
   template<typename Door> static void restored_at_boot(Door &, bool) {}
-  // The beam is checked as the press goes out: press_ruled_out_()
+  // The beam is checked as the press goes out: door_press_ruled_out()
   template<typename Door> static constexpr bool own_stop_ruled_out(Door &) { return false; }
   // The STOP was a toggle already: no other press to try
   template<typename Door> static constexpr bool turn_after_unanswered_stop(Door &, DoorPending) { return false; }
   template<typename Door> static void encoder_step(Door &, int16_t) {}
   // The polls read the state again anyway
   template<typename Door> static void encoder_end_inferred(Door &, DoorState) {}
-  // The encoder direction the opener's reports teach (door_state_changing(), secplus_encoder.h) is
-  // not saved
-  template<typename Door> static void encoder_direction_learned(Door &, bool) {}
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // Security+ 1.0 shows OBSTRUCTED when the beam pin or the opener's fresh answer to the wall
   // panel's 0x39 poll says so, CLEAR when both clear (secplus1_obstruction_impl.h)
-  // The opener's answer ages out once its polls stop
-  template<typename Door> static inline void ESPHOME_ALWAYS_INLINE obstruction_checked(Door &door, uint32_t now) {
-    // Its age wraps in 16 bits after 65 s; checked every OBSTRUCTION_CHECK_PERIOD, long before
-    auto &protocol = door.protocol_;
-    if (protocol.flags_.obstruction_opener && protocol.obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
-      protocol.drop_opener_obstruction();
-    }
-  }
   template<typename Door>
   static inline ObstructionState ESPHOME_ALWAYS_INLINE pin_obstruction_state(Door &door, bool obstructed);
 
@@ -168,22 +157,19 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // Forgets the states and starts the search for a wall panel (secplus1_panel.h), for sync()
   void start_wall_panel_search();
   // A command from the transmit queue goes out
-  void on_send(CommandType cmd);
+  void on_send(CommandType cmd, uint32_t now);
   // From loop()
-  void button_loop() {
-    const uint32_t now = millis();
+  void timed_loop(uint32_t now) {
     this->light_presses_.loop(now);
     this->lock_presses_.loop(now);
-  }
-  // The door press is the next byte to go out. True if the blocked beam rules it out, however long it waited: it has
-  // left the queue then
-  bool door_press_ruled_out() {
-    if (!this->press_ruled_out_()) {
-      return false;
+    // The opener's answer ages out once its polls stop. Its age wraps in 16 bits only after 65 s
+    if (this->flags_.obstruction_opener && this->obstruction_opener_ms_.age(now) >= OPENER_FRESH_MS) {
+      this->drop_opener_obstruction();
     }
-    this->give_up_press_();
-    return true;
   }
+  // The door press is the next byte to go out. True if the blocked beam rules it out (beam_rules_out()), however long
+  // it waited: it has left the queue then
+  bool door_press_ruled_out();
   // Every byte ratgdo sends goes out here, so its echo is known as its own
   void send_byte(uint8_t byte) {
     this->own_byte_ = byte;
@@ -217,10 +203,15 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
     this->door_press_queued_ = false;
     this->host_()->remove_transmit_(CommandType::TOGGLE_DOOR_PRESS);
   }
+  // One more press for a STOP. Just ahead of it goes a query of the door status, once the last press is released. If
+  // the door has stopped or arrived since its last report, door_state_changed_() drops the press, but not with a
+  // command behind the STOP: it goes out for that one. Without an answer it goes out too. With the beam blocked it is
+  // not sent to a door that opens, which can be at the top, unreported, where it would close it
+  void stop_again_();
   // One more press for action, for the last command or the next step of its sequence
   void toggle_door_(DoorAction action);
   // The door press goes out
-  void door_press_sent_();
+  void door_press_sent_(uint32_t now);
   void press_ignored_();
   void time_command_(bool pressed);
   void give_up_press_();
@@ -231,8 +222,6 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.toggle_door_(door.press_for_);
     }
   }
-  // Whether the blocked beam rules out the press about to go out (beam_rules_out())
-  inline bool ESPHOME_ALWAYS_INLINE press_ruled_out_();
   // The press sent for action moved the door the other way. From the end opposite to the one asked for
   // it can only have turned around by itself
   bool went_wrong_way_(DoorAction action, DoorState s) const {
@@ -259,10 +248,43 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
       door.correcting_ = true;
     }
   }
-  // For on_door_state(): some openers turn a closing door on a STOP, and take another toggle to stop
-  static void stop_if_opening(Secplus1Door &door, DoorState s) {
-    if (s == DoorState::OPENING) {
-      door.toggle_door_(DoorAction::STOP);
+  // For on_door_state(): the STOP's press set the door moving. Some openers turn a closing door on a STOP, or the
+  // door had reached its end, unreported. Stop it, unless it goes down for the Close behind the STOP
+  static void stop_if_moving(Secplus1Door &door, DoorState s) {
+    if (state_at_end(s)) {
+      // Reported before the opener acted on the press: what the press does is still to come
+      door.on_door_state(stop_if_moving);
+      door.set_door_state_expiry();
+      return;
+    }
+    const bool closes = s == DoorState::CLOSING;
+    if (!state_moving(s) || (closes && door.parent_()->door_pending_ == DoorPending::CLOSE)) {
+      return;
+    }
+    door.stop_again_();
+    if (closes) {
+      door.on_door_state(stop_if_still_closing);
+      if (door.parent_()->door_pending_ == DoorPending::STOP) {
+        // It can turn the door up again: a new command must not wait for it to stop
+        door.parent_()->clear_pending_();
+      }
+    }
+  }
+  // For on_door_state(): the STOP's press changed nothing. The wall panel can garble it on the wire, or the release
+  // before it, so a door that still closes gets one more. Not for the Close behind the STOP
+  static void stop_if_still_closing(Secplus1Door &door, DoorState s) {
+    if (s == DoorState::UNKNOWN && door.maybe_door_state_ == DoorState::CLOSING &&
+        door.parent_()->door_pending_ != DoorPending::CLOSE) {
+      door.stop_again_();
+    }
+  }
+  // For on_door_state(): what a STOP's first press did, or its second one if that changed nothing
+  static void check_stop(Secplus1Door &door, DoorState s) {
+    stop_if_still_closing(door, s);
+    if (door.door_press_queued_) {
+      door.on_door_state(stop_if_moving);
+    } else {
+      stop_if_moving(door, s);  // nothing for UNKNOWN
     }
   }
   // Run action once a report answers the press that is out, or none can any more

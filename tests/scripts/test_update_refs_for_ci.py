@@ -174,6 +174,41 @@ packages:
         assert "url: https://github.com/ratgdo/esphome-ratgdo" not in updated_content
         assert "ref: main" not in updated_content
 
+    def test_ref_from_a_substitution(self, tmp_path, monkeypatch):
+        """As the board YAMLs name it, with .git at the end of the package's URL."""
+        board = tmp_path / "test.yaml"
+        board.write_text("""
+external_components:
+  - source:
+      type: git
+      url: https://github.com/ratgdo/esphome-ratgdo
+      ref: ${ratgdo_ref}
+    refresh: 1s
+
+packages:
+  remote_package:
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
+    files: [base.yaml]
+    refresh: 1s
+""")
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+        update_refs_for_ci.main()
+        assert (
+            board.read_text()
+            == f"""
+external_components:
+  - source:
+      type: local
+      path: {tmp_path}/components
+    refresh: 1s
+
+packages:
+  - !include {tmp_path}/base.yaml
+"""
+        )
+
     def test_remove_dashboard_import_package_url(self, tmp_path):
         """Test removing package_import_url from dashboard_import."""
         yaml_content = """
@@ -193,6 +228,33 @@ dashboard_import:
         updated_content = yaml_file.read_text()
         assert "dashboard_import:" not in updated_content
         assert "package_import_url:" not in updated_content
+
+    def test_released_firmware_keeps_dashboard_import(self, tmp_path, monkeypatch):
+        """ESPHome's dashboard adopts a released board with it."""
+        board = tmp_path / "test.yaml"
+        board.write_text("""
+dashboard_import:
+  package_import_url: github://ratgdo/esphome-ratgdo/v2board.yaml@main
+
+packages:
+  remote_package:
+    url: https://github.com/ratgdo/esphome-ratgdo
+    ref: main
+    files: [base.yaml]
+""")
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+        update_refs_for_ci.main(keep_dashboard_import=True)
+        assert (
+            board.read_text()
+            == f"""
+dashboard_import:
+  package_import_url: github://ratgdo/esphome-ratgdo/v2board.yaml@main
+
+packages:
+  - !include {tmp_path}/base.yaml
+"""
+        )
 
     def test_mixed_updates(self, tmp_path):
         """Test updating a file with multiple patterns."""

@@ -13,7 +13,7 @@ from .. import (
     TTC_STATE_PUBLISHER,
     ObservingPublisher,
     add_entity_dump,
-    configured_types,
+    filter_source_files_from_types,
     ratgdo_ns,
     type_requirements,
     unique_type_validator,
@@ -43,11 +43,10 @@ STATE_FIELD = cg.RegisterField(register=0, mask=0x0F, on=())
 publish_ttc_close_at = ratgdo_ns.publish_ttc_close_at
 
 
-def FILTER_SOURCE_FILES() -> list[str]:
-    """The "Auto close at" sources only when that text sensor is configured."""
-    if CONF_TTC_CLOSE_AT in configured_types("text_sensor"):
-        return []
-    return ["ratgdo_text_sensor.cpp", "ttc_close_at.cpp"]
+FILTER_SOURCE_FILES = filter_source_files_from_types(
+    "text_sensor",
+    dict.fromkeys(("ratgdo_text_sensor.cpp", "ttc_close_at.cpp"), {CONF_TTC_CLOSE_AT}),
+)
 
 
 # All of them from reports only Security+ 2.0 has

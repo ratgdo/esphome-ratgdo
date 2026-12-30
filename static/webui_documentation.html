@@ -216,7 +216,7 @@
     </section>
     <section id="auto-close">
       <h2>Auto close</h2>
-      <p>The opener's own close timer. If <b>Auto close state</b> stays <b>Unknown</b>, the opener does not have one and these controls do nothing. The <a href="https://github.com/ratgdo/esphome-ratgdo#auto-close">README</a> has more about it.</p>
+      <p>The opener's own close timer. It works with any wall control, or none. Use it only with working obstruction sensors, and not with a one-piece door. If <b>Auto close state</b> stays <b>Unknown</b>, ratgdo got no answer from the opener: check the wires between them, then press <b>Sync</b>. The <a href="https://github.com/ratgdo/esphome-ratgdo#auto-close">README</a> has more about it.</p>
       <dl>
         <div>
           <dt>Auto close time <span class="tag">Security+ 2.0</span></dt>
@@ -228,7 +228,7 @@
         </div>
         <div>
           <dt>Auto close state <span class="tag">Security+ 2.0</span></dt>
-          <dd>What the timer is doing: <b>Ready</b> (on, waiting for the door to open), <b>Counting</b>, <b>Holding</b>, <b>Closing alert</b> (beeping, about to close) or <b>Disabled</b>. <b>Init</b> shows after the opener restarts.</dd>
+          <dd>What the timer is doing: <b>Ready</b> (on, waiting for the door to open), <b>Counting</b>, <b>Holding</b>, <b>Closing alert</b> (beeping, about to close) or <b>Disabled</b>. <b>Init</b> means that it can't run right now: something blocks the obstruction sensors, the power is out, or the opener has restarted and the door has not opened since. While it shows <b>Init (enabled)</b>, the time can't be changed either.</dd>
         </div>
         <div>
           <dt>Auto close at <span class="tag">Security+ 2.0</span></dt>

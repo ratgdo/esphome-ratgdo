@@ -2,8 +2,7 @@
 
 // Definitions for Secplus1Panel (secplus1_panel.h). Compiled once, by secplus1.cpp, which supplies TAG,
 // TIMEOUT_WALL_PANEL_EMULATION, the ESP_LOG macros and millis().
-// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with set_timeout()
-// and cancel_timeout().
+// Host supplies do_transmit_if_pending_(), send_byte(), poll_slot_taken() and parent_(), the hub, with set_timeout().
 
 #ifdef RATGDO_IMPL
 
@@ -15,12 +14,15 @@ namespace esphome::ratgdo::secplus1 {
 
 template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Panel<Host>::start_search_() {
   if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::NEVER) {
-    if (this->emulation_state_ != WallPanelEmulationState::PANEL_SEEN) {
-      this->emulation_state_ = WallPanelEmulationState::WAITING;
+    if (this->emulation_state_ == WallPanelEmulationState::PANEL_SEEN) {
+      return;
+    }
+    this->emulation_state_ = WallPanelEmulationState::WAITING;
+    if constexpr (EMULATE_WALL_PANEL != EmulateWallPanel::ALWAYS) {
+      ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
     }
     this->search_start_.set(millis());
     this->late_panel_ = {};
-    this->host_()->parent_()->cancel_timeout(TIMEOUT_WALL_PANEL_EMULATION);
     this->panel_step_();
   }
 }
@@ -37,19 +39,15 @@ template<typename Host> void Secplus1Panel<Host>::panel_step_(size_t index) {
       ESP_LOGD(TAG, "Forced wall panel emulation mode.");
       // The first byte still waits for the next check, so the opener has settled after boot
       this->emulation_state_ = WallPanelEmulationState::RUNNING;
-    } else {
-      ESP_LOGD(TAG, "Looking for security+ 1.0 wall panel...");
-
-      if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
-        ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
-        this->emulation_state_ = WallPanelEmulationState::RUNNING;
-      }
+    } else if (this->search_start_.age(millis()) > PANEL_SEARCH_MS) {
+      ESP_LOGD(TAG, "No wall panel detected. Switching to emulation mode.");
+      this->emulation_state_ = WallPanelEmulationState::RUNNING;
     }
   } else {
     if (this->late_panel_.window_slots-- == 0) {
       this->late_panel_ = {.window_slots = LATE_PANEL_WINDOW - 1, .polls = 0};
     }
-    if (index >= SECPLUS1_POLLS_START && host.do_transmit_if_pending_()) {
+    if (index >= SECPLUS1_POLLS_START && host.do_transmit_if_pending_(millis())) {
       // A queued byte took the poll's slot: the polls come a slot later
       host.poll_slot_taken();
     } else {

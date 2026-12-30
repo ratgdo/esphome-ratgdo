@@ -14,7 +14,14 @@ from typing import NamedTuple
 
 import pytest
 
-from .door import END_STEPS, Door, EndStep, saved_calibration
+from .door import (
+    ENC_SAVED_DIRECTION_KNOWN,
+    ENC_SAVED_REVERSE,
+    END_STEPS,
+    Door,
+    EndStep,
+    saved_calibration,
+)
 
 LEARNED = "Auto-calibrated encoder direction"
 
@@ -49,15 +56,17 @@ def wiring(request: pytest.FixtureRequest) -> Wiring:
 
 def _at(d: Door, wiring: Wiring, position: int, *, wrong: bool = False) -> Door:
     """A calibrated door at rest `position` percent open; wrong: its direction set the wrong way."""
-    reverse = wiring.reverse != wrong
-    d.reverse(reverse).calibrated(at=wiring.at(position), reverse=reverse)
+    d.calibrated(at=wiring.at(position), reverse=wiring.reverse != wrong)
     return d.received("STOPPED").wait(1000)
 
 
 def _saved_reverse(d: Door, mark: int) -> bool:
-    """The direction of the last calibration saved, as Security+ 2.0 keeps it."""
-    *_, min_cal, _ = saved_calibration(d.since(mark, "save")[-1])
-    return bool(min_cal & 4)
+    """The direction of the last calibration saved."""
+    saves = d.since(mark, "save")
+    assert saves, d.trace(mark)
+    *_, min_cal, _ = saved_calibration(saves[-1])
+    assert min_cal & ENC_SAVED_DIRECTION_KNOWN, d.trace(mark)
+    return bool(min_cal & ENC_SAVED_REVERSE)
 
 
 @pytest.mark.parametrize("pause", [500, 1900], ids=["0.5s", "1.9s"])
@@ -207,13 +216,12 @@ def test_door_opened_with_the_direction_wrong_stays_open(
 
 
 def test_direction_learned_at_the_end_of_a_move_is_saved(
-    sp2_enc: Door, wiring: Wiring
+    door: Door, wiring: Wiring
 ) -> None:
-    d = _at(sp2_enc, wiring, 0, wrong=True)
-    m = d.mark()
-    d.received("OPENING").wait(5).soft_stop_steps(100, wiring.up).received("OPEN")
-    assert d.since(m, "save"), d.trace(m)
-    assert _saved_reverse(d, m) == wiring.reverse, d.trace(m)
+    _at(door, wiring, 0, wrong=True)
+    m = door.mark()
+    door.received("OPENING").wait(5).soft_stop_steps(100, wiring.up).received("OPEN")
+    assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
 
 
 def test_end_the_move_did_not_lead_to_teaches_nothing(
@@ -381,15 +389,38 @@ def test_direction_is_learned_while_uncalibrated(door: Door, wiring: Wiring) -> 
 
 
 def test_saved_wrong_direction_is_put_right_and_saved(
-    sp2_enc: Door, wiring: Wiring
+    door: Door, wiring: Wiring
 ) -> None:
-    """Security+ 2.0 boots with a direction saved the wrong way: the first move reported after a
-    step corrects it, and the save has it too."""
-    d = _at(sp2_enc, wiring, 0, wrong=True)
-    m = d.mark()
-    d.steps(1, wiring.up).received("OPENING")
-    assert d.reversed == wiring.reverse, d.trace(m)
-    assert _saved_reverse(d, m) == wiring.reverse, d.trace(m)
+    """A boot with a direction saved the wrong way: the first move reported after a step
+    corrects it, and the save has it too."""
+    _at(door, wiring, 0, wrong=True)
+    m = door.mark()
+    door.steps(1, wiring.up).received("OPENING")
+    assert door.reversed == wiring.reverse, door.trace(m)
+    assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
+
+
+def test_direction_an_old_calibration_lacks_is_saved_once(
+    door: Door, wiring: Wiring
+) -> None:
+    """A calibration saved before the direction was: the first reported move teaches and saves
+    it, and the next one, the other way, saves nothing."""
+    door.load(0, 100, wiring.at(0), True, True).received("CLOSED").wait(1000)
+    m = door.mark()
+    door.steps(2, wiring.up, 150).received("OPENING").steps(20, wiring.up, 150)
+    assert _saved_reverse(door, m) == wiring.reverse, door.trace(m)
+    door.steps(5, -wiring.up, 150).received("CLOSING").steps(5, -wiring.up, 150)
+    assert len(door.since(m, "save")) == 1, door.trace(m)
+
+
+def test_first_move_after_a_restart_shows_the_right_position(
+    door: Door, wiring: Wiring
+) -> None:
+    """The direction was learned before the restart. The opener reports the first move before
+    its first step, so nothing in that move has taught the direction yet."""
+    _at(door, wiring, 0).received("CLOSED").wait(1000)
+    door.received("OPENING").wait(300).steps(20, wiring.up, 150)
+    assert door.door_position == 0.2, door.trace()
 
 
 def test_direction_switched_wrong_in_a_move_is_put_right_by_its_report(

@@ -14,7 +14,7 @@ template<> struct Secplus2Encoder<true> {
   template<typename Door> static bool closed_end_known(Door &door) { return door.encoder_.direction_known(); }
   // The calibrated count is more than a step from the closed end (recalculate_encoder_state()'s tolerance);
   // false while the direction is not known, which end is closed being a guess. Out of line: received() and
-  // on_encoder_update() both use it
+  // on_encoder_steps() both use it
   template<typename Door> static bool __attribute__((noinline)) off_the_bottom(Door &door) {
     return door.encoder_.calibrated() && door.encoder_.direction_known() && door.encoder_.steps_to_closed() > 1;
   }

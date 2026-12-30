@@ -9,6 +9,7 @@
 
 #include "common.h"
 #include "dry_contact_door.h"
+#include "line_release_esp8266.h"
 #include "observable.h"
 #include "ratgdo_state.h"
 
@@ -18,18 +19,17 @@ class RATGDOComponent;
 
 namespace esphome::ratgdo::dry_contact {
 
-using namespace esphome::gpio;
-
 class DryContact final : public DryContactDoor<DryContact> {
   friend class DryContactDoor<DryContact>;
 
  public:
-  void setup_pins(InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+  void setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
+    this->ratgdo_ = ratgdo;
     setup_released(tx_pin);
+    LineRelease::setup();
     rx_pin->setup();
     rx_pin->pin_mode(gpio::FLAG_INPUT | gpio::FLAG_PULLUP);
   }
-  void setup(RATGDOComponent *ratgdo, InternalGPIOPin *, InternalGPIOPin *) { this->ratgdo_ = ratgdo; }
   void loop();
   void dump_config();
   void on_shutdown(InternalGPIOPin *, InternalGPIOPin *) {}
@@ -37,7 +37,7 @@ class DryContact final : public DryContactDoor<DryContact> {
   // The door's state after boot: from the encoder's saved count, or from the limit switches
   void sync();
 
-  // Both start released, as the single button's pin does (setup_pins()): at its idle level, an inverted pin too
+  // Both start released, as the single button's pin does (setup()): at its idle level, an inverted pin too
   void set_discrete_open_pin(InternalGPIOPin *pin) {
     this->discrete_open_pin_ = pin;
     setup_released(pin);

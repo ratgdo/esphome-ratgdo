@@ -21,6 +21,9 @@
 
 namespace esphome::ratgdo {
 
+// door_position and door_start_position before anything is known
+constexpr float DOOR_POSITION_UNKNOWN = -1.0f;
+
 ENUM(DoorState, uint8_t, (UNKNOWN, 0), (OPEN, 1), (CLOSED, 2), (STOPPED, 3), (OPENING, 4), (CLOSING, 5))
 // A door at an end or on its way there
 inline bool opening_or_open(DoorState state) { return state == DoorState::OPENING || state == DoorState::OPEN; }
@@ -40,19 +43,19 @@ inline constexpr DoorState way_from(DoorState end) { return way_for(end != DoorS
 
 ENUM(DoorActionDelayed, uint8_t, (NO, 0), (YES, 1))
 
-/// Enum for all states a the light can be in.
 ENUM(LightState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
+inline constexpr LightState light_for(bool on) { return on ? LightState::ON : LightState::OFF; }
 
-/// Enum for all states a the lock can be in.
 ENUM(LockState, uint8_t, (UNLOCKED, 0), (LOCKED, 1), (UNKNOWN, 2))
+inline constexpr LockState lock_for(bool locked) { return locked ? LockState::LOCKED : LockState::UNLOCKED; }
 
-/// MotionState for all states a the motion can be in.
 ENUM(MotionState, uint8_t, (CLEAR, 0), (DETECTED, 1), (UNKNOWN, 2))
 
-/// Enum for all states a the obstruction can be in.
 ENUM(ObstructionState, uint8_t, (OBSTRUCTED, 0), (CLEAR, 1), (UNKNOWN, 2))
+inline constexpr ObstructionState obstruction_for(bool obstructed) {
+  return obstructed ? ObstructionState::OBSTRUCTED : ObstructionState::CLEAR;
+}
 
-/// Enum for all states a the motor can be in.
 ENUM(MotorState, uint8_t, (OFF, 0), (ON, 1), (UNKNOWN, 2))
 
 ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
@@ -60,7 +63,6 @@ ENUM(ManuallyOperatedState, uint8_t, (NO, 0), (YES, 1))
 /// Whether the opener refused a close since the door last closed.
 ENUM(CloseRefusedState, uint8_t, (NO, 0), (YES, 1))
 
-/// Enum for all states the button can be in.
 ENUM(ButtonState, uint8_t, (PRESSED, 0), (RELEASED, 1), (UNKNOWN, 2))
 
 ENUM_SPARSE(BatteryState, uint8_t, (UNKNOWN, 0),
@@ -80,12 +82,10 @@ PROGMEM_STRING_TABLE(BatteryStateLabels, "Unknown", "No battery", "Battery conne
 static_assert(BatteryStateLabels::COUNT == static_cast<uint8_t>(BatteryState::FULL) + 1,
               "one label for each BatteryState value up to the last");
 
-/// Enum for learn states.
 ENUM(LearnState, uint8_t, (INACTIVE, 0), (ACTIVE, 1), (UNKNOWN, 2))
 
 ENUM(PairedDevice, uint8_t, (ALL, 0), (REMOTE, 1), (KEYPAD, 2), (WALL_CONTROL, 3), (ACCESSORY, 4), (UNKNOWN, 0xff))
 
-// actions
 ENUM(LightAction, uint8_t, (OFF, 0), (ON, 1), (TOGGLE, 2), (UNKNOWN, 3))
 
 ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOWN, 4))
@@ -132,9 +132,9 @@ ENUM(VehicleArrivingState, uint8_t, (NO, 0), (YES, 1))
 ENUM(VehicleLeavingState, uint8_t, (NO, 0), (YES, 1))
 #endif
 
+// How often the door has been opened, as the opener counts it
 struct Openings {
   uint16_t count;
-  uint8_t flag;
 };
 
 // A paired device count until the opener reports one
@@ -167,7 +167,9 @@ ENUM_SPARSE(TtcState, uint8_t,
   (TTC_ENABLED_HOLDING, 0x0a),
   (TTC_CLOSING_ALERT, 0x0b),  // countdown ended; the lights flash and it beeps for about 8s before closing
   (TTC_ENABLED_READY, 0x0c),  // enabled, not counting
-  (TTC_INITIALIZING_ENABLED, 0x0d),  // after an opener reboot, until the door opens
+  // Enabled, but it cannot run: after an opener reboot until the door opens, once the beam has been blocked for
+  // about 4 s, at a power cut. The next is the same with it disabled
+  (TTC_INITIALIZING_ENABLED, 0x0d),
   (TTC_INITIALIZING_DISABLED, 0x0e))
 // clang-format on
 
@@ -183,9 +185,14 @@ inline const LogString *ttc_state_log_str(TtcState state) {
 }
 // The hold switch is on in this state only
 inline constexpr bool ttc_is_holding(TtcState state) { return state == TtcState::TTC_ENABLED_HOLDING; }
-// Auto close is off: Disabled, or Init (disabled) after an opener reboot
+// Auto close is off: Disabled or Init (disabled)
 inline constexpr bool ttc_is_disabled(TtcState state) {
   return state == TtcState::TTC_DISABLED || state == TtcState::TTC_INITIALIZING_DISABLED;
+}
+// Auto close can run: a hold or a release acts in these states only
+inline constexpr bool ttc_is_active(TtcState state) {
+  return state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_COUNTING ||
+         state == TtcState::TTC_ENABLED_HOLDING;
 }
 // The TTC limit sensor's value: NAN (unknown) until the opener reports it
 inline float ttc_seconds_float(uint16_t seconds) {
@@ -194,8 +201,7 @@ inline float ttc_seconds_float(uint16_t seconds) {
 
 // The opener's first countdown comes about 0.2 s before it reports Counting; one while Holding ends the hold
 inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
-  return state == TtcState::TTC_ENABLED_COUNTING ||
-         (seconds != 0 && (state == TtcState::TTC_ENABLED_READY || state == TtcState::TTC_ENABLED_HOLDING));
+  return state == TtcState::TTC_ENABLED_COUNTING || (seconds != 0 && ttc_is_active(state));
 }
 
 // The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)

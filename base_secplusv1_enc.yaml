@@ -1,12 +1,16 @@
 ---
+substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
+
 esphome:
-  min_version: 2026.12.0
+  min_version: 2026.12.3
 
 external_components:
   - source:
       type: git
       url: https://github.com/ratgdo/esphome-ratgdo
-      ref: main
+      ref: ${ratgdo_ref}
     refresh: 1s
   # - source:
   #     type: local

@@ -35,17 +35,19 @@ void Secplus1::loop() {
   if (rx_cmd) {
     this->handle_command_(rx_cmd.value());
   }
-  this->transmit_if_due_();
-  this->button_loop();
+  // After the bytes are read: an age counted up to an older time would wrap
+  const uint32_t now = millis();
+  this->transmit_if_due_(now);
+  this->timed_loop(now);
 }
 
 void Secplus1::dump_config() {
   ESP_LOGCONFIG(TAG, "  Protocol: SEC+ v1");
-#ifdef RATGDO_FORCE_WALL_PANEL_EMULATION
-  ESP_LOGCONFIG(TAG, "  Wall panel emulation: always");
-#elif defined(RATGDO_NO_WALL_PANEL_EMULATION)
-  ESP_LOGCONFIG(TAG, "  Wall panel emulation: never");
-#endif
+  if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::ALWAYS) {
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: always");
+  } else if constexpr (EMULATE_WALL_PANEL == EmulateWallPanel::NEVER) {
+    ESP_LOGCONFIG(TAG, "  Wall panel emulation: never");
+  }
 }
 
 void Secplus1::sync() {

@@ -5,7 +5,7 @@
 // Host supplies enqueue_transmit_(), remove_transmit_(), settle_front_(), do_transmit_if_pending_(), transmit_byte_(),
 // emulating(), start_search_(), panel_poll_heard_() and panel_release_heard_(); the hub received() for each state,
 // obstruction_state, flags_.move_to_position, door_pending_, set_timeout() and cancel_timeout().
-// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_state_() and
+// DoorControl supplies door_action(), door_sent_(), arm_pending_expiry_(), effective_door_state() and
 // door_command_removed().
 
 #ifdef RATGDO_IMPL
@@ -58,19 +58,19 @@ template<typename Host> void Secplus1Door<Host>::drop_sequence() {
   }
 }
 
-template<typename Host> bool Secplus1Door<Host>::press_ruled_out_() {
+template<typename Host> bool Secplus1Door<Host>::door_press_ruled_out() {
   auto &door = *this->parent_();
-  if (*door.obstruction_state != ObstructionState::OBSTRUCTED) {
+  // A STOP's first press is the user's, and check_stop() waits behind that one only. The next ones are ratgdo's own
+  if (*door.obstruction_state != ObstructionState::OBSTRUCTED ||
+      !beam_rules_out(this->press_for_, {.state = door.effective_door_state(),
+                                         .came_down = this->moved_down_,
+                                         .own_stop = this->correcting_ || this->next_ != check_stop,
+                                         .next = door.door_pending_})) {
     return false;
   }
-  const bool ruled_out = beam_rules_out(this->press_for_, {.state = door.effective_state_(),
-                                                           .came_down = this->moved_down_,
-                                                           .own_stop = this->correcting_,
-                                                           .next = door.door_pending_});
-  if (ruled_out) {
-    ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
-  }
-  return ruled_out;
+  ESP_LOGW(TAG, "Beam blocked, %s press not sent", LOG_STR_ARG(DoorAction_to_string(this->press_for_)));
+  this->give_up_press_();
+  return true;
 }
 
 template<typename Host> void Secplus1Door<Host>::wait_for_answer_(DoorAction action) {
@@ -169,9 +169,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
     }
   } else if (state_moving(state)) {  // STOP
     this->toggle_door_(action);
-    if (state == DoorState::CLOSING) {
-      this->on_door_state(stop_if_opening);
-    }
+    this->on_door_state(check_stop);
   }
   if (!this->door_press_queued_) {
     // It takes no press. DoorControl queues what waits behind a STOP only after this
@@ -188,7 +186,7 @@ template<typename Host> void Secplus1Door<Host>::door_action(DoorAction action) 
 // repeated command sends nothing and the opposite one changes it back. The buttons only toggle, so
 // nothing is sent while the state is unknown
 template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
-  const LightState asked = on ? LightState::ON : LightState::OFF;
+  const LightState asked = light_for(on);
   ESP_LOG1(TAG, "Light action: %s", LOG_STR_ARG(LightState_to_string(asked)));
   if (this->ask_button_(this->light_presses_, this->light_state_, asked, CommandType::TOGGLE_LIGHT_PRESS)) {
     // Not ahead of the previous press's releases: two presses back to back read as one held press
@@ -199,7 +197,7 @@ template<typename Host> void Secplus1Door<Host>::set_light(bool on) {
 }
 
 template<typename Host> void Secplus1Door<Host>::set_lock(bool locked) {
-  const LockState asked = locked ? LockState::LOCKED : LockState::UNLOCKED;
+  const LockState asked = lock_for(locked);
   ESP_LOG1(TAG, "Lock action: %s", LOG_STR_ARG(LockState_to_string(asked)));
   if (this->ask_button_(this->lock_presses_, this->lock_state_, asked, CommandType::TOGGLE_LOCK_PRESS)) {
     // settle_front_() keeps it behind the last press's release
@@ -216,6 +214,13 @@ template<typename Host> void Secplus1Door<Host>::toggle_door_(DoorAction action)
   this->host_()->enqueue_transmit_(CommandType::TOGGLE_DOOR_PRESS);
 }
 
+template<typename Host> void Secplus1Door<Host>::stop_again_() {
+  // In place of the one that waits after the press already: the queue has room for one from each press
+  this->host_()->remove_transmit_(CommandType::QUERY_DOOR_STATUS);
+  this->host_()->enqueue_transmit_(CommandType::QUERY_DOOR_STATUS, this->press_out_.sent_ms() + DOOR_HOLD_MS);
+  this->toggle_door_(DoorAction::STOP);
+}
+
 // No answer to the last press comes any more: the door did not move, and its last move is the one before
 template<typename Host> void Secplus1Door<Host>::press_ignored_() {
   if (this->press_out_.unanswered() && this->maybe_door_state_ == DoorState::STOPPED &&
@@ -225,7 +230,7 @@ template<typename Host> void Secplus1Door<Host>::press_ignored_() {
   this->press_out_.answered();
 }
 
-template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
+template<typename Host> void Secplus1Door<Host>::door_press_sent_(uint32_t now) {
   this->door_press_queued_ = false;
   if (this->maybe_door_state_ == DoorState::STOPPED && state_moving(this->door_state_) &&
       !this->parent_()->door_command_pending()) {
@@ -235,13 +240,13 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
     this->parent_()->received(DoorState::STOPPED);
   }
   // Where it sends the door. UNKNOWN from CLOSING: some openers stop the door, others turn it
-  const DoorState from = this->parent_()->effective_state_();
+  const DoorState from = this->parent_()->effective_door_state();
   DoorState direction = from == DoorState::OPENING ? DoorState::STOPPED : DoorState::UNKNOWN;
   if (state_at_rest(from)) {
     this->moved_down_ = from == DoorState::OPEN || (from == DoorState::STOPPED && !this->moved_down_);
     direction = way_for(!this->moved_down_);
   }
-  this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, millis());
+  this->press_out_.sent(direction, /* stops_close= */ false, this->maybe_door_state_, now);
   if (this->next_ != nullptr) {
     this->set_door_state_expiry();  // a busy bus can hold the press
   }
@@ -251,7 +256,7 @@ template<typename Host> void Secplus1Door<Host>::door_press_sent_() {
 // The door is left as it is, also by the STOP of a move to a position
 template<typename Host> void Secplus1Door<Host>::give_up_press_() {
   this->cancel_queued_door_commands();
-  this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+  this->parent_()->cancel_move_stop_();
 }
 
 // DoorControl's timers for the command, from now. Each press of a move to a position times it again:
@@ -267,7 +272,7 @@ template<typename Host> void Secplus1Door<Host>::time_command_(bool pressed) {
 // The door state in resp, UNKNOWN for none
 static inline DoorState ESPHOME_ALWAYS_INLINE door_state_in(uint8_t resp) {
   // 000 0x0 stopped
-  // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 is closed at rest on some openers, #582)
+  // 001 0x1 opening, e.g. 0x01 / 0x11 (0x51 and 0xB1 are closed at rest on some openers, #582)
   // 010 0x2 open
   // 100 0x4 closing
   // 101 0x5 closed
@@ -283,7 +288,7 @@ static inline DoorState ESPHOME_ALWAYS_INLINE door_state_in(uint8_t resp) {
     return DoorState::STOPPED;
   }
   if (val == 0x1) {
-    return resp == 0x51 ? DoorState::CLOSED : DoorState::OPENING;
+    return resp == 0x51 || resp == 0xB1 ? DoorState::CLOSED : DoorState::OPENING;
   }
   if (val == 0x4) {
     return DoorState::CLOSING;
@@ -318,8 +323,12 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_changed_(DoorSt
   if (door_state != DoorState::STOPPED) {
     this->moved_down_ = closing_or_closed(door_state);
     this->move_seen_ = true;
-  } else if (this->correcting_ && this->door_press_queued_) {
-    // Someone else stopped the door before the correction's press: leave it so
+  }
+  // At rest before the press went out: a STOP would start the door again, and a correction is not needed once
+  // someone else has stopped it. A STOP with a command behind it still goes out, for that command
+  const bool stops = this->press_for_ == DoorAction::STOP && !command_waits(this->parent_()->door_pending_);
+  if (this->door_press_queued_ &&
+      ((stops && state_at_rest(door_state)) || (this->correcting_ && door_state == DoorState::STOPPED))) {
     this->give_up_press_();
   }
   // The next step waits for what its own press does
@@ -333,13 +342,14 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::door_state_confirmed_(Door
   const DoorState before = this->door_state_;
   this->door_state_ = door_state;
   // Not off on a report from before a press takes effect: the polls have to bring in its answer
-  const bool moving = state_moving(door_state) || this->door_press_queued_ || press_unanswered(*this->parent_());
+  const bool moving = state_moving(door_state) || this->door_press_queued_ || this->next_ != nullptr ||
+                      press_unanswered(*this->parent_());
   this->set_door_moving(moving);
   if (this->to_position_ && !moving) {
     // A move that ended, also from the wall, is over. A slow opener can still answer its press
     this->to_position_ = false;
     if (!this->press_out_.unanswered()) {
-      this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+      this->parent_()->cancel_move_stop_();
     }
   }
   this->parent_()->received(door_state);
@@ -354,7 +364,7 @@ inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::position_move_reported_(Do
   const bool asked = opens == (this->press_for_ == DoorAction::OPEN);
   if (opens && !asked) {
     // A STOP would leave it further away, on its way open. One that closes is stopped
-    this->parent_()->cancel_timeout(scheduler_ids::TIMEOUT_MOVE_TO_POSITION);
+    this->parent_()->cancel_move_stop_();
   }
   if (before == way_for(!opens)) {
     if (asked && this->press_out_.before() == before) {
@@ -374,15 +384,15 @@ template<typename Host> void Secplus1Door<Host>::start_wall_panel_search() {
   this->host_()->start_search_();
 }
 
-template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd) {
+template<typename Host> void Secplus1Door<Host>::on_send(CommandType cmd, uint32_t now) {
   if (cmd == CommandType::TOGGLE_DOOR_PRESS) {
-    this->door_press_sent_();
+    this->door_press_sent_(now);
   }
   if (ButtonPresses *presses = this->presses_for_(cmd)) {
-    // The settle time runs from the last byte, however long a busy bus held it
     // How many enqueue_command_pair_() queues
     const uint8_t releases = cmd == CommandType::TOGGLE_LIGHT_PRESS ? LIGHT_RELEASES : LOCK_RELEASES;
-    presses->byte_sent(is_release(cmd) ? 0 : releases, millis());
+    // The settle time runs from the last byte, however long a busy bus held it
+    presses->byte_sent(is_release(cmd) ? 0 : releases, now);
   }
 }
 
@@ -414,12 +424,13 @@ template<typename Host> inline void ESPHOME_ALWAYS_INLINE Secplus1Door<Host>::po
   if (this->host_()->emulating()) {
     return;
   }
-  if (this->host_()->settle_front_() == CommandType::TOGGLE_LOCK_PRESS) {
-    this->host_()->do_transmit_if_pending_();
-  } else if (this->flags_.door_moving || this->last_status_query_.age(millis()) > STATUS_QUERY_INTERVAL_MS) {
+  const uint32_t now = millis();
+  if (this->host_()->settle_front_(now) == CommandType::TOGGLE_LOCK_PRESS) {
+    this->host_()->do_transmit_if_pending_(now);
+  } else if (this->flags_.door_moving || this->last_status_query_.age(now) > STATUS_QUERY_INTERVAL_MS) {
     // inject door status request
     this->send_byte(static_cast<uint8_t>(CommandType::QUERY_DOOR_STATUS));
-    this->last_status_query_.set(millis());
+    this->last_status_query_.set(now);
   }
 }
 
@@ -447,14 +458,14 @@ template<typename Host> void Secplus1Door<Host>::handle_command_(const RxCommand
   } else if (cmd.req == CommandType::QUERY_DOOR_STATUS_0x37) {
     this->poll_0x37_heard_();
   } else if (cmd.req == CommandType::QUERY_OTHER_STATUS) {
-    LightState light_state = (cmd.resp & OTHER_STATUS_LIGHT_ON) != 0 ? LightState::ON : LightState::OFF;
+    LightState light_state = light_for((cmd.resp & OTHER_STATUS_LIGHT_ON) != 0);
 
     this->button_status_(this->light_presses_, light_state, this->maybe_light_state_, this->light_state_);
 
-    LockState lock_state = (cmd.resp & OTHER_STATUS_UNLOCKED) != 0 ? LockState::UNLOCKED : LockState::LOCKED;
+    LockState lock_state = lock_for((cmd.resp & OTHER_STATUS_UNLOCKED) == 0);
     this->button_status_(this->lock_presses_, lock_state, this->maybe_lock_state_, this->lock_state_);
   } else if (cmd.req == CommandType::OBSTRUCTION) {
-    ObstructionState obstruction_state = cmd.resp == 0 ? ObstructionState::CLEAR : ObstructionState::OBSTRUCTED;
+    ObstructionState obstruction_state = obstruction_for(cmd.resp != 0);
     if (this->flags_.is_0x37_panel) {
       // not known to poll 0x39 every cycle: a fallback until the beam pin is detected
       this->parent_()->received(obstruction_state);
