@@ -65,14 +65,12 @@ void HubVehicle::measure_presence_noise_() {
   } else {
     this->off_samples_ = OFF_SAMPLES_DEFAULT;
   }
-  // Readings missed before the door opened are no sign of leaving
-  this->out_of_range_counter_ = 0;
   ESP_LOGD(TAG, "Pre-movement presence noise: %d transitions", transitions);
 }
 
 int HubVehicle::required_off_samples_() const {
   if (!this->window_active_) {
-    return OFF_SAMPLES_JITTERY;  // no car can leave now, so nothing is gained by being fast
+    return OFF_SAMPLES_JITTERY;  // leaving is not reported now, so nothing is gained by being fast
   }
   if (this->off_samples_ == 0) {
     return OFF_SAMPLES_DEFAULT;  // it was not there before the door opened, and an arriving car breaks the beam too
@@ -83,6 +81,8 @@ int HubVehicle::required_off_samples_() const {
 void HubVehicle::door_changed(DoorState state) {
   const DoorState last = this->last_door_state_;
   if (state == DoorState::OPENING && last != DoorState::OPENING) {
+    // Readings missed before the door opened are no sign of leaving
+    this->out_of_range_counter_ = 0;
     this->measure_presence_noise_();
   }
   if (state == DoorState::CLOSED) {
@@ -90,6 +90,7 @@ void HubVehicle::door_changed(DoorState state) {
   } else if (last == DoorState::CLOSED || (last != DoorState::UNKNOWN && !this->window_active_)) {
     // From CLOSED always a full window, also within the short one after the door closed
     this->window_active_ = true;
+    this->out_of_range_counter_ = 0;  // it may be above the lower limit of the window already
     this->set_window_end_(PRESENCE_DETECT_WINDOW);
   }
   this->last_door_state_ = state;

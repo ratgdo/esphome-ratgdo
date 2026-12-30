@@ -333,6 +333,32 @@ def test_readings_missed_before_the_door_opens_do_not_count(garage: Garage) -> N
     assert garage.stays_for(60)
 
 
+def test_readings_missed_before_an_opening_without_a_full_history_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.car_in().readings(NO_CAR, 100, every_ms=1).opened()
+    assert garage.stays_for(READINGS_TO_LEAVE)
+
+
+def test_readings_missed_before_a_door_left_open_closes_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.parked().opened().wait(WINDOW_MS).readings(NO_CAR, 100, every_ms=1)
+    garage.firmware.vehicle_door(False, False)
+    garage.wait(500)
+    assert garage.stays_for(60)
+    assert garage.vehicle == "leaving"
+
+
+def test_readings_missed_before_a_door_goes_straight_to_open_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.car_in().readings(NO_CAR, 500, every_ms=1)
+    garage.firmware.vehicle_door(True, False)
+    garage.wait(500)
+    assert garage.stays_for(READINGS_TO_LEAVE)
+
+
 def test_a_reading_in_range_never_clears_the_car(garage: Garage) -> None:
     """The broken beam lowers the limit below what is already counted."""
     garage.parked().opened().readings(NO_CAR, 50, every_ms=1).obstruct(True)
