@@ -1,5 +1,7 @@
 ---
 substitutions:
+  # The esphome-ratgdo release or branch to build
+  ratgdo_ref: main
   id_prefix: ratgdo32disco
   friendly_name: "ratgdo32disco"
   uart_tx_pin: GPIO17
@@ -21,7 +23,7 @@ esphome:
   name: ${id_prefix}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
-  min_version: 2026.12.0
+  min_version: 2026.12.3
   project:
     name: ratgdo.v32disco_drycontact
     version: "32disco"
@@ -36,8 +38,8 @@ dashboard_import:
 
 packages:
   remote_package:
-    url: https://github.com/ratgdo/esphome-ratgdo
-    ref: main
+    url: https://github.com/ratgdo/esphome-ratgdo.git
+    ref: ${ratgdo_ref}
     files: [base_drycontact.yaml]
     refresh: 1s
   # remote_package: !include

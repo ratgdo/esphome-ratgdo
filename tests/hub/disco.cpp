@@ -11,4 +11,9 @@ void vehicle_door(bool open, bool closed) {
   open_limit->publish_state(open);
   close_limit->publish_state(closed);
 }
+void vehicle_door_open() { hub->door_open(); }
+void vehicle_door_stop() { hub->door_stop(); }
+void vehicle_obstruct(bool obstructed) {
+  hub->received(obstructed ? esphome::ratgdo::ObstructionState::OBSTRUCTED : esphome::ratgdo::ObstructionState::CLEAR);
+}
 }

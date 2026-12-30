@@ -9,23 +9,16 @@
 
 namespace esphome::ratgdo {
 
-enum SwitchType {
-  RATGDO_LED,
-  RATGDO_REVERSE_ENCODER,
-};
-
 class RATGDOSwitch : public switch_::Switch, public RATGDOClient, public Component {
  public:
   void dump_config() override;
   void setup() override;
-  void set_switch_type(SwitchType switch_type) { this->switch_type_ = switch_type; }
 
   void write_state(bool state) override;
-  void set_pin(GPIOPin *pin) { pin_ = pin; }
+  void set_pin(GPIOPin *pin) { this->pin_ = pin; }
 
  protected:
-  SwitchType switch_type_;
-  GPIOPin *pin_;
+  GPIOPin *pin_{nullptr};  // the LED's; none for the Encoder Reverse switch
 #ifdef RATGDO_USE_ENCODER
   ESPPreferenceObject pref_;  // of the Encoder Reverse switch
 #endif

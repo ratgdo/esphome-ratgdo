@@ -115,6 +115,9 @@ class ObservingPublisher(cg.HubFunction):
 # The cover and the vehicle sensors. It runs for a new door position too, which the cover reads from the hub
 DoorState = ratgdo_ns.enum("DoorState", is_class=True)
 DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
+# The obstruction binary sensor and the vehicle sensors (for fast-tracking departure after a beam break)
+ObstructionState = ratgdo_ns.enum("ObstructionState", is_class=True)
+OBSTRUCTION_STATE_PUBLISHER = ObservingPublisher("obstruction_state", ObstructionState)
 
 # Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
@@ -536,7 +539,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
-    cv.require_esphome_version(2026, 12, 0),
+    cv.require_esphome_version(2026, 12, 3),
     translate_obst_sleep_low,
     translate_force_emulate,
     cv.Schema(
@@ -665,7 +668,7 @@ def add_entity_dump(
         hub,
         log_fn(
             DUMP_TAG,
-            "  ",
+            cg.shared_progmem_string("  "),
             cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
             automation.parent_ref(var),
         ),
@@ -721,9 +724,7 @@ async def to_code(config: ConfigType) -> None:
             params=[],  # a plain function, also for actions that need objects
         )
 
-    if await cg.add_variable(var.set_uart, config.get(CONF_UART_ID)) is not None:
-        # The Security+ 2.0 preamble holds TX at the break level
-        uart.request_tx_break()
+    await cg.add_variable(var.set_uart, config.get(CONF_UART_ID))
 
     if releases_line_in_hang():
         from esphome.components.esp8266.const import use_timer1
@@ -741,6 +742,8 @@ async def to_code(config: ConfigType) -> None:
 
     cg.add_build_flag(f"-DPROTOCOL_{config[CONF_PROTOCOL].upper()}")
     if config[CONF_PROTOCOL] == PROTOCOL_SECPLUSV2:
+        if CORE.is_esp8266:
+            uart.request_tx_break()  # the preamble holds TX at the break level
         if CORE.is_esp32 and not CORE.using_arduino:
             from esphome.components import esp32
 
@@ -773,6 +776,12 @@ async def to_code(config: ConfigType) -> None:
             var,
             automation.parent_ref(var).door_changed(
                 DOOR_STATE_PUBLISHER.param("state")
+            ),
+        )
+        OBSTRUCTION_STATE_PUBLISHER.add(
+            var,
+            automation.parent_ref(var).obstruction_changed(
+                OBSTRUCTION_STATE_PUBLISHER.param("state")
             ),
         )
 

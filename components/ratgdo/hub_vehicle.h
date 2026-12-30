@@ -37,8 +37,9 @@ class HubVehicle {
   // From the number
   void set_target_distance_measurement(int16_t distance) { this->target_distance_ = distance; }
 
-  // From the door_state publisher
+  // From the door_state and obstruction_state publishers
   void door_changed(DoorState state);
+  void obstruction_changed(ObstructionState state);
 
  protected:
   // Each reading of the distance sensor
@@ -48,16 +49,25 @@ class HubVehicle {
   RATGDOComponent *hub_();
   // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
+  // As the door starts to open: picks off_samples_ by how steady the last 256 readings of the parked car were
+  void measure_presence_noise_();
+  // How many out of range readings it takes now until the car is gone
+  int required_off_samples_() const;
   // Sets vehicle_detected_state; call only when it changes
   void presence_change_(VehicleDetectedState state);
 
   // The last readings: whether each was within the target distance
   std::bitset<256> in_range_;
-  int16_t presence_off_counter_{0};
+  uint16_t sample_count_{0};
+  int16_t out_of_range_counter_{0};
+  // Set for a car that was there before the door opened, otherwise 0
+  int16_t off_samples_{0};
   int16_t target_distance_{-1};
   int8_t last_presence_percent_{-1};
   DoorState last_door_state_{DoorState::UNKNOWN};
   bool window_active_{false};
+  bool obstruction_recent_{false};
+  bool off_hold_{false};
 };
 
 #else

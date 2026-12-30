@@ -163,7 +163,7 @@ template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &
       return;
     case CommandType::MOTION:
       ratgdo->received(MotionState::DETECTED);
-      if (*this->parent_()->light_state == LightState::OFF) {
+      if (*ratgdo->light_state == LightState::OFF) {
         this->query_status();  // the motion may have turned it on
       }
       return;

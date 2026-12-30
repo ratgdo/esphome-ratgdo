@@ -91,7 +91,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   // For a door state taken at now
   inline MoveTimes ESPHOME_ALWAYS_INLINE move_times_(uint32_t now);
   // The count gives the door's position: none is estimated from the time a move takes
-  constexpr bool position_measured_() const { return true; }
+  static constexpr bool POSITION_MEASURED = true;
   // How long what waits behind a STOP waits for the door to stop, given the time the opener has to
   // answer it. STOP_WAIT_ENDS_WITH_MOVE while the door moves: the stopped watchdog
   // (check_encoder_stopped()) ends the wait
@@ -134,7 +134,7 @@ template<typename Host> class DoorEncoder : public DoorHost<Host> {
   constexpr bool report_past_end_(DoorState) const { return false; }
   constexpr bool report_received_(DoorState) const { return false; }
   constexpr MoveTimes move_times_(uint32_t now) const { return {now, now}; }
-  constexpr bool position_measured_() const { return false; }
+  static constexpr bool POSITION_MEASURED = false;
   constexpr uint32_t stop_wait_ms_(uint32_t answer_ms) const { return answer_ms; }
   constexpr void press_sent_(DoorAction) const {}
   constexpr void position_stop_sent_() const {}

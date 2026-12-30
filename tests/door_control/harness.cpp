@@ -66,7 +66,9 @@ namespace esphome {
 static uint32_t g_now = 0;
 static std::string g_events;
 
-uint32_t millis() { return g_now; }
+// Set by dc_sp1_run_ticking(): the clock ticks at every read
+static bool g_ticking = false;
+uint32_t millis() { return g_ticking ? g_now++ : g_now; }
 // Set by oi_line_at() and oi_time_us()
 static uint32_t g_now_us = 0;
 uint32_t micros() { return g_now_us; }
@@ -522,7 +524,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<float, false> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
-  bool close_delayed_{false};  // the closing delay holds back a Close or a move down, not a Toggle command
+  uint8_t close_delayed_s_{0};  // the delay of the Close or move down it holds back; 0 for a Toggle command
 #endif
   EventValue<DoorState> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
@@ -536,7 +538,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   float door_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
-  float door_start_position{DOOR_POSITION_UNKNOWN};
   SingleObservable<MotorState, false> motor_state{MotorState::UNKNOWN};
   SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
   SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
@@ -672,7 +673,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // What DoorControl asks DoorEncoder, for test_door_encoder.py
   using DoorEncoder<FakeHost>::report_received_;
   using DoorEncoder<FakeHost>::move_times_;
-  using DoorEncoder<FakeHost>::position_measured_;
+  using DoorEncoder<FakeHost>::POSITION_MEASURED;
   using DoorEncoder<FakeHost>::stop_wait_ms_;
   using DoorEncoder<FakeHost>::press_sent_;
   using DoorEncoder<FakeHost>::position_stop_sent_;
@@ -929,7 +930,7 @@ const char *dc_events() {
 int de_report_received(FakeHost *h, int state) { return h->report_received_(static_cast<DoorState>(state)); }
 uint32_t de_move_began(FakeHost *h, uint32_t now) { return h->move_times_(now).began_ms; }
 uint32_t de_move_arrived(FakeHost *h, uint32_t now) { return h->move_times_(now).arrived_ms; }
-int de_position_measured(FakeHost *h) { return h->position_measured_(); }
+int de_position_measured(FakeHost *h) { return FakeHost::POSITION_MEASURED; }
 uint32_t de_stop_wait_ms(FakeHost *h, uint32_t answer_ms) { return h->stop_wait_ms_(answer_ms); }
 void de_press_sent(FakeHost *h, int action) { h->press_sent_(static_cast<esphome::ratgdo::DoorAction>(action)); }
 void de_position_stop_sent(FakeHost *h) { h->position_stop_sent_(); }
@@ -1120,7 +1121,7 @@ void dc_pin_obstruction(FakeHost *h, int obstructed) {
 // reads when no pulse came. Whether the sensor read asleep
 int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint32_t gap_us, int awake, int line_high) {
 #ifdef PROTOCOL_SECPLUSV1
-  h->protocol_.timed_loop();  // which loop() runs more often than the check
+  h->protocol_.timed_loop(esphome::millis());  // which loop() runs more often than the check
 #endif
   return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
 }
@@ -1179,10 +1180,17 @@ void dc_sp1_run(FakeHost *h, uint32_t ms, int busy) {
     if (busy) {
       h->protocol_.last_rx_ = esphome::millis();
     }
-    h->protocol_.transmit_if_due_();
-    h->protocol_.timed_loop();
+    const uint32_t now = esphome::millis();
+    h->protocol_.transmit_if_due_(now);
+    h->protocol_.timed_loop(now);
     h->advance(1);
   }
+}
+// One pass of Secplus1::loop() with the clock ticking at every read, as it can while a byte goes out
+void dc_sp1_run_ticking(FakeHost *h) {
+  esphome::g_ticking = true;
+  dc_sp1_run(h, 1, 0);
+  esphome::g_ticking = false;
 }
 #endif
 
@@ -1410,7 +1418,7 @@ EncoderTracker *et_new() { return new EncoderTracker(); }
 void et_free(EncoderTracker *t) { delete t; }
 void et_set_reverse(EncoderTracker *t, int reverse) { t->set_reversed(reverse); }
 int et_step(EncoderTracker *t, int steps, uint32_t now) { return t->step(static_cast<int16_t>(steps), now); }
-int et_end_move(EncoderTracker *t) { return t->end_move(); }
+int et_end_move(EncoderTracker *t) { return t->end_move(false); }
 int et_moving(EncoderTracker *t) { return t->moving(); }
 int et_moving_at(EncoderTracker *t, uint32_t now) { return t->moving_at(now); }
 int et_steady(EncoderTracker *t) { return t->steady(); }

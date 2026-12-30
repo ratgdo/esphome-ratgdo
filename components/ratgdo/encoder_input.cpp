@@ -57,8 +57,7 @@ void IRAM_ATTR HOT EncoderInput::isr(EncoderInput *arg) {
   bool a = arg->isr_pin_a_.digital_read();
   bool b = arg->isr_pin_b_.digital_read();
   uint8_t curr = (static_cast<uint8_t>(a) << 1) | static_cast<uint8_t>(b);
-  // The two bits moved to the top and back down keep their sign
-  const int8_t step = static_cast<int32_t>(STEPS << (30 - 2 * ((arg->prev_state_ << 2) | curr))) >> 30;
+  const int8_t step = sign_extend<2>(STEPS >> (2 * ((arg->prev_state_ << 2) | curr)));
   arg->prev_state_ = curr;
 
   if (step == 0)
