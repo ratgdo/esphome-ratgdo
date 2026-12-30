@@ -635,7 +635,7 @@ def test_the_beeper_stays_quiet_with_beep_on_arrival_off(garage: Garage) -> None
     assert garage.opened().car_in().vehicle == "arriving"
     assert not garage.beeping
     garage.wait(CLEAR_MS + READING_MS).firmware.beep_on_arrival(True)
-    garage.closed().opened().car_out().car_in()
+    garage.closed().opened().car_out().wait(OFF_HOLD_MS).car_in()
     assert garage.beeping
 
 
