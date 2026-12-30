@@ -668,7 +668,7 @@ def add_entity_dump(
         hub,
         log_fn(
             DUMP_TAG,
-            "  ",
+            cg.shared_progmem_string("  "),
             cg.RawExpression(f'LOG_STR_LITERAL("RATGDO {label}")'),
             automation.parent_ref(var),
         ),
