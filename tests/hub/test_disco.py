@@ -14,7 +14,9 @@ from .firmware import (
     DISTANCE_YAML,
     HERE,
     HUB_YAML,
+    OPENING,
     SAVED_MS,
+    STOPPED,
     Board,
     boot,
     build_firmware,
@@ -79,13 +81,17 @@ TARGET_MM = 2000
 # Distances in meters, around the target
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
-# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone OFF_READINGS after they
-# dropped to 0%, which is rounded down: up to two of the 256 may still be in range
+# hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after
+# OFF_SAMPLES_JITTERY out of range readings. Once the door opened OFF_SAMPLES_DEFAULT are enough, unless the noise
+# was measured then
 READINGS_TO_DETECT = 13
-READINGS_TO_CLEAR = 256 - 2 + 512
+READINGS_TO_CLEAR = 768
+READINGS_TO_LEAVE = 256
+OFF_IN_RANGE_PENALTY = 20
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
 CLEAR_MS = 60_000
+OFF_HOLD_MS = 3_000
 SONG_MS = 2250  # the notes and pauses of the song above
 PRESS_MS = 500
 BUTTON_PIN, OPEN_PIN, CLOSE_PIN, LED_PIN = 1, 4, 5, 6
@@ -98,6 +104,7 @@ class Garage(Board):
         super().__init__(firmware)
         firmware.beeping.restype = ctypes.c_bool
         firmware.vehicle_door.argtypes = [ctypes.c_bool, ctypes.c_bool]
+        firmware.vehicle_obstruct.argtypes = [ctypes.c_bool]
         self.command("Target", TARGET_MM)
         firmware.vehicle_door(door_open, not door_open)
         self.wait(2000)
@@ -142,7 +149,25 @@ class Garage(Board):
         return self.readings(CAR, READINGS_TO_DETECT)
 
     def car_out(self) -> Garage:
-        return self.readings(NO_CAR, READINGS_TO_CLEAR)
+        return self.readings(NO_CAR, READINGS_TO_LEAVE)
+
+    def obstruct(self, obstructed: bool) -> Garage:
+        self.firmware.vehicle_obstruct(obstructed)
+        return self.wait(100)
+
+    def parked(self, dropouts: int = 0) -> Garage:
+        """Fill the 256 readings with a parked car that is missed `dropouts` times: two changes each."""
+        self.readings(CAR, 256 - 2 * dropouts, every_ms=1)
+        for _ in range(dropouts):
+            self.readings(NO_CAR, 1, every_ms=1).readings(CAR, 1, every_ms=1)
+        return self
+
+    def stays_for(self, misses: int) -> bool:
+        """Whether the car is gone at exactly the last of the out of range readings."""
+        self.readings(NO_CAR, misses - 1, every_ms=1)
+        there = self.detected
+        self.readings(NO_CAR, 1, every_ms=1)
+        return there and not self.detected
 
     @property
     def detected(self) -> bool:
@@ -239,7 +264,8 @@ def test_the_readings_are_logged_only_at_the_distance_level(
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
     garage.car_in()
-    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10).readings(CAR, 3)
+    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10)
+    garage.readings(CAR, READINGS_TO_CLEAR // OFF_IN_RANGE_PENALTY)
     garage.readings(NO_CAR, READINGS_TO_CLEAR - 1)
     assert garage.detected
 
@@ -247,13 +273,194 @@ def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
 def test_two_stray_readings_do_not_start_the_wait_over(garage: Garage) -> None:
     garage.car_in().readings(NO_CAR, READINGS_TO_CLEAR - 3).readings(CAR, 2)
     assert garage.detected
+    garage.readings(NO_CAR, 2 * OFF_IN_RANGE_PENALTY + 2)
+    assert garage.detected
     garage.readings(NO_CAR, 1)
     assert not garage.detected
+
+
+@pytest.mark.parametrize(
+    ("dropouts", "misses"),
+    [
+        pytest.param(0, 60, id="smooth"),
+        pytest.param(1, 60, id="smooth_at_most"),
+        pytest.param(2, 256, id="default_at_least"),
+        pytest.param(4, 256, id="default_at_most"),
+        pytest.param(5, 768, id="jittery"),
+    ],
+)
+def test_pre_movement_noise_selects_departure_tier(
+    garage: Garage, dropouts: int, misses: int
+) -> None:
+    garage.parked(dropouts).opened()
+    assert garage.stays_for(misses)
+    assert garage.vehicle == "leaving"
+
+
+def test_opening_before_a_full_history_keeps_the_default(garage: Garage) -> None:
+    garage.readings(CAR, 100, every_ms=1).opened()
+    assert garage.stays_for(256)
+
+
+def test_a_stopped_door_that_opens_measures_the_noise(garage: Garage) -> None:
+    garage.firmware.vehicle_door(False, False)
+    garage.wait(1000).firmware.vehicle_door_stop()
+    garage.wait(30_000)
+    assert garage.firmware.door_state() == STOPPED
+    garage.parked().firmware.vehicle_door_open()
+    garage.wait(1000)
+    assert garage.firmware.door_state() == OPENING
+    assert garage.stays_for(60)
+
+
+@pytest.mark.parametrize(
+    ("dropout", "misses"),
+    [
+        pytest.param(59, 60, id="too_short_to_clear_the_car"),
+        pytest.param(60, 256, id="long_enough_to_clear_the_car"),
+    ],
+)
+def test_a_long_dropout_before_the_door_opens_is_not_smooth(
+    garage: Garage, dropout: int, misses: int
+) -> None:
+    garage.parked().readings(NO_CAR, dropout, every_ms=1)
+    garage.readings(CAR, 20, every_ms=1).opened()
+    assert garage.stays_for(misses)
+
+
+def test_readings_missed_before_the_door_opens_do_not_count(garage: Garage) -> None:
+    garage.parked().readings(NO_CAR, 50, every_ms=1).opened()
+    assert garage.stays_for(60)
+
+
+def test_readings_missed_before_an_opening_without_a_full_history_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.car_in().readings(NO_CAR, 100, every_ms=1).opened()
+    assert garage.stays_for(READINGS_TO_LEAVE)
+
+
+def test_readings_missed_before_a_door_left_open_closes_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.parked().opened().wait(WINDOW_MS).readings(NO_CAR, 100, every_ms=1)
+    garage.firmware.vehicle_door(False, False)
+    garage.wait(500)
+    assert garage.stays_for(60)
+    assert garage.vehicle == "leaving"
+
+
+def test_readings_missed_before_a_door_goes_straight_to_open_do_not_count(
+    garage: Garage,
+) -> None:
+    garage.car_in().readings(NO_CAR, 500, every_ms=1)
+    garage.firmware.vehicle_door(True, False)
+    garage.wait(500)
+    assert garage.stays_for(READINGS_TO_LEAVE)
+
+
+def test_a_reading_in_range_never_clears_the_car(garage: Garage) -> None:
+    """The broken beam lowers the limit below what is already counted."""
+    garage.parked().opened().readings(NO_CAR, 50, every_ms=1).obstruct(True)
+    garage.readings(CAR, 1, every_ms=1)
+    assert garage.detected
+
+
+def test_a_jittery_car_leaves_despite_stray_readings(garage: Garage) -> None:
+    garage.parked(dropouts=6).opened()
+    for _ in range(9):
+        garage.readings(NO_CAR, 99, every_ms=1).readings(CAR, 1, every_ms=1)
+    # Each round counts 99 - 20
+    assert garage.stays_for(768 - 9 * 79)
+
+
+def test_a_car_in_a_tenth_of_the_readings_stays(garage: Garage) -> None:
+    garage.parked().opened()
+    for _ in range(100):
+        garage.readings(NO_CAR, 9, every_ms=1).readings(CAR, 1, every_ms=1)
+    assert garage.detected
+
+
+def test_obstruction_fast_tracks_departure(garage: Garage) -> None:
+    garage.parked().opened().obstruct(True).obstruct(False)
+    assert garage.stays_for(20)
+
+
+def test_obstruction_timeout_expires_while_vehicle_stays_detected(
+    garage: Garage,
+) -> None:
+    garage.parked().opened().obstruct(True).obstruct(False).wait(15_000)
+    assert garage.stays_for(60)
+
+
+@pytest.mark.parametrize(
+    "dropouts", [pytest.param(0, id="smooth"), pytest.param(5, id="jittery")]
+)
+def test_a_car_that_stayed_is_kept_longest_after_the_door_closed(
+    garage: Garage, dropouts: int
+) -> None:
+    garage.parked(dropouts).opened().closed().wait(WINDOW_AFTER_CLOSE_MS).obstruct(True)
+    assert garage.stays_for(READINGS_TO_CLEAR)
+    assert garage.vehicle is None
+
+
+def test_a_beam_broken_after_the_car_arrived_does_not_clear_it_faster(
+    garage: Garage,
+) -> None:
+    garage.opened().car_in().obstruct(True).obstruct(False)
+    assert garage.stays_for(256)
+
+
+def test_arrival_does_not_inherit_empty_garage_noise_or_arrival_obstruction(
+    garage: Garage,
+) -> None:
+    garage.readings(NO_CAR, 256, every_ms=1).opened()
+    garage.obstruct(True).car_in().obstruct(False)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
+
+    # Brief dropouts (20 or 60 samples) after arrival must not cause a spurious leaving event
+    garage.readings(NO_CAR, 255, every_ms=1)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
+    garage.readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+
+
+def test_off_hold_prevents_immediate_bounce_back_to_detected(garage: Garage) -> None:
+    garage.parked().opened().readings(NO_CAR, 60, every_ms=1)
+    assert not garage.detected
+    # Brief in-range samples during the 3 s hold do not flip back to detected
+    garage.readings(CAR, 20, every_ms=1)
+    assert not garage.detected
+    # An out-of-range reading after the hold expires must not re-detect from stale hold bits
+    garage.wait(OFF_HOLD_MS).readings(NO_CAR, 1, every_ms=1)
+    assert not garage.detected
+    garage.readings(CAR, 1, every_ms=1)
+    assert garage.detected
 
 
 def test_no_target_in_view_is_out_of_range(garage: Garage) -> None:
     garage.car_in().readings(math.nan, READINGS_TO_CLEAR)
     assert not garage.detected
+
+
+def test_out_of_bounds_4500_empty_floor_arrival_and_departure(garage: Garage) -> None:
+    """Installs that cannot see the floor (NaN -> 4500 mm) still detect arrival and dynamic departure."""
+    # Empty garage reading NaN (4500 mm) before door opens
+    garage.readings(math.nan, 256, every_ms=1).opened()
+    garage.obstruct(True).car_in().obstruct(False)
+    assert garage.detected
+    assert garage.vehicle == "arriving"
+
+    # Car parks cleanly; door closes, then later opens for departure into NaN (4500 mm)
+    garage.closed().readings(CAR, 256, every_ms=1).opened()
+    garage.obstruct(True).obstruct(False)
+    garage.readings(math.nan, 19, every_ms=1)
+    assert garage.detected
+    garage.readings(math.nan, 1, every_ms=1)
+    assert not garage.detected
+    assert garage.vehicle == "leaving"
 
 
 def test_a_sensor_that_stopped_answering_keeps_the_car(garage: Garage) -> None:
@@ -336,7 +543,7 @@ def test_a_door_found_open_at_boot_does_not_start_a_window(
 def test_a_car_that_leaves_and_comes_back_arrives(garage: Garage) -> None:
     garage.car_in().opened().car_out()
     assert garage.vehicle == "leaving"
-    garage.car_in()
+    garage.wait(OFF_HOLD_MS).car_in()
     assert garage.vehicle == "arriving"
 
 
