@@ -82,9 +82,11 @@ TARGET_MM = 2000
 CAR, NO_CAR = 1.0, 3.0
 READING_MS = 100
 # hub_vehicle.cpp: a car is there with 5% of the last 256 readings in range, and gone after
-# OFF_SAMPLES_DEFAULT out of range readings, unless the noise was measured as the door opened
+# OFF_SAMPLES_JITTERY out of range readings. Once the door opened OFF_SAMPLES_DEFAULT are enough, unless the noise
+# was measured then
 READINGS_TO_DETECT = 13
-READINGS_TO_CLEAR = 256
+READINGS_TO_CLEAR = 768
+READINGS_TO_LEAVE = 256
 OFF_IN_RANGE_PENALTY = 20
 WINDOW_MS = 300_000
 WINDOW_AFTER_CLOSE_MS = 15_000
@@ -147,7 +149,7 @@ class Garage(Board):
         return self.readings(CAR, READINGS_TO_DETECT)
 
     def car_out(self) -> Garage:
-        return self.readings(NO_CAR, READINGS_TO_CLEAR)
+        return self.readings(NO_CAR, READINGS_TO_LEAVE)
 
     def obstruct(self, obstructed: bool) -> Garage:
         self.firmware.vehicle_obstruct(obstructed)
@@ -262,7 +264,8 @@ def test_the_readings_are_logged_only_at_the_distance_level(
 
 def test_a_car_seen_again_starts_the_wait_over(garage: Garage) -> None:
     garage.car_in()
-    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10).readings(CAR, READINGS_TO_DETECT)
+    garage.readings(NO_CAR, READINGS_TO_CLEAR - 10)
+    garage.readings(CAR, READINGS_TO_CLEAR // OFF_IN_RANGE_PENALTY)
     garage.readings(NO_CAR, READINGS_TO_CLEAR - 1)
     assert garage.detected
 
@@ -364,16 +367,15 @@ def test_obstruction_timeout_expires_while_vehicle_stays_detected(
     assert garage.stays_for(60)
 
 
-def test_a_car_that_stayed_is_not_cleared_faster_after_the_door_closed(
-    garage: Garage,
+@pytest.mark.parametrize(
+    "dropouts", [pytest.param(0, id="smooth"), pytest.param(5, id="jittery")]
+)
+def test_a_car_that_stayed_is_kept_longest_after_the_door_closed(
+    garage: Garage, dropouts: int
 ) -> None:
-    garage.parked().opened().closed().wait(WINDOW_AFTER_CLOSE_MS).obstruct(True)
-    assert garage.stays_for(256)
-
-
-def test_a_jittery_car_that_stayed_keeps_its_higher_limit(garage: Garage) -> None:
-    garage.parked(dropouts=5).opened().closed().wait(WINDOW_AFTER_CLOSE_MS)
-    assert garage.stays_for(768)
+    garage.parked(dropouts).opened().closed().wait(WINDOW_AFTER_CLOSE_MS).obstruct(True)
+    assert garage.stays_for(READINGS_TO_CLEAR)
+    assert garage.vehicle is None
 
 
 def test_a_beam_broken_after_the_car_arrived_does_not_clear_it_faster(

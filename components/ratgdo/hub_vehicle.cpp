@@ -71,10 +71,11 @@ void HubVehicle::measure_presence_noise_() {
 }
 
 int HubVehicle::required_off_samples_() const {
-  // Faster only for a car that was there before the door opened, and only while it can leave. An arriving car
-  // breaks the beam too
-  if (!this->window_active_ || this->off_samples_ == 0) {
-    return std::max(this->off_samples_, OFF_SAMPLES_DEFAULT);
+  if (!this->window_active_) {
+    return OFF_SAMPLES_JITTERY;  // no car can leave now, so nothing is gained by being fast
+  }
+  if (this->off_samples_ == 0) {
+    return OFF_SAMPLES_DEFAULT;  // it was not there before the door opened, and an arriving car breaks the beam too
   }
   return this->obstruction_recent_ ? this->off_samples_ / OFF_SAMPLES_OBSTRUCTION_DIVISOR : this->off_samples_;
 }
