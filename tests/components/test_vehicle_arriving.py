@@ -159,23 +159,13 @@ def test_one_function_takes_the_obstruction_state(
     tmp_path: Path, extra_sensor: str, vehicle_calls: int
 ) -> None:
     """It passes it to the obstruction binary sensor, and to the hub's vehicle sensors when one is configured."""
-    obstruction = """
-binary_sensor:
-  - platform: ratgdo
-    id: obst
-    name: Obstruction
-    type: obstruction
-  - platform: ratgdo
-    id: other
-    name: Other
-    type: {extra_sensor}
-"""
-    main = generate_cpp(
-        tmp_path,
-        HUB + obstruction.format(extra_sensor=extra_sensor),
+    sensors = (
+        SENSOR.format(binary_sensor_type="obstruction")
+        + f"  - {{platform: ratgdo, name: Other, type: {extra_sensor}}}\n"
     )
+    main = generate_cpp(tmp_path, HUB + sensors)
     assert main.count("->set_obstruction_state_publisher(") == 1
-    assert main.count("::obst->publish_state(") == 1
+    assert main.count("::ratgdo_sensor->publish_state(") == 1
     assert main.count("->obstruction_changed(") == vehicle_calls
     assert defines()["RATGDO_OBSTRUCTION_STATE_OBSERVED"] == "1"
 

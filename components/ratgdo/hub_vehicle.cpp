@@ -28,17 +28,15 @@ static constexpr uint32_t PRESENCE_OFF_HOLD_MS = 3000;
 // time
 static constexpr int PRESENCE_DETECTION_ON_THRESHOLD = 5;  // Minimum percentage of valid in_range_ samples
                                                            // required to detect vehicle
-// Out-of-range sample thresholds to clear vehicle_detected_state by pre-movement noise tier
-static constexpr int OFF_SAMPLES_DEFAULT = 256;
-static constexpr int OFF_SAMPLES_SMOOTH = 60;
-static constexpr int OFF_SAMPLES_JITTERY = 768;
-static constexpr int OFF_SAMPLES_OBSTRUCTION_MIN = 15;
+// Out of range readings until the car is gone, by how steady the readings were before the door opened
+static constexpr int16_t OFF_SAMPLES_DEFAULT = 256;
+static constexpr int16_t OFF_SAMPLES_SMOOTH = 60;
+static constexpr int16_t OFF_SAMPLES_JITTERY = 768;
 static constexpr int OFF_SAMPLES_OBSTRUCTION_DIVISOR = 3;
-// Decay per in-range sample (aligned with PRESENCE_DETECTION_ON_THRESHOLD = 5%: 100 / 5 = 20)
+// A reading in range takes back this many out of range, so a car seen in 5% of the readings stays
 static constexpr int OFF_IN_RANGE_PENALTY = 100 / PRESENCE_DETECTION_ON_THRESHOLD;
 
-// Pre-movement bit-transition counts across the 256-sample history
-static constexpr int16_t NOISE_FLOOR_UNSET = -1;
+// Changes between in and out of range within the last 256 readings
 static constexpr int16_t NOISE_FLOOR_SMOOTH = 2;
 static constexpr int16_t NOISE_FLOOR_JITTERY = 10;
 
@@ -58,23 +56,27 @@ void HubVehicle::measure_presence_noise_() {
       transitions++;
     }
   }
-  this->noise_floor_ = transitions;
-  ESP_LOGD(TAG, "Pre-movement presence noise: %d transitions", this->noise_floor_);
+  // One dropout is only two changes, however long it was: one long enough to clear the car is not smooth
+  const size_t missed = this->in_range_.size() - this->in_range_.count();
+  if (transitions >= NOISE_FLOOR_JITTERY) {
+    this->off_samples_ = OFF_SAMPLES_JITTERY;
+  } else if (transitions <= NOISE_FLOOR_SMOOTH && missed < OFF_SAMPLES_SMOOTH) {
+    this->off_samples_ = OFF_SAMPLES_SMOOTH;
+  } else {
+    this->off_samples_ = OFF_SAMPLES_DEFAULT;
+  }
+  // Readings missed before the door opened are no sign of leaving
+  this->out_of_range_counter_ = 0;
+  ESP_LOGD(TAG, "Pre-movement presence noise: %d transitions", transitions);
 }
 
 int HubVehicle::required_off_samples_() const {
-  int required = OFF_SAMPLES_DEFAULT;
-  if (this->noise_floor_ != NOISE_FLOOR_UNSET) {
-    if (this->noise_floor_ <= NOISE_FLOOR_SMOOTH) {
-      required = OFF_SAMPLES_SMOOTH;
-    } else if (this->noise_floor_ >= NOISE_FLOOR_JITTERY) {
-      required = OFF_SAMPLES_JITTERY;
-    }
+  // Faster only for a car that was there before the door opened, and only while it can leave. An arriving car
+  // breaks the beam too
+  if (!this->window_active_ || this->off_samples_ == 0) {
+    return std::max(this->off_samples_, OFF_SAMPLES_DEFAULT);
   }
-  if (this->obstruction_recent_) {
-    required = std::max(OFF_SAMPLES_OBSTRUCTION_MIN, required / OFF_SAMPLES_OBSTRUCTION_DIVISOR);
-  }
-  return required;
+  return this->obstruction_recent_ ? this->off_samples_ / OFF_SAMPLES_OBSTRUCTION_DIVISOR : this->off_samples_;
 }
 
 void HubVehicle::door_changed(DoorState state) {
@@ -108,7 +110,7 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
     this->sample_count_++;
   }
 
-  const int percent = static_cast<int>(this->in_range_.count() * 100 / this->in_range_.size());
+  const int percent = this->in_range_.count() * 100 / this->in_range_.size();
   if (percent != this->last_presence_percent_) {
     ESP_LOG_DISTANCE(TAG, "pct_in_range: %d (%zu/%zu)", percent, this->in_range_.count(), this->in_range_.size());
     this->last_presence_percent_ = percent;
@@ -116,24 +118,23 @@ void HubVehicle::vehicle_distance_(int16_t distance) {
 
   if (*this->vehicle_detected_state != VehicleDetectedState::YES) {
     if (!this->off_hold_ && in_range_now && percent >= PRESENCE_DETECTION_ON_THRESHOLD) {
-      this->out_of_range_counter_ = 0;
-      this->noise_floor_ = NOISE_FLOOR_UNSET;
-      this->obstruction_recent_ = false;
-      this->hub_()->cancel_timeout(TIMEOUT_PRESENCE_OBSTRUCTION);
       this->presence_change_(VehicleDetectedState::YES);
     }
     return;
   }
 
-  if (!in_range_now) {
-    this->out_of_range_counter_++;
-    ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->out_of_range_counter_);
-  } else {
+  if (in_range_now) {
     this->out_of_range_counter_ = std::max<int16_t>(0, this->out_of_range_counter_ - OFF_IN_RANGE_PENALTY);
+    return;
   }
 
+  this->out_of_range_counter_++;
+  ESP_LOG_DISTANCE(TAG, "Off counter: %d", this->out_of_range_counter_);
   if (this->out_of_range_counter_ >= this->required_off_samples_()) {
+    // Nothing of this car counts for the next one
     this->out_of_range_counter_ = 0;
+    this->off_samples_ = 0;
+    this->obstruction_recent_ = false;
     this->in_range_.reset();
     this->sample_count_ = 0;
     this->off_hold_ = true;

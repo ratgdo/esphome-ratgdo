@@ -49,9 +49,9 @@ class HubVehicle {
   RATGDOComponent *hub_();
   // Ends the window, in which a car arrives or leaves, ms from now
   void set_window_end_(uint32_t ms);
-  // Counts bit transitions across a full in_range_ history before the door opens
+  // As the door starts to open: picks off_samples_ by how steady the last 256 readings of the parked car were
   void measure_presence_noise_();
-  // Out-of-range samples needed to clear vehicle_detected_state
+  // How many out of range readings it takes now until the car is gone
   int required_off_samples_() const;
   // Sets vehicle_detected_state; call only when it changes
   void presence_change_(VehicleDetectedState state);
@@ -60,7 +60,8 @@ class HubVehicle {
   std::bitset<256> in_range_;
   uint16_t sample_count_{0};
   int16_t out_of_range_counter_{0};
-  int16_t noise_floor_{-1};
+  // Set for a car that was there before the door opened, otherwise 0
+  int16_t off_samples_{0};
   int16_t target_distance_{-1};
   int8_t last_presence_percent_{-1};
   DoorState last_door_state_{DoorState::UNKNOWN};
