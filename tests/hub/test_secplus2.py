@@ -36,6 +36,7 @@ from tests.door_control.door import (
     TTC_SET_LIMIT,
     TTC_STATE,
     TTC_UNDECODED,
+    known_bug,
     seconds_bytes,
 )
 
@@ -330,12 +331,21 @@ def test_a_packet_reaches_its_entity(
     assert opener.shown(name) == value
 
 
-def test_a_status_holds_door_light_lock_and_beam(opener: Opener) -> None:
-    names = ("Light", "Lock", "Learn", "Obstruction")
-    assert [opener.shown(name) for name in names] == [0, 0, 0, 0]
+def test_a_status_holds_door_light_lock_and_learn(opener: Opener) -> None:
+    names = ("Light", "Lock", "Learn")
+    assert [opener.shown(name) for name in names] == [0, 0, 0]
     opener.send(STATUS, OPENING, 0, LIGHT_ON | LOCKED | LEARNING)
     assert opener.firmware.door_state() == OPENING
-    assert [opener.shown(name) for name in names] == [1, 1, 1, 1]
+    assert [opener.shown(name) for name in names] == [1, 1, 1]
+
+
+@known_bug("The STATUS bit shows an obstruction while the beam sensor sleeps")
+def test_a_status_does_not_show_an_obstruction_while_the_beam_sensor_sleeps(
+    opener: Opener,
+) -> None:
+    """The beam pin is low from boot on: the sensor sleeps."""
+    opener.send(STATUS, CLOSED, 0)
+    assert opener.shown("Obstruction") == 0
 
 
 def test_a_beam_sensor_that_wakes_reads_blocked_only_after_700_ms(
