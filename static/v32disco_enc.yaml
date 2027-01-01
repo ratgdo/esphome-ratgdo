@@ -121,6 +121,14 @@ switch:
       ignore_strapping_warning: true
     name: "LED"
     entity_category: config
+  - platform: template
+    id: ${id_prefix}_laser_on_arrival
+    name: "Laser on arrival"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_state:
+      - lambda: id(${id_prefix}_laser).set_on_arrival(x);
   - platform: ratgdo
     id: ${id_prefix}_laser
     type: led

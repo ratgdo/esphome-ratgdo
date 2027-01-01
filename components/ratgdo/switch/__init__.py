@@ -12,7 +12,6 @@ from .. import (
     TTC_STATE_PUBLISHER,
     VEHICLE_ARRIVING_PUBLISHER,
     ObservingPublisher,
-    VehicleArrivingState,
     add_entity_dump,
     add_entity_setup,
     filter_source_files_from_types,
@@ -25,7 +24,7 @@ from .. import (
 
 DEPENDENCIES = ["ratgdo"]
 
-# The LED
+# The LED, and the parking laser
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch)
 RATGDOReverseEncoderSwitch = ratgdo_ns.class_(
     "RATGDOReverseEncoderSwitch", switch.Switch
@@ -110,9 +109,11 @@ async def to_code(config: ConfigType) -> None:
         await register_ratgdo_child(var, config)
         return
     await cg.add_pin(var.set_pin, config[CONF_PIN])
-    # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
+    # The LED and the laser light while a vehicle is arriving, when a vehicle sensor is configured
     if has_vehicle_sensors():
-        state = VEHICLE_ARRIVING_PUBLISHER.param("state")
         VEHICLE_ARRIVING_PUBLISHER.add(
-            hub, parent_ref(var).write_state(state == VehicleArrivingState.YES)
+            hub,
+            parent_ref(var).on_vehicle_arriving(
+                VEHICLE_ARRIVING_PUBLISHER.param("state")
+            ),
         )
