@@ -21,7 +21,11 @@ class CloseWarningLight final : public switch_::Switch, public RATGDOClient, pub
   void change_light_();
   void stop_flashing_();
 
-  uint8_t changes_left_{0};  // of the light, one a second; odd while it is not as it was before
+  // The light is the other way round than before the flashing
+  bool flashed_() const { return (this->changes_left_ & 1) != 0; }
+
+  uint8_t changes_left_{0};  // of the light, one a second
+  bool was_on_{false};       // the light, before the flashing
 };
 
 }  // namespace esphome::ratgdo

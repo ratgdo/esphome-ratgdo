@@ -992,6 +992,35 @@ def test_the_light_goes_back_when_the_flashing_ends_early(
     assert warning.light_commands == [1, 0]
 
 
+@pytest.mark.parametrize(
+    ("light", "after_ms", "sent"),
+    [
+        pytest.param(0, 500, [1], id="was off, flashed on"),
+        pytest.param(0, 1500, [1, 0], id="was off, flashed off"),
+        pytest.param(LIGHT_ON, 500, [0, 1], id="was on, flashed off"),
+        pytest.param(LIGHT_ON, 1500, [0, 1], id="was on, flashed on"),
+    ],
+)
+def test_the_light_stays_on_for_a_door_opened_from_the_wall(
+    warning: Opener, light: int, after_ms: int, sent: list[int]
+) -> None:
+    """The opener turns its light on for the move, and the Close is called off."""
+    warning.send(STATUS, STOPPED, BEAM_CLEAR, light)
+    warning.command("Door", 0).wait(after_ms)
+    warning.send(STATUS, OPENING, BEAM_CLEAR, LIGHT_ON).wait(3000)
+    assert warning.light_commands == sent
+    assert warning.shown("Light") == 1
+
+
+def test_a_light_press_during_the_flashing_does_not_turn_it_round(
+    warning: Opener,
+) -> None:
+    warning.command("Door", 0).wait(2500)
+    warning.send(STATUS, OPEN, BEAM_CLEAR)  # switched off at the wall while flashed on
+    warning.wait(DELAY_S * 1000)
+    assert warning.light_commands == [1, 0, 1, 0, 1, 0]
+
+
 def test_the_light_does_not_flash_with_the_switch_off(warning: Opener) -> None:
     warning.command("Close warning light", 0)
     warning.command("Door", 0).wait(DELAY_S * 1000 + 1000)

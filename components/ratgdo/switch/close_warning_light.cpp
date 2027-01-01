@@ -22,6 +22,7 @@ void CloseWarningLight::on_door_action_delayed(DoorActionDelayed state) {
   // An even number, so the light ends as it was. The last is two seconds or more before the door command: on
   // Security+ 1.0 a light press and its releases take most of a second, and the door's press must not come between
   this->changes_left_ = (delay_s - 1) & ~1;
+  this->was_on_ = *this->parent_->light_state == LightState::ON;
   this->change_light_();
 }
 
@@ -30,15 +31,18 @@ void CloseWarningLight::change_light_() {
     return;
   }
   this->changes_left_--;
-  this->parent_->set_light(*this->parent_->light_state == LightState::OFF);
+  // Not the opposite of what it is: the opener or someone else can have changed it
+  this->parent_->set_light(this->was_on_ != this->flashed_());
   this->set_timeout(TIMEOUT_CHANGE, CHANGE_MS, [this] { this->change_light_(); });
 }
 
 void CloseWarningLight::stop_flashing_() {
   this->cancel_timeout(TIMEOUT_CHANGE);
-  // Back to how it was, when it is not
-  this->changes_left_ &= 1;
-  this->change_light_();
+  // Back to how it was. Not off while the door moves: the opener turned the light on for that
+  if (this->flashed_() && (this->was_on_ || !state_moving(*this->parent_->door_state))) {
+    this->parent_->set_light(this->was_on_);
+  }
+  this->changes_left_ = 0;
 }
 
 }  // namespace esphome::ratgdo
