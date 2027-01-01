@@ -1295,6 +1295,7 @@ void dc_sp2_arrive(FakeHost *h, int type, int nibble, int byte1, int byte2) {
 }
 // What Secplus2Door::sync() does for the TTC state after its first pass
 void dc_sp2_sync_ttc(FakeHost *h) { h->protocol_.sync_ttc(); }
+void dc_sp2_close_with_warning(FakeHost *h) { h->protocol_.close_with_warning(); }
 // The hold switch turned on or off
 void dc_sp2_ttc_hold(FakeHost *h, int hold) { h->protocol_.set_ttc_hold(hold != 0); }
 void dc_sp2_ttc_set_limit_option(FakeHost *h, int index) {
