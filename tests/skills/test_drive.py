@@ -230,6 +230,38 @@ def test_cancel_after_press_toggle_door_sends_stop(monkeypatch):
     assert client.sent == ["press toggle_door", "stop"]
 
 
+def test_cancel_during_the_close_warning_sends_stop(monkeypatch):
+    """The door is about to close, although the cover does not show it yet."""
+    client = FakeClient(entities=[*ENTITIES, "close_with_warning"], start=1.0)
+    asyncio.run(
+        cancel_when_parked(
+            run_plan(monkeypatch, client, "press=close_with_warning,wait=12")
+        )
+    )
+    assert client.sent == ["press close_with_warning", "stop"]
+
+
+def test_cancel_after_close_with_warning_of_an_opening_door_sends_stop(monkeypatch):
+    """It stops first, and then closes after the warning."""
+    client = FakeClient(entities=[*ENTITIES, "close_with_warning"], start=0.5)
+    plan = "pos=100,press=close_with_warning,wait=12"
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, plan)))
+    assert client.sent == ["position 1.0", "press close_with_warning", "stop"]
+
+
+def test_close_with_warning_that_moves_nothing_fails(monkeypatch):
+    client = FakeClient(entities=[*ENTITIES, "close_with_warning"], start=1.0)
+    with pytest.raises(SystemExit):
+        asyncio.run(run_plan(monkeypatch, client, "press=close_with_warning"))
+    assert client.sent == ["press close_with_warning", "stop"]
+
+
+def test_close_with_warning_at_closed_is_not_expected_to_move_it(monkeypatch):
+    client = FakeClient(entities=[*ENTITIES, "close_with_warning"])
+    asyncio.run(run_plan(monkeypatch, client, "press=close_with_warning"))
+    assert client.sent == ["press close_with_warning"]
+
+
 def test_failure_after_a_door_command_sends_stop(monkeypatch):
     client = FakeClient(steps_fail=True)
     with pytest.raises(RuntimeError):

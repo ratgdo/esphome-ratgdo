@@ -197,6 +197,7 @@ class RATGDOComponent : public Component,
   void query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
   void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
   void set_learn(bool on) { this->protocol_.set_learn(on); }
+  void door_close_with_warning() { this->protocol_.close_with_warning(); }
   void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
   void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
