@@ -39,7 +39,7 @@ jobs:
 
       - name: Install dependencies
         # One version of ESPHome, so that a release of it cannot fail the checks here
-        run: uv pip install --system -r requirements-test.txt esphome==2026.12.3
+        run: uv pip install --system -r requirements-test.txt esphome==2027.1.0
 
       # Each runs although one before it found something
       - name: Run pylint
