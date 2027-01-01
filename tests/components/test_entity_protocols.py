@@ -20,6 +20,7 @@ SECPLUSV2_ONLY = [
     ("sensor", "paired_devices_wall_controls"),
     ("sensor", "paired_devices_accessories"),
     ("sensor", "ttc_limit"),
+    ("switch", "close_with_warning"),
     ("switch", "hold_auto_close"),
     ("switch", "learn"),
     ("text_sensor", "battery_state"),

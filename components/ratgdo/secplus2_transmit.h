@@ -73,6 +73,8 @@ template<typename Host> class Secplus2Transmit {
     bool release_pending : 1;   // a press went out (press_code_, press_nibble): its release is next
     bool line_busy : 1;         // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool collision_logged : 1;  // this wait for the line logged its first collision
+    bool close_warns : 1;       // the "Close with warning" switch: a CLOSE asks the opener to warn first
+    bool press_warns : 1;       // the last press was such a CLOSE
   };
 
   // Largest first, so no padding is left between them

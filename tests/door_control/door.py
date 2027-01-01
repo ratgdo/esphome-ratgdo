@@ -124,6 +124,7 @@ SECPLUS2_ONLY = {
     "dc_sp2_query_status",
     "dc_sp2_command",
     "dc_sp2_arrive",
+    "dc_sp2_close_warning",
     "dc_sp2_ttc_hold",
     "dc_sp2_ttc_set_limit_option",
     "dc_ttc_limit_option_count",
@@ -371,6 +372,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int],
             None,
         ),
+        "dc_sp2_close_warning": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_hold": ([h, ctypes.c_int], None),
         "dc_sp2_ttc_set_limit_option": ([h, ctypes.c_int], None),
         "dc_ttc_limit_option_count": ([], ctypes.c_int),
@@ -944,6 +946,10 @@ class Door:
         """Security+ 2.0: the hold auto close switch turned on or off."""
         return self._call(self.lib.dc_sp2_ttc_hold, int(hold))
 
+    def close_warning(self, on: bool = True) -> Door:
+        """Security+ 2.0: the "Close with warning" switch."""
+        return self._call(self.lib.dc_sp2_close_warning, int(on))
+
     def ttc_check(self) -> Door:
         """Security+ 2.0: the opener's own TTC_GET_STATE (nibble 1), as it sends before closing."""
         return self.sp2_arrive(TTC_GET_STATE, 1)
@@ -1506,6 +1512,11 @@ def status_queries(door: Door, mark: int = 0) -> int:
 def press_packet(action: int) -> str:
     """A DOOR_ACTION press as transmits(codes=False) shows it."""
     return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
+
+
+# The press of a Close the opener warns of first, and its release
+WARNED_CLOSE_PACKET = "DOOR_ACTION nibble=0 byte1=1 byte2=0"
+WARNED_CLOSE_RELEASE_PACKET = "DOOR_ACTION nibble=0 byte1=0 byte2=0"
 
 
 def release_packet(action: int) -> str:

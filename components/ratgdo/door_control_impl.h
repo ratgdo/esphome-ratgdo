@@ -26,8 +26,7 @@ static constexpr uint32_t POSITION_SYNC_MS = 500;
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
-// How often a move's STOP waits for a door that has not left its end yet, and how long each time
-static constexpr uint8_t POSITION_STOP_WAITS = 20;
+// How long a move's STOP waits each time for a door that has not left its end yet
 static constexpr uint32_t POSITION_STOP_WAIT_MS = 100;
 
 template<typename Host> void DoorControl<Host>::received(const DoorState reported, bool from_opener) {
@@ -529,8 +528,7 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
   }
   if (host.flags_.move_to_position) {
     host.flags_.move_to_position = false;
-    const float delta = host.door_pending_position_ - host.door_position;
-    this->arm_position_stop_(this->move_ms_(delta), POSITION_STOP_WAITS);
+    this->arm_position_stop_(this->pending_move_ms_());
   }
 }
 
@@ -583,7 +581,7 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, where the opener's report would have answered it
   bool stop_first = this->moving_(state);
-  if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
+  if (protocol_t<Host>::repeats_unanswered(host)) {
     const bool again = !there && state != *host.door_state && state == way_for(delta > 0);
     stop_first = stop_first && !again;
   }

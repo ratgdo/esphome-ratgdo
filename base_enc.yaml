@@ -144,6 +144,12 @@ switch:
     type: hold_auto_close
     name: "Auto close hold"
     icon: mdi:timer-pause-outline
+  - platform: ratgdo
+    id: "${id_prefix}_close_with_warning"
+    type: close_with_warning
+    name: "Close with warning"
+    icon: mdi:alarm-light-outline
+    entity_category: config
 
 binary_sensor:
   - platform: ratgdo

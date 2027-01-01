@@ -36,6 +36,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // The nibble names the state: 1 on or locked, 0 off or unlocked
   void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
+  void set_close_warning(bool on) { this->tx_flags_.close_warns = on; }
 
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
   // here say why this protocol's answer differs
@@ -49,6 +50,15 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+  // The same for a CLOSE the opener warns of first: it reports CLOSING 8.8 to 9.6 s after the press. Until then the
+  // door reads OPEN, with nothing to tell that it is about to close: a Stop has to go out, which ends the warning and
+  // leaves the door open, and a second Close must not, as the opener takes it for a Stop too
+  static constexpr uint32_t CLOSE_WARNING_MS = 12000;
+  uint32_t press_answer_wait_ms() const {
+    return this->tx_flags_.press_warns ? CLOSE_WARNING_MS : PRESS_ANSWER_WAIT_MS;
+  }
+  // Not a CLOSE during its warning
+  template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
   // The opener reports a move by itself, about when it starts
   static constexpr uint32_t REPORT_WAIT_MS = 500;
   // Past the STOP's answer window
@@ -88,6 +98,8 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // After a STOP for a closing door: well past the opener's usual answer (1.1 s), and early enough for
   // the query's answer to come before the wait behind the STOP ends (STOP_ANSWER_WAIT_MS)
   static constexpr uint32_t CONFIRM_STOP_MS = 1700;
+  // From a CLOSE without a warning to the opener's CLOSING: 1157 to 1192 ms
+  static constexpr uint32_t CLOSE_REPORT_MS = 1150;
   // The hooks Security+ 1.0 and 2.0 answer alike: SecplusSharedHooks (secplus_door.h)
   // The pin counts alone once detected: shown as it is
   template<typename Door> static ObstructionState pin_obstruction_state(Door &, bool obstructed) {

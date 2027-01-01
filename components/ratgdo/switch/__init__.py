@@ -8,6 +8,7 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
+    ENTITY_SETUP,
     RATGDO_CLIENT_SCHEMA,
     TTC_STATE_PUBLISHER,
     VEHICLE_ARRIVING_PUBLISHER,
@@ -32,6 +33,8 @@ FILTER_SOURCE_FILES = filter_source_files_from_types(
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
+# Security+ 2.0: a Close asks the opener to sound a warning and flash its light before it closes the door
+CONF_CLOSE_WITH_WARNING = "close_with_warning"
 
 # The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
 # generated function, passed to the hub's set_learn_state_publisher(), publishes the opener's learn state
@@ -64,6 +67,9 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHEMA)
             for key in _HUB_SWITCHES
         },
+        CONF_CLOSE_WITH_WARNING: switch.switch_schema(
+            switch.ApplySwitch, default_restore_mode="RESTORE_DEFAULT_OFF"
+        ).extend(RATGDO_CLIENT_SCHEMA),
         CONF_LED: _RATGDO_SWITCH_SCHEMA.extend(
             {cv.Required(CONF_PIN): pins.gpio_output_pin_schema}
         ),
@@ -78,7 +84,7 @@ CONFIG_SCHEMA = cv.typed_schema(
 
 FINAL_VALIDATE_SCHEMA = type_requirements(
     "switch",
-    secplusv2=_HUB_SWITCHES,
+    secplusv2={*_HUB_SWITCHES, CONF_CLOSE_WITH_WARNING},
     encoder={CONF_REVERSE_ENCODER},
 )
 
@@ -94,6 +100,15 @@ async def to_code(config: ConfigType) -> None:
             hub, parent_ref(var).publish_state(is_on(publisher.param("state")))
         )
         add_entity_dump(hub, switch.switch_ns.log_switch, name, var)
+        return
+
+    if config[CONF_TYPE] == CONF_CLOSE_WITH_WARNING:
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        var = await switch.sub_switches(config, parent=hub).create(
+            config, None, apply="set_close_warning(state)", publish="after"
+        )
+        ENTITY_SETUP.add(hub, parent_ref(var).restore())
+        add_entity_dump(hub, switch.switch_ns.log_switch, "Close With Warning", var)
         return
 
     var = await switch.new_switch(config)

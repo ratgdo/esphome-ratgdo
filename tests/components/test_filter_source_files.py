@@ -115,7 +115,12 @@ def test_text_sensor_builds_close_at_only_when_configured(
         ("sensor", sensor_filter, ["encoder"], ["ratgdo_distance_sensor.cpp"]),
         ("sensor", sensor_filter, ["distance", "encoder"], []),
         ("switch", switch_filter, [], ["ratgdo_switch.cpp"]),
-        ("switch", switch_filter, ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"]),
+        (
+            "switch",
+            switch_filter,
+            ["learn", "hold_auto_close", "close_with_warning"],
+            ["ratgdo_switch.cpp"],
+        ),
         ("switch", switch_filter, ["learn", "led"], []),
         ("switch", switch_filter, ["reverse_encoder"], []),
     ],

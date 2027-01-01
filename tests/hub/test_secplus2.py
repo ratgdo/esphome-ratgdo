@@ -76,6 +76,7 @@ number:
 switch:
   - {platform: ratgdo, type: learn, name: Learn}
   - {platform: ratgdo, type: hold_auto_close, name: Hold}
+  - {platform: ratgdo, type: close_with_warning, name: Close with warning}
 select:
   - {platform: ratgdo, type: ttc_limit, name: Auto close time}
   - {platform: ratgdo, type: log_level, name: Log level}
@@ -845,6 +846,37 @@ def test_the_hold_switch_asks_first_then_toggles(opener: Opener) -> None:
     assert opener.shown("Hold") == 0
     opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING)
     assert opener.shown("Hold") == 1
+
+
+def closes(opener: Opener) -> list[Packet]:
+    """What a Close of the open door sends; the beam pin shows that there are obstruction sensors."""
+    for _ in range(50):
+        opener.firmware.fw_set_pin(OBST_PIN, 0)
+        opener.firmware.fw_set_pin(OBST_PIN, 1)
+        opener.wait(5)
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.received.clear()
+    opener.command("Door", 0).wait(1000)
+    return [packet for packet in opener.received if packet.command == DOOR_ACTION]
+
+
+def test_the_warning_switch_is_off_at_first(opener: Opener) -> None:
+    assert opener.shown("Close with warning") == 0
+    assert closes(opener) == [
+        Packet(DOOR_ACTION, 0, 1, 1),
+        Packet(DOOR_ACTION, 0, 0, 1),
+    ]
+
+
+def test_the_warning_switch_is_saved(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = Opener(firmware, ANSWERS).wait(SYNC_MS)
+        before.command("Close with warning").wait(SAVED_MS)
+        assert before.shown("Close with warning") == 1
+    with boot(library, tmp_path) as firmware:
+        after = Opener(firmware, ANSWERS).wait(SYNC_MS)
+        assert after.shown("Close with warning") == 1
+        assert closes(after) == [Packet(DOOR_ACTION, 0, 1, 0), Packet(DOOR_ACTION)]
 
 
 def test_the_auto_close_time_is_set_and_shown(opener: Opener) -> None:

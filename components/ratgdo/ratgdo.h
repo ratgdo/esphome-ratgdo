@@ -197,6 +197,7 @@ class RATGDOComponent : public Component,
   void query_paired_devices() { this->protocol_.query_paired_devices(PairedDevice::ALL); }
   void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
   void set_learn(bool on) { this->protocol_.set_learn(on); }
+  void set_close_warning(bool on) { this->protocol_.set_close_warning(on); }
   void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
   void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
     this->protocol_.rolling_code_counter().subscribe(fn);

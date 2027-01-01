@@ -73,6 +73,9 @@ concept DoorProtocolContract =
       // DoorControl is about to send a STOP of its own, for a command to wait behind or to end a move to
       // a position: true when the blocked beam rules it out, and the door is left as it is
       { T::own_stop_ruled_out(door) } -> std::same_as<bool>;
+      // A move to a position in the direction of an unanswered press sends that press again. False: it stops the
+      // door first, as a repeated press could stop or turn it
+      { T::repeats_unanswered(door) } -> std::same_as<bool>;
       // The STOP that ends a move to a position is due: true when the door still shows an end and the STOP
       // could start it. DoorControl waits for the door to leave, then drops the STOP
       { T::stop_starts_door(door) } -> std::same_as<bool>;
@@ -115,10 +118,8 @@ concept DoorProtocolContract =
       requires std::same_as<decltype(T::CLOSE_FALLBACK_AS_SENT), const bool>;
       typename std::bool_constant<T::CLOSE_FALLBACK_AS_SENT>;
       // True: the wait behind a STOP starts when the STOP goes out (door_sent_()), and at its end a report at rest
-      // from before it counts, unless a later press is unanswered. A move to a position in the direction of an
-      // unanswered press sends that press again.
-      // False: the wait starts when DoorControl queues what waits. Such a move stops the door first, as a repeated
-      // press could stop or turn it
+      // from before it counts, unless a later press is unanswered.
+      // False: the wait starts when DoorControl queues what waits
       requires std::same_as<decltype(T::STOP_WAIT_FROM_SEND), const bool>;
       typename std::bool_constant<T::STOP_WAIT_FROM_SEND>;
       // How long that wait runs

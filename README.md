@@ -100,6 +100,7 @@ On a v2.0 board with an ESP8266, some wall panels [lose their clock or pairing](
 | Wall button | ✓ | ✓ | ✓ |
 | Wall control's light button | ✓ | | |
 | Auto close | ✓ | | |
+| [Warning before closing](#warning-before-closing) | ✓ | | |
 | Learn mode, paired devices | ✓ | | |
 | Openings counter, motor | ✓ | | |
 | [Backup battery](#backup-battery) state | ✓ | | |
@@ -128,6 +129,16 @@ To turn it on, close the door and pick a time in **Auto close time**.
 - If your wall control doesn't have this timer, ratgdo has to be running when the time is up. Otherwise the opener turns auto close off instead of closing the door.
 - Auto close does not work while the opener runs on its backup battery or something blocks the obstruction sensors.
 - If **Auto close state** stays `Unknown`, ratgdo got no answer from the opener. Check the wires between them, then press **Sync** to ask again.
+
+## Warning before closing
+
+With **Close with warning** turned on, a Security+ 2.0 opener sounds a warning and flashes its light for about 9 seconds before it closes the door. It is off by default.
+
+- It applies to every close ratgdo sends: from Home Assistant, the web page, a dry contact trigger or a move to a position. The wall control and remotes still close the door at once.
+- To call the close off, stop or open the door during the warning. The door shows as open until it moves.
+- The obstruction sensors have to be wired to the ratgdo. Without them, the door closes at once.
+- The opener's light stays on afterwards, until its own timer turns it off.
+- On a ratgdo32 disco, the warning comes after the **Closing Delay**.
 
 ## Backup battery
 
