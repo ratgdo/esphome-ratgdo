@@ -73,6 +73,14 @@ def test_the_opener_is_asked_to_warn(opener: WarningOpener) -> None:
     assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
 
 
+def test_a_closed_door_is_asked_to_close_as_a_plain_close_does(sp2: Door) -> None:
+    """The state shown can be wrong."""
+    known(sp2).sp2_status("CLOSED")
+    sp2.close_with_warning().wait(1000)
+    assert pressed(sp2) == [WARNED_CLOSE_PACKET]
+    assert sp2.state == "CLOSED"
+
+
 def test_the_opener_is_not_asked_anything_during_the_warning(
     opener: WarningOpener,
 ) -> None:
