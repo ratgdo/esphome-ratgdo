@@ -312,6 +312,19 @@ def test_the_closing_delay_does_not_hold_back_a_toggle_that_ends_the_warning(
     assert opener.position == 1.0
 
 
+def test_the_closing_delay_does_not_hold_back_a_toggle_right_after_a_close(
+    sp2_delay: Door,
+) -> None:
+    """The Close went out, and the door is about to move."""
+    opener = WarningOpener(known(sp2_delay).closing_delay(5))
+    sp2_delay.close()
+    opener.run(5500)
+    assert sp2_delay.state == "OPEN"
+    sp2_delay.toggle()
+    opener.run(500)
+    assert pressed(sp2_delay) == [press_packet(CLOSE), press_packet(TOGGLE)]
+
+
 @pytest.mark.parametrize("after_ms", IN_THE_WARNING_MS)
 @pytest.mark.parametrize(
     "cancel", [Door.stop, Door.open, Door.toggle], ids=["stop", "open", "toggle"]
