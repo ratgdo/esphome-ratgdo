@@ -23,6 +23,7 @@ struct NoWrongWayCorrection {
 // No Close that the opener warns of first, as Security+ 2.0 has
 struct NoCloseWarning {
   template<typename Door> static void plain_close_asked(Door &) {}
+  template<typename Door> static constexpr bool close_warns(Door &) { return false; }
 };
 
 // No planning of presses from the last state, as DryContactSwitches does it: DoorControl goes on with the command

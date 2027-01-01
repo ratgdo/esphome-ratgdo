@@ -64,7 +64,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // Not a CLOSE during its warning
   template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
   template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.close_warns_ = false; }
-  // Whether a CLOSE that goes out now asks for the warning
+  // Not the CLOSE of a move to a position
   template<typename Door> static bool close_warns(Door &door) {
     return door.protocol_.close_warns_ && !door.flags_.move_to_position;
   }
@@ -174,7 +174,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // (#58). One that did stop, its report late or lost, opens on the TOGGLE as well, as it closed last
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
   // A door press went out, recorded until a report answers it. action is the one queued, before door_press_due()
-  template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
+  template<typename Door> static void door_press_sent(Door &door, DoorAction action, bool warns, uint32_t now);
   // Reads the status END_REPORT_WAIT_S after the door should have reached `end` (after_s from now), unless
   // it shows it by then: the report may be lost
   template<typename Door> static void read_status_unless_at(Door &door, DoorState end, float after_s);

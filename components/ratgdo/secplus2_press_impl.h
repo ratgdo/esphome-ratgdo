@@ -22,10 +22,11 @@ template<typename Host> template<typename Door> DoorState Secplus2Door<Host>::do
 
 template<typename Host>
 template<typename Door>
-void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t now) {
+void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, bool warns, uint32_t now) {
   auto &press = door.protocol_.press_out_;
   // Where the door was headed: a press before this one, unanswered, may be moving it already
   const DoorState headed = door.effective_door_state();
+  door.protocol_.tx_flags_.press_warns = warns;  // after that question, which is about the press before
   // The opener's own state: a repeated STOPPED must not answer the press
   const DoorState reported = door.protocol_.door_flags_.closed_mark == ClosedMark::STOPPED_SHOWN_CLOSED
                                  ? DoorState::STOPPED
@@ -35,9 +36,7 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   // The report may be lost: a door that stops halfway later would be taken for one that never left
   // CLOSED (closed_mark_shown()). Sooner after a STOP for a closing door: an Open behind it may go out
   // as a TOGGLE (door_press_due())
-  door.protocol_.read_status_in_(door.protocol_.tx_flags_.press_warns ? CLOSE_WARNING_MS
-                                 : press.stops_close()                ? CONFIRM_STOP_MS
-                                                                      : CONFIRM_STATE_MS);
+  door.protocol_.read_status_in_(warns ? CLOSE_WARNING_MS : press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
   const bool to_position = door.flags_.move_to_position;  // door_sent_() clears it
   door.door_sent_(action);
   const bool opens = action == DoorAction::OPEN;

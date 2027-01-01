@@ -73,6 +73,8 @@ concept DoorProtocolContract =
       // DoorControl is about to send a STOP of its own, for a command to wait behind or to end a move to
       // a position: true when the blocked beam rules it out, and the door is left as it is
       { T::own_stop_ruled_out(door) } -> std::same_as<bool>;
+      // The Close about to go out is one the opener warns of itself: the closing delay does not hold it back
+      { T::close_warns(door) } -> std::same_as<bool>;
       // A move to a position in the direction of an unanswered press sends that press again. False: it stops the
       // door first, as a repeated press could stop or turn it
       { T::repeats_unanswered(door) } -> std::same_as<bool>;

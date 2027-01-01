@@ -137,7 +137,7 @@ With the **Close with warning** button, a Security+ 2.0 opener sounds a warning 
 - To call the close off, stop or open the door during the warning. The door shows as open until it moves.
 - If something else ended the warning, such as the wall control, wait 12 seconds after the press before you close the door again.
 - The opener's light stays on afterwards, until its own timer turns it off.
-- On a ratgdo32 disco, the warning comes after the **Closing Delay**.
+- On a ratgdo32 disco, the button skips the **Closing Delay**: one warning is enough.
 
 ## Backup battery
 

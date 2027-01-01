@@ -256,31 +256,74 @@ def test_a_move_to_a_position_during_the_warning_ends_it_first(
     assert opener.position == pytest.approx(0.5, abs=0.1)
 
 
-def test_the_warning_comes_after_the_closing_delay(sp2_delay: Door) -> None:
-    opener = WarningOpener(known(sp2_delay).closing_delay(5))
+def test_the_closing_delay_does_not_hold_it_back(sp2_delay: Door) -> None:
+    """One warning is enough."""
+    opener = WarningOpener(known(sp2_delay).closing_delay(30))
     sp2_delay.close_with_warning()
-    opener.run(4900)
-    assert pressed(sp2_delay) == []
+    opener.run(500)
+    assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET]
     opener.run(3 * TRAVEL_MS)
     assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET]
     assert sp2_delay.state == "CLOSED"
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "packet"),
-    [
-        (Door.close_with_warning, Door.close, press_packet(CLOSE)),
-        (Door.close, Door.close_with_warning, WARNED_CLOSE_PACKET),
-    ],
-    ids=["close last", "warning last"],
+    "held_back",
+    [Door.close, Door.toggle, lambda door: door.position(0.5)],
+    ids=["close", "toggle", "position"],
 )
-def test_the_last_close_during_the_closing_delay_counts(
-    sp2_delay: Door,
-    first: Callable[[Door], Door],
-    second: Callable[[Door], Door],
-    packet: str,
+def test_it_replaces_what_the_closing_delay_holds_back(
+    sp2_delay: Door, held_back: Callable[[Door], Door]
 ) -> None:
-    known(sp2_delay).closing_delay(5).sp2_status("OPEN")
-    first(sp2_delay).wait(2000)
-    second(sp2_delay).wait(5000)
-    assert pressed(sp2_delay) == [packet]
+    opener = WarningOpener(known(sp2_delay).closing_delay(5))
+    held_back(sp2_delay)
+    opener.run(2000)
+    sp2_delay.close_with_warning()
+    opener.run(500)
+    assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET]
+    opener.run(3 * TRAVEL_MS)
+    assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET]
+    assert sp2_delay.state == "CLOSED"
+
+
+def test_the_next_close_is_held_back_again(sp2_delay: Door) -> None:
+    opener = WarningOpener(known(sp2_delay).closing_delay(5))
+    sp2_delay.close_with_warning()
+    opener.run(3000)
+    sp2_delay.stop()
+    opener.run(5000)
+    sp2_delay.close()
+    opener.run(4900)
+    assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET, press_packet(STOP)]
+    opener.run(200)
+    assert pressed(sp2_delay)[-1] == press_packet(CLOSE)
+
+
+@pytest.mark.parametrize("after_ms", IN_THE_WARNING_MS)
+def test_the_closing_delay_does_not_hold_back_a_toggle_that_ends_the_warning(
+    sp2_delay: Door, after_ms: int
+) -> None:
+    opener = WarningOpener(known(sp2_delay).closing_delay(30))
+    sp2_delay.close_with_warning()
+    opener.run(after_ms)
+    sp2_delay.toggle()
+    opener.run(4 * TRAVEL_MS)
+    assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET, press_packet(TOGGLE)]
+    assert opener.position == 1.0
+
+
+@pytest.mark.parametrize("after_ms", IN_THE_WARNING_MS)
+@pytest.mark.parametrize(
+    "cancel", [Door.stop, Door.open, Door.toggle], ids=["stop", "open", "toggle"]
+)
+def test_the_door_can_be_closed_soon_after_the_warning_was_ended(
+    opener: WarningOpener, cancel: Callable[[Door], Door], after_ms: int
+) -> None:
+    opener.door.close_with_warning()
+    opener.run(after_ms)
+    cancel(opener.door)
+    opener.run(500)
+    opener.door.close()
+    opener.run(3 * TRAVEL_MS)
+    assert pressed(opener.door)[-1] == press_packet(CLOSE), opener.door.trace()
+    assert opener.door.state == "CLOSED"

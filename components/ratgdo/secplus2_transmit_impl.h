@@ -120,9 +120,8 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   if (cmd.is_door_press()) {
     this->tx_flags_.release_pending = true;
     this->tx_flags_.press_nibble = cmd.nibble();
-    this->tx_flags_.press_warns = cmd.byte2 == DOOR_AFTER_WARNING;
     this->press_code_ = code;
-    Host::door_press_sent(*this->parent_(), intent, now);
+    Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
   } else {
     this->host_()->increment_rolling_code_counter_(1);
   }
