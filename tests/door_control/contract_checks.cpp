@@ -34,6 +34,9 @@ struct Probe {
   static bool move_press_reverses(auto &, float, float) { return false; }
   static bool stop_press_reversed(auto &, DoorState, DoorPending) { return false; }
   static bool own_stop_ruled_out(auto &) { return false; }
+  static bool repeats_unanswered(auto &) { return false; }
+  static void plain_close_asked(auto &) {}
+  static bool close_warns(auto &) { return false; }
   static bool stop_starts_door(auto &) { return false; }
   static bool turn_after_unanswered_stop(auto &, DoorPending) { return false; }
   static void direction_intended(auto &, int8_t) {}
@@ -93,6 +96,9 @@ REJECTS_MISSING(multi_press);
 REJECTS_MISSING(move_press_reverses);
 REJECTS_MISSING(stop_press_reversed);
 REJECTS_MISSING(own_stop_ruled_out);
+REJECTS_MISSING(repeats_unanswered);
+REJECTS_MISSING(plain_close_asked);
+REJECTS_MISSING(close_warns);
 REJECTS_MISSING(stop_starts_door);
 REJECTS_MISSING(turn_after_unanswered_stop);
 REJECTS_MISSING(direction_intended);
@@ -142,6 +148,11 @@ REJECTS(
     StopPressNotBool, "stop_press_reversed() must return bool",
     static int stop_press_reversed(auto &, DoorState, DoorPending) { return 0; });
 REJECTS(OwnStopNotBool, "own_stop_ruled_out() must return bool", static int own_stop_ruled_out(auto &) { return 0; });
+REJECTS(RepeatsNotBool, "repeats_unanswered() must return bool", static int repeats_unanswered(auto &) { return 0; });
+REJECTS(
+    PlainCloseWrongResult, "plain_close_asked() must return void",
+    static bool plain_close_asked(auto &) { return false; });
+REJECTS(CloseWarnsNotBool, "close_warns() must return bool", static int close_warns(auto &) { return 0; });
 REJECTS(StopStartsNotBool, "stop_starts_door() must return bool", static int stop_starts_door(auto &) { return 0; });
 REJECTS(
     TurnAfterStopNotBool, "turn_after_unanswered_stop() must return bool",
@@ -193,6 +204,14 @@ REJECTS(
 REJECTS(
     OwnStopExtraArg, "own_stop_ruled_out() must take only the door",
     static bool own_stop_ruled_out(auto &, DoorPending) { return false; });
+REJECTS(
+    RepeatsExtraArg, "repeats_unanswered() must take only the door",
+    static bool repeats_unanswered(auto &, DoorPending) { return false; });
+REJECTS(PlainCloseExtraArg, "plain_close_asked() must take only the door",
+        static void plain_close_asked(auto &, DoorPending){});
+REJECTS(
+    CloseWarnsExtraArg, "close_warns() must take only the door",
+    static bool close_warns(auto &, DoorPending) { return false; });
 REJECTS(
     StopStartsExtraArg, "stop_starts_door() must take only the door",
     static bool stop_starts_door(auto &, DoorPending) { return false; });
@@ -321,6 +340,9 @@ REJECTS(
     StopPressNotStatic, "stop_press_reversed() must be static",
     bool stop_press_reversed(auto &, DoorState, DoorPending) { return false; });
 REJECTS(OwnStopNotStatic, "own_stop_ruled_out() must be static", bool own_stop_ruled_out(auto &) { return false; });
+REJECTS(RepeatsNotStatic, "repeats_unanswered() must be static", bool repeats_unanswered(auto &) { return false; });
+REJECTS(PlainCloseNotStatic, "plain_close_asked() must be static", void plain_close_asked(auto &){});
+REJECTS(CloseWarnsNotStatic, "close_warns() must be static", bool close_warns(auto &) { return false; });
 REJECTS(StopStartsNotStatic, "stop_starts_door() must be static", bool stop_starts_door(auto &) { return false; });
 REJECTS(
     TurnAfterStopNotStatic, "turn_after_unanswered_stop() must be static",
