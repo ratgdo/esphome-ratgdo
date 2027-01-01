@@ -81,7 +81,7 @@ Useful entry points:
 
 | Path                                            | What                                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which observables have a subscriber               |
+| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which hub values an entity shows                  |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
 | `components/ratgdo/door_control.cpp`            | compiles `DoorControl`, `DoorEncoder` and the protocols' code they call (their `_impl.h` files) once, for `RATGDOComponent` |
@@ -127,7 +127,6 @@ Useful entry points:
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte or during a dry contact press, with timer1's non-maskable interrupt; compiled only there |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
-| `components/ratgdo/publishers.h`                | declares the functions the generated code defines and the hub calls: one per hub value, and the entities' setup and config dump |
 | `components/ratgdo/ratgdo_state.h`             | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
 | `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |
 | `components/ratgdo/macros.h`                    | `ENUM` and `ENUM_SPARSE`: an enum with its conversion from a number and its names for the log |
@@ -181,8 +180,8 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 A hub value is a `SingleObservable<T, Observed, Publish>`: the
 value alone, with no pointer to what gets its changes. `Publish` is
-the value's generated function, `publish_<name>()`, which
-`publishers.h` declares. `Observed` comes from a
+the value's generated function, `publish_<name>()`, declared in the
+same header under the same `#if`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0, the function does not exist and nothing calls it.
 
@@ -194,13 +193,11 @@ A `SingleObservable` delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, declare its function
-in `publishers.h`, use the define and the function where
+and use it and the define where
 the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
 rolling code counter's is in `secplus2.h`) and feed its entities
 through an `ObservingPublisher`.
-A plain `cg.HubFunction` does not work for such a value: the hub
-has no `set_<name>_publisher()`, so the build fails. In an item,
-name entities and the hub with `parent_ref()`: the function is in
+In an item, name entities and the hub with `parent_ref()`: the function is in
 the `ratgdo` namespace, whose names hide plain IDs.
 
 `door_state` reaches the cover and the vehicle sensors through
@@ -626,9 +623,8 @@ or rename one, change the file, the symlink and the matrix in
 - Do not add `RATGDO_USE_ENCODER` or encoder code there or to the hub
   (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
   `HubEncoder` (same section).
-- Do not subscribe a platform to an optional observable except
-  through an `ObservingPublisher` (`components/ratgdo/__init__.py`);
-  the C++ side is sized from it.
+- Do not show a hub value in an entity except through an
+  `ObservingPublisher` (`components/ratgdo/__init__.py`).
 - Do not add a new top-level YAML without its file in `static/`
   and its entry in the `firmware` matrix (see _Web Installer and
   `static/`_ above). Mark it `main_only` there when the PR's other

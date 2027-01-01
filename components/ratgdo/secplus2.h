@@ -8,7 +8,6 @@
 
 #include "common.h"
 #include "observable.h"
-#include "publishers.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
@@ -17,8 +16,10 @@
 #include "secplus_uart.h"
 
 namespace esphome::ratgdo {
+// The generated function that gets rolling_code_counter_ (ObservingPublisher in __init__.py)
+void publish_rolling_code_counter(uint32_t value);
 class RATGDOComponent;
-}
+}  // namespace esphome::ratgdo
 
 namespace esphome::ratgdo::secplus2 {
 
@@ -78,8 +79,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   // 4-byte members
   uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits, but for LIGHT
   uint32_t last_status_ms_{0};
-
-  // Larger structures
   SingleObservable<uint32_t, RATGDO_ROLLING_CODE_COUNTER_OBSERVED, publish_rolling_code_counter> rolling_code_counter_{
       0};
 };

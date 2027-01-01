@@ -7,7 +7,6 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/preferences.h"
 #include "observable.h"
-#include "publishers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -20,6 +19,9 @@ template<bool FITTED> class HubEncoder {
  public:
   float door_start_position{DOOR_POSITION_UNKNOWN};
 };
+
+// The generated function that gets manually_operated_state (ObservingPublisher in __init__.py)
+void publish_manually_operated_state(ManuallyOperatedState state);
 
 // What DoorEncoder keeps in the hub: a member in DoorEncoder or DoorControl costs flash in every call, as their
 // this pointer is then no longer the component's

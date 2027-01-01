@@ -186,19 +186,9 @@ def test_the_beeper_rejects_an_id_that_is_no_rtttl(
 def test_the_beeper_requests_the_rtttl_callback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ESPHome 2027.1.0 and later have a function for it; the define is left to rtttl."""
+    """The define is left to rtttl."""
     request = Mock()
-    monkeypatch.setattr(
-        rtttl, "request_finished_playback_listener", request, raising=False
-    )
+    monkeypatch.setattr(rtttl, "request_finished_playback_listener", request)
     _generate(tmp_path, "motion")
     request.assert_called_once_with()
     assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" not in defines()
-
-
-def test_the_beeper_sets_the_rtttl_define_before_2027_1(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delattr(rtttl, "request_finished_playback_listener", raising=False)
-    _generate(tmp_path, "motion")
-    assert "USE_RTTTL_FINISHED_PLAYBACK_CALLBACK" in defines()

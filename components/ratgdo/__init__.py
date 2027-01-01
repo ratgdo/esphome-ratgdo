@@ -48,7 +48,7 @@ ratgdo_ns = cg.esphome_ns.namespace("ratgdo")
 RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 
 
-# The names of the hub values with a subscriber, for one run of ESPHome
+# The names of the hub values an entity shows, for one run of ESPHome
 _observed = core_data_accessor(DOMAIN, set[str])
 
 
@@ -93,7 +93,7 @@ OPTIONAL_OBSERVABLES = (
 
 
 class ObservingPublisher(cg.HubFunction):
-    """The generated publish_<name>() the hub calls with a new value of ``name`` (publishers.h). An item
+    """The generated publish_<name>() the hub calls with a new value of ``name``. An item
     added to it marks the value as observed."""
 
     def __init__(
@@ -126,7 +126,7 @@ DOOR_STATE_PUBLISHER = ObservingPublisher("door_state", DoorState)
 ObstructionState = ratgdo_ns.enum("ObstructionState", is_class=True)
 OBSTRUCTION_STATE_PUBLISHER = ObservingPublisher("obstruction_state", ObstructionState)
 
-# Shared by every entity that shows ttc_state, so it needs one subscriber. Security+ 2.0 only.
+# Shared by every entity that shows ttc_state, so one generated function. Security+ 2.0 only.
 TtcState = ratgdo_ns.enum("TtcState", is_class=True)
 TTC_STATE_PUBLISHER = ObservingPublisher("ttc_state", TtcState)
 # The same for ttc_limit and ttc_countdown
@@ -135,7 +135,6 @@ TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value"
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
-# generated function
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
 VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
     "vehicle_arriving_state", VehicleArrivingState
@@ -166,8 +165,8 @@ def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
 
 
 @coroutine_with_priority(CoroPriority.FINAL)
-async def _emit_subscriber_defines() -> None:
-    """Emit which observables have a subscriber, once all children registered."""
+async def _emit_observed_defines() -> None:
+    """Emit which hub values an entity shows, once all children registered."""
     observed = _observed()
     for name in OPTIONAL_OBSERVABLES:
         cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in observed))
@@ -798,7 +797,7 @@ async def to_code(config: ConfigType) -> None:
         )
 
     # Emit the observables' defines after all children register
-    CORE.add_job(_emit_subscriber_defines)
+    CORE.add_job(_emit_observed_defines)
 
     # The options are accepted on Security+ too, which has no use for them
     if config[CONF_PROTOCOL] == PROTOCOL_DRYCONTACT:

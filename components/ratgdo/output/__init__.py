@@ -44,11 +44,7 @@ async def to_code(config: ConfigType) -> None:
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
     await cg.add_variable(var.set_rtttl, config[CONF_RTTTL])
-    # rtttl only compiles its callback in on request; before ESPHome 2027.1.0 that takes its define
-    if hasattr(rtttl, "request_finished_playback_listener"):
-        rtttl.request_finished_playback_listener()
-    else:
-        cg.add_define("USE_RTTTL_FINISHED_PLAYBACK_CALLBACK")
+    rtttl.request_finished_playback_listener()  # compiled in only on request
     # Played from flash, with no copy in RAM
     song = cg.FlashStringLiteral(config[CONF_SONG])
     cg.add(var.set_song(cg.StructInitializer(StaticSong, ("rtttl", song))))

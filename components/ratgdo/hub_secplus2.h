@@ -3,7 +3,6 @@
 #include "esphome/core/defines.h"
 #include "esphome/core/helpers.h"
 #include "observable.h"
-#include "publishers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -13,6 +12,21 @@ namespace esphome::ratgdo {
 // The hub's values that only Security+ 2.0 reports, a base of RATGDOComponent. Empty for the other protocols, whose
 // entities for them are refused (type_requirements() in __init__.py)
 #ifdef PROTOCOL_SECPLUSV2
+
+// The generated functions that get the values below (ObservingPublisher in __init__.py)
+void publish_openings(uint16_t value);
+void publish_paired_total(uint8_t value);
+void publish_paired_remotes(uint8_t value);
+void publish_paired_keypads(uint8_t value);
+void publish_paired_wall_controls(uint8_t value);
+void publish_paired_accessories(uint8_t value);
+void publish_light_button_state(ButtonState state);
+void publish_close_refused(CloseRefusedState state);
+void publish_learn_state(LearnState state);
+void publish_ttc_state(TtcState state);
+void publish_battery_state(BatteryState state);
+void publish_ttc_limit(uint16_t value);
+void publish_ttc_countdown(uint16_t value);
 
 class HubSecplus2 {
  public:

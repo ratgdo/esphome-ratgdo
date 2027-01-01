@@ -2,7 +2,6 @@
 
 #include "esphome/core/defines.h"
 #include "observable.h"
-#include "publishers.h"
 #include "ratgdo_state.h"
 
 #include <bitset>
@@ -15,6 +14,11 @@ namespace esphome::ratgdo {
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 
 class RATGDOComponent;
+
+// The generated functions that get the values below (ObservingPublisher in __init__.py)
+void publish_vehicle_detected_state(VehicleDetectedState state);
+void publish_vehicle_arriving_state(VehicleArrivingState state);
+void publish_vehicle_leaving_state(VehicleLeavingState state);
 
 class HubVehicle {
  public:

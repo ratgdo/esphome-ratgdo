@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, defines, generate_cpp, publisher_body
 
 SELECT_YAML = """
 select:
@@ -34,12 +34,14 @@ def test_select_calls(tmp_path: Path) -> None:
     """The select hands its index to the hub, and the limit and state publishers update it."""
     main = generate_cpp(tmp_path, HUB_YAML + SELECT_YAML)
     assert "::hub->set_ttc_limit_option(index);" in main
-    assert "void ratgdo::publish_ttc_limit(uint16_t esphome__arg_value) {" in main
     assert (
-        "void ratgdo::publish_ttc_state(ratgdo::TtcState esphome__arg_state) {" in main
+        "ratgdo::publish_ttc_limit_option(::ttc_select, ::hub, true);"
+        in publisher_body(main, "ttc_limit")
     )
-    assert "ratgdo::publish_ttc_limit_option(::ttc_select, ::hub, true);" in main
-    assert "ratgdo::publish_ttc_limit_option(::ttc_select, ::hub, false);" in main
+    assert (
+        "ratgdo::publish_ttc_limit_option(::ttc_select, ::hub, false);"
+        in publisher_body(main, "ttc_state")
+    )
     assert (
         'static constexpr const char * select_options[] PROGMEM = {"Off", "1 min", '
         '"5 min", "10 min", "15 min", "20 min", "30 min", "60 min", "90 min", "Other"};'
@@ -48,17 +50,18 @@ def test_select_calls(tmp_path: Path) -> None:
 
 def test_limit_sensor_calls(tmp_path: Path) -> None:
     main = generate_cpp(tmp_path, HUB_YAML + SENSOR_YAML)
-    assert "void ratgdo::publish_ttc_limit(uint16_t esphome__arg_value) {" in main
     assert (
         "::ttc_limit_sensor->publish_state(ratgdo::ttc_seconds_float(esphome__arg_value));"
-        in main
+        in publisher_body(main, "ttc_limit")
     )
 
 
 def test_close_at_calls(tmp_path: Path) -> None:
     main = generate_cpp(tmp_path, HUB_YAML + CLOSE_AT_YAML)
-    assert "void ratgdo::publish_ttc_countdown(uint16_t esphome__arg_value) {" in main
-    assert "ratgdo::publish_ttc_close_at(::close_at, esphome__arg_value);" in main
+    assert (
+        "ratgdo::publish_ttc_close_at(::close_at, esphome__arg_value);"
+        in publisher_body(main, "ttc_countdown")
+    )
 
 
 @pytest.mark.parametrize(

@@ -27,7 +27,6 @@
 #include "macros.h"
 #include "observable.h"
 #include "obstruction_input.h"
-#include "publishers.h"
 #include "ratgdo_state.h"
 #include "short_time.h"
 
@@ -53,6 +52,33 @@ using ProtocolImpl = dry_contact::DryContact;
 #endif
 
 namespace esphome::ratgdo {
+
+// The generated functions that get the values below (ObservingPublisher in __init__.py)
+void publish_door_state(DoorState state);
+void publish_obstruction_state(ObstructionState state);
+void publish_button_state(ButtonState state);
+void publish_light_state(LightState state);
+void publish_lock_state(LockState state);
+void publish_motion_state(MotionState state);
+void publish_motor_state(MotorState state);
+void publish_door_action_delayed(DoorActionDelayed state);
+void publish_opening_duration(float value);
+void publish_closing_duration(float value);
+#ifdef RATGDO_USE_DISTANCE_SENSOR
+void publish_distance(int16_t value);
+#endif
+#ifndef PROTOCOL_SECPLUSV2
+// Its number is accepted on Security+ 1.0 too, where nothing calls it
+void publish_rolling_code_counter(uint32_t value);
+#endif
+#ifdef RATGDO_USE_ENTITY_SETUP
+// Generated too: the first states of some entities
+void setup_entities();
+#endif
+#ifdef RATGDO_USE_ENTITY_DUMP
+// Generated too: the config of the entities
+void dump_entities(const char *log_tag);
+#endif
 
 class RATGDOComponent;
 static_assert(DoorProtocolContract<ProtocolImpl, RATGDOComponent>,
@@ -93,10 +119,8 @@ class RATGDOComponent : public Component,
 
   // The observables first: DoorControl uses them most, and those near the start of the component take less flash
 
-  // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
-  // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
+  // RATGDO_*_OBSERVED is 1 only when codegen saw an entity for the value (OPTIONAL_OBSERVABLES in __init__.py)
   SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED, publish_door_state> door_state{DoorState::UNKNOWN};
-  // Those most boards show, then those they do not, which are one or two bytes and share words
   SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED, publish_obstruction_state> obstruction_state{
       ObstructionState::UNKNOWN};
   SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED, publish_button_state> button_state{ButtonState::UNKNOWN};
@@ -106,15 +130,14 @@ class RATGDOComponent : public Component,
   SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED, publish_motor_state> motor_state{MotorState::UNKNOWN};
   SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED, publish_door_action_delayed>
       door_action_delayed{DoorActionDelayed::NO};
-
-  SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED, publish_opening_duration> opening_duration{0};
-  SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED, publish_closing_duration> closing_duration{0};
-
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED, publish_distance> last_distance_measurement{0};
 #endif
 
-  float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
+  SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED, publish_opening_duration> opening_duration{0};
+  SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED, publish_closing_duration> closing_duration{0};
+
+  float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also calls publish_door_state()
 
   uint32_t door_start_moving{0};  // when the move under way began; 0 when none is timed (move_timed_())
 

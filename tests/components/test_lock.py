@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, dump_call, generate_cpp
+from .conftest import HUB_YAML, defines, dump_call, generate_cpp, publisher_body
 
 LOCK_YAML = """
 lock:
@@ -18,10 +18,9 @@ def test_lock_calls(tmp_path: Path) -> None:
     """The hub's generated publisher and dump call publish_lock_state() and log_entity_header()."""
     main = generate_cpp(tmp_path, HUB_YAML + LOCK_YAML)
     assert (
-        "void ratgdo::publish_lock_state(ratgdo::LockState esphome__arg_state) {"
-        in main
+        "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);"
+        in publisher_body(main, "lock_state")
     )
-    assert "ratgdo::publish_lock_state(::door_lock, esphome__arg_state);" in main
     assert dump_call("log_entity_header", "Lock", "door_lock") in main
 
 
