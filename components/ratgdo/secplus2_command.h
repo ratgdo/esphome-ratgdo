@@ -73,15 +73,20 @@ struct Command {
 };
 static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
 
-// A door command is a button press then its release: byte1 says which, byte2 is always 1
+// A door command is a button press then its release: byte1 says which. Byte2 is 1 in both for a command that
+// acts at once. With 0 in both, the opener sounds a warning and flashes its light before it closes the door (a CLOSE
+// only; not tried with the others)
 static constexpr uint8_t DOOR_BUTTON_PRESSED = 1;
 static constexpr uint8_t DOOR_BUTTON_RELEASED = 0;
-static constexpr uint8_t DOOR_ACTION_BYTE2 = 1;
-inline Command door_press(DoorAction action) {
-  return Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), DOOR_BUTTON_PRESSED, DOOR_ACTION_BYTE2);
+static constexpr uint8_t DOOR_AT_ONCE = 1;
+static constexpr uint8_t DOOR_AFTER_WARNING = 0;
+inline Command door_press(DoorAction action, bool warns = false) {
+  return Command(CommandType::DOOR_ACTION, static_cast<uint8_t>(action), DOOR_BUTTON_PRESSED,
+                 warns ? DOOR_AFTER_WARNING : DOOR_AT_ONCE);
 }
-inline Command door_release(uint8_t action_nibble) {
-  return Command(CommandType::DOOR_ACTION, action_nibble, DOOR_BUTTON_RELEASED, DOOR_ACTION_BYTE2);
+inline Command door_release(uint8_t action_nibble, bool warns) {
+  return Command(CommandType::DOOR_ACTION, action_nibble, DOOR_BUTTON_RELEASED,
+                 warns ? DOOR_AFTER_WARNING : DOOR_AT_ONCE);
 }
 inline bool Command::is_door_press() const {
   return this->type() == CommandType::DOOR_ACTION && this->byte1 == DOOR_BUTTON_PRESSED;

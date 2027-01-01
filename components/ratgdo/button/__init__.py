@@ -13,6 +13,7 @@ TYPES = {
     "query_openings": "query_openings()",
     "sync": "sync()",
     "toggle_door": "door_toggle()",
+    "close_with_warning": "door_close_with_warning()",
     "reset_encoder_calibration": "reset_encoder_calibration()",
 }
 
@@ -26,7 +27,7 @@ FINAL_VALIDATE_SCHEMA = type_requirements(
     "button",
     # Security+ 1.0 sends nothing for it, but its base YAMLs have this button
     secplus={"query_status"},
-    secplusv2={"query_openings"},
+    secplusv2={"close_with_warning", "query_openings"},
     encoder={"reset_encoder_calibration"},
 )
 

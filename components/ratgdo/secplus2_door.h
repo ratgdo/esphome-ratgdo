@@ -36,6 +36,11 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // The nibble names the state: 1 on or locked, 0 off or unlocked
   void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
+  // A Close that the opener warns of first
+  void close_with_warning() {
+    this->close_warns_ = true;
+    this->parent_()->run_close_();
+  }
 
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
   // here say why this protocol's answer differs
@@ -49,6 +54,20 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // How long a press counts as unanswered (press_unanswered(), secplus_door.h): a press and a STOP
   // behind it take up to 2.2 s
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2500;
+  // The same for a CLOSE the opener warns of first: it reports CLOSING 8.8 to 9.6 s after the press. Until then the
+  // door reads OPEN, with nothing to tell that it is about to close: a Stop has to go out, which ends the warning and
+  // leaves the door open, and a second Close must not, as the opener takes it for a Stop too
+  static constexpr uint32_t CLOSE_WARNING_MS = 12000;
+  uint32_t press_answer_wait_ms() const {
+    return this->tx_flags_.press_warns ? CLOSE_WARNING_MS : PRESS_ANSWER_WAIT_MS;
+  }
+  // Not a CLOSE during its warning
+  template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
+  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.close_warns_ = false; }
+  // Not the CLOSE of a move to a position
+  template<typename Door> static bool close_warns(Door &door) {
+    return door.protocol_.close_warns_ && !door.flags_.move_to_position;
+  }
   // The opener reports a move by itself, about when it starts
   static constexpr uint32_t REPORT_WAIT_MS = 500;
   // Past the STOP's answer window
@@ -155,7 +174,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // (#58). One that did stop, its report late or lost, opens on the TOGGLE as well, as it closed last
   template<typename Door> static DoorAction door_press_due(Door &door, DoorAction action);
   // A door press went out, recorded until a report answers it. action is the one queued, before door_press_due()
-  template<typename Door> static void door_press_sent(Door &door, DoorAction action, uint32_t now);
+  template<typename Door> static void door_press_sent(Door &door, DoorAction action, bool warns, uint32_t now);
   // Reads the status END_REPORT_WAIT_S after the door should have reached `end` (after_s from now), unless
   // it shows it by then: the report may be lost
   template<typename Door> static void read_status_unless_at(Door &door, DoorState end, float after_s);
