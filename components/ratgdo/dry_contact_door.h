@@ -56,7 +56,7 @@ using DryContactSource = std::conditional_t<ENCODER_FITTED, DryContactEncoder, D
 // that derives from this one (CRTP): DryContact on the device. The definitions are in
 // dry_contact_door_impl.h, compiled once in dry_contact.cpp, and those DoorControl needs in
 // dry_contact_presses_impl.h, compiled by door_control.cpp. The pins live in Host.
-template<typename Host> class DryContactDoor : public DryContactSource {
+template<typename Host> class DryContactDoor : public DryContactSource, public NoCloseWarning {
   friend DryContactSource;
 
  public:
@@ -102,6 +102,7 @@ template<typename Host> class DryContactDoor : public DryContactSource {
     return state == DoorState::CLOSED || (door.moving_(state) && !door.protocol_.closes_without_sensors());
   }
   static constexpr bool STOP_WAIT_FROM_SEND = false;
+  template<typename Door> static constexpr bool repeats_unanswered(Door &) { return false; }
   // No opener reports: how long the count moves before a door at rest counts as moving
   static constexpr uint32_t REPORT_WAIT_MS = 500;
   // The STOP pulse has settled by then
