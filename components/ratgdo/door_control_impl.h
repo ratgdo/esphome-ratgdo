@@ -301,7 +301,7 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   if (pending == DoorPending::OPEN) {
     this->door_open();
   } else if (!retries || pending == DoorPending::CLOSE) {
-    this->door_close();  // with its TOGGLE fallback and direction tracking
+    this->run_close_();  // with its TOGGLE fallback and direction tracking
   } else {
     this->door_action(action);  // the retry is sent once, with no direction to correct
   }
@@ -349,7 +349,14 @@ template<typename Host> void DoorControl<Host>::drop_delayed_close_() {
 
 template<typename Host> void DoorControl<Host>::send_or_hold_back_(DoorAction action, bool closes) {
   auto &host = *this->host_();
-  if (host.closing_delay_ != 0 && (closes || (action == DoorAction::TOGGLE && *host.door_state != DoorState::CLOSED))) {
+  // Not a Close that the opener warns of itself, nor a Toggle while the door is about to close but reads at rest: it
+  // has to go out before the door moves
+  const DoorState shown = *host.door_state;
+  const bool held_back = closes
+                             ? !protocol_t<Host>::close_warns(host)
+                             : action == DoorAction::TOGGLE && shown != DoorState::CLOSED &&
+                                   (shown == DoorState::CLOSING || this->effective_door_state() != DoorState::CLOSING);
+  if (host.closing_delay_ != 0 && held_back) {
     const uint32_t delay_s = host.closing_delay_;
     host.door_action_delayed = DoorActionDelayed::YES;
     host.close_delayed_s_ = closes ? delay_s : 0;
@@ -412,11 +419,16 @@ template<typename Host> DoorAction DoorControl<Host>::close_action_() {
 }
 
 template<typename Host> void DoorControl<Host>::door_close() {
+  protocol_t<Host>::plain_close_asked(*this->host_());
+  this->run_close_();
+}
+
+template<typename Host> void DoorControl<Host>::run_close_() {
   auto &host = *this->host_();
   if (this->command_blocked_(DoorAction::CLOSE)) {
     return;
   }
-  if (this->close_keeps_countdown_()) {
+  if (!protocol_t<Host>::close_warns(host) && this->close_keeps_countdown_()) {
     ESP_LOGD(TAG, "Close already waits");
     protocol_t<Host>::direction_intended(host, -1);  // a stop since the first Close ended its intent
     return;
@@ -583,9 +595,9 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, where the opener's report would have answered it
   bool stop_first = this->moving_(state);
-  if constexpr (protocol_t<Host>::STOP_WAIT_FROM_SEND) {
-    const bool again = !there && state != *host.door_state && state == way_for(delta > 0);
-    stop_first = stop_first && !again;
+  if (!there && state != *host.door_state && state == way_for(delta > 0) &&
+      protocol_t<Host>::repeats_unanswered(host)) {
+    stop_first = false;
   }
   if (stop_first || this->door_command_pending()) {
     host.door_pending_position_ = position;
