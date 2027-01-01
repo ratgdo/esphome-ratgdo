@@ -9,7 +9,14 @@ import pytest
 
 from components.ratgdo import validate_protocol
 
-from .conftest import ENCODER_YAML, HUB_YAML, LIMIT_SWITCHES, defines, generate_cpp
+from .conftest import (
+    ENCODER_YAML,
+    HUB_YAML,
+    LIMIT_SWITCHES,
+    assert_hub_calls,
+    defines,
+    generate_cpp,
+)
 
 NOT_BOTH = "cannot use limit switch sensors and encoder_sensor"
 ONE_OF_THEM = "requires either both"
@@ -129,3 +136,9 @@ def test_the_hub_compiles_in_the_encoder(tmp_path: Path) -> None:
 def test_without_an_encoder_its_code_is_left_out(tmp_path: Path) -> None:
     generate_cpp(tmp_path, HUB_YAML)
     assert "RATGDO_USE_ENCODER" not in defines()
+
+
+def test_the_hub_loads_the_calibration_and_dumps_the_encoder(tmp_path: Path) -> None:
+    main = generate_cpp(tmp_path, HUB_YAML + "  protocol: drycontact\n" + ENCODER_YAML)
+    call = "::hub->setup_encoder_sensor(::encoder);"
+    assert_hub_calls(main, call, "encoder", "log_sensor", "Encoder")

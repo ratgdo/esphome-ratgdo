@@ -46,9 +46,7 @@ inline constexpr bool ENCODER_FITTED = true;
 // door_encoder_impl.h, compiled once in door_control.cpp.
 template<typename Host> class DoorEncoder : public DoorHost<Host> {
  public:
-  // From the generated code, before any setup(); loads nothing
-  void set_encoder_sensor(esphome::sensor::Sensor *s);
-  // From the encoder sensor's setup(): loads the saved calibration
+  // From the hub's setup(), with its encoder sensor: loads the saved calibration
   void setup_encoder_sensor(esphome::sensor::Sensor *s);
   void encoder_received(DoorState door_state);
   void reset_encoder_calibration();

@@ -2,7 +2,7 @@
 
 namespace {
 // Reaches the switch's preference
-struct ReverseSwitch : esphome::ratgdo::RATGDOSwitch {
+struct ReverseSwitch : esphome::ratgdo::RATGDOReverseEncoderSwitch {
   static constexpr auto PREF = &ReverseSwitch::pref_;
 };
 }  // namespace

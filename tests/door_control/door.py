@@ -20,7 +20,13 @@ from tests.host_build import COMPONENT, build_library
 HERE = Path(__file__).resolve().parent
 # The installed esphome package's core files the tests build with
 ESPHOME_CORE = Path(esphome.__file__).resolve().parent / "core"
-ESPHOME_REAL = ("progmem.h", "time.h", "time_utc.h", "time.cpp")
+ESPHOME_REAL = (
+    "preferences_rtc.h",
+    "progmem.h",
+    "time.h",
+    "time_utc.h",
+    "time.cpp",
+)
 
 # Build variants: the switches a board YAML selects
 DRYCONTACT_ENC = ["-DPROTOCOL_DRYCONTACT", "-DRATGDO_USE_ENCODER"]
@@ -162,13 +168,11 @@ DRYCONTACT_ONLY = {
 ENCODER_ONLY = {
     "de_sync",
     "dc_load_calibration",
-    "de_set_encoder_sensor",
     "de_setup_encoder_sensor",
     "pr_new_flash",
     "pr_reboot",
     "pr_setup_complete",
-    "pr_loads",
-    "pr_words_taken",
+    "pr_take_words",
     "pr_word",
     "pr_other_value",
     "pr_save_other_value",
@@ -417,13 +421,11 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "de_sync": ([h], None),
         "de_loop": ([h], None),
         "de_wire": ([h, h], None),
-        "de_set_encoder_sensor": ([h], None),
         "de_setup_encoder_sensor": ([h], None),
-        "pr_new_flash": ([ctypes.c_int], None),
+        "pr_new_flash": ([], None),
         "pr_reboot": ([], None),
         "pr_setup_complete": ([], None),
-        "pr_loads": ([], ctypes.c_int),
-        "pr_words_taken": ([], ctypes.c_int),
+        "pr_take_words": ([ctypes.c_int], None),
         "pr_word": ([ctypes.c_int], ctypes.c_uint32),
         "pr_other_value": ([], ctypes.c_uint32),
         "pr_save_other_value": ([ctypes.c_uint32], None),

@@ -20,23 +20,6 @@ namespace esphome::ratgdo {
 // where the door sat: a door settling a step at an end, and back, has not moved
 static constexpr int16_t ENC_MOTION_MIN_STEPS = 2;
 
-// Each call takes a slot of its own on ESP8266
-static ESPPreferenceObject make_encoder_preference() {
-  // fnv1_hash() of the name, at compile time so that ESP8266 keeps no copy of it in RAM. The assert guards the
-  // key: with another one the saved calibration is lost
-  static constexpr uint32_t KEY = fnv1_hash_extend(FNV1_OFFSET_BASIS, "ratgdo_encoder");
-  static_assert(KEY == 0x5695e3f7);
-  return global_preferences->make_preference<RATGDOEncoderSettings>(KEY);
-}
-
-template<typename Host> void DoorEncoder<Host>::set_encoder_sensor(esphome::sensor::Sensor *s) {
-  this->host_()->encoder_sensor_ = s;
-  // Only to take its slot, so that no value saved after it moves. Saves go to setup_encoder_sensor()'s
-  // preference, so this one is never loaded: from ESPHome 2027.1.0 a load looks for the value in every
-  // slot and moves it to its own, which would leave an old copy here for a later update to find
-  make_encoder_preference();
-}
-
 template<typename Host> void DoorEncoder<Host>::encoder_calibration_loaded(const RATGDOEncoderSettings &saved) {
   auto &host = *this->host_();
   host.encoder_.load(saved);
@@ -45,9 +28,13 @@ template<typename Host> void DoorEncoder<Host>::encoder_calibration_loaded(const
 }
 
 template<typename Host> void DoorEncoder<Host>::setup_encoder_sensor(esphome::sensor::Sensor *s) {
+  // fnv1_hash() of the name, at compile time so that ESP8266 keeps no copy of it in RAM. The assert guards the
+  // key: with another one the saved calibration is lost
+  static constexpr uint32_t KEY = fnv1_hash_extend(FNV1_OFFSET_BASIS, "ratgdo_encoder");
+  static_assert(KEY == 0x5695e3f7);
   auto &encoder = this->host_()->encoder_;
   this->host_()->encoder_sensor_ = s;
-  this->host_()->encoder_pref_ = make_encoder_preference();
+  this->host_()->encoder_pref_ = global_preferences->make_preference<RATGDOEncoderSettings>(KEY);
   RATGDOEncoderSettings saved;
   if (this->host_()->encoder_pref_.load(&saved)) {
     this->encoder_calibration_loaded(saved);

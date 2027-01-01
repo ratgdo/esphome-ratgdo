@@ -20,6 +20,9 @@ template<bool FITTED> class HubEncoder {
   float door_start_position{DOOR_POSITION_UNKNOWN};
 };
 
+// The name sensor/__init__.py gives the encoder sensor, so that the hub's encoder_sensor takes no other
+using RATGDOEncoderSensor = sensor::Sensor;
+
 // The generated function that gets manually_operated_state (ObservingPublisher in __init__.py)
 void publish_manually_operated_state(ManuallyOperatedState state);
 

@@ -167,8 +167,13 @@ def setup_body(main: str) -> str:
 
 
 def assert_hub_runs(main: str, var: str, log_fn: str, label: str) -> None:
-    """The hub sets the entity up and prints its config: it is no component."""
-    assert f"::{var}->setup();" in setup_body(main)
+    """The hub calls the entity's setup() and prints its config: it is no component."""
+    assert_hub_calls(main, f"::{var}->setup();", var, log_fn, label)
+
+
+def assert_hub_calls(main: str, call: str, var: str, log_fn: str, label: str) -> None:
+    """As assert_hub_runs(), with what the hub's setup() calls."""
+    assert call in setup_body(main)
     assert dump_call(log_fn, label, var) in main
     assert f"App.register_component_({var}" not in main
 

@@ -1337,14 +1337,13 @@ static esphome::ratgdo::RATGDOEncoderSettings settings(int min, int max, int las
 void dc_load_calibration(FakeHost *h, int min, int max, int last, int min_cal, int max_cal) {
   h->encoder_calibration_loaded(settings(min, max, last, min_cal, max_cal));
 }
-// The two calls a board makes at boot, and the preferences they use (stubs/esphome/core/preferences.h)
-void de_set_encoder_sensor(FakeHost *h) { h->set_encoder_sensor(&h->sensor_); }
+// At boot, and the preferences it uses (stubs/esphome/core/preferences.h)
 void de_setup_encoder_sensor(FakeHost *h) { h->setup_encoder_sensor(&h->sensor_); }
-void pr_new_flash(int searches) { esphome::preferences_stub = {.searches = searches != 0}; }
+void pr_new_flash() { esphome::preferences_stub = {}; }
 void pr_reboot() { esphome::preferences_stub.reboot(); }
-void pr_setup_complete() { esphome::preferences_stub.setup_complete = true; }
-int pr_loads() { return esphome::preferences_stub.loads; }
-int pr_words_taken() { return static_cast<int>(esphome::preferences_stub.next); }
+void pr_setup_complete() { esphome::App.setup_complete = true; }
+// A preference of this many words, made ahead of ratgdo's
+void pr_take_words(int words) { esphome::preferences_stub.next += words; }
 uint32_t pr_word(int at) { return esphome::preferences_stub.words[at]; }
 // Another component's value: makes its preference and loads it, 0 for none
 static esphome::ESPPreferenceObject g_other_value;

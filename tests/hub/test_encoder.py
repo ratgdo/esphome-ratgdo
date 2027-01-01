@@ -210,7 +210,6 @@ def test_the_reverse_switch_survives_a_restart(library: Path, tmp_path: Path) ->
 
 
 def test_the_led_switch_sets_its_pin(new_door: EncoderDoor) -> None:
-    """Beside the reverse switch, which is the same class."""
     assert not new_door.pin(LED_PIN)
     new_door.command("LED", 1).wait(100)
     assert (new_door.pin(LED_PIN), new_door.shown("LED")) == (True, 1)

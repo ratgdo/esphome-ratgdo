@@ -1,10 +1,8 @@
 """The saved encoder calibration over reboots and updates on an ESP8266, where a saved value's place
-follows the order preferences are made in.
+follows the order preferences are made in, and a load looks for a value that moved.
 
-set_encoder_sensor() and setup_encoder_sensor() each make a preference for it, and only the second is
-saved to. The real functions run against stubs/esphome/core/preferences.h, which loads as ESPHome
-2026.12 does (from the preference's own place) or as 2027.1.0 does (looks for the value everywhere,
-and moves it to that place). A Security+ build saves the encoder's direction too.
+The real setup_encoder_sensor() runs against ESPHome's own search, over the saved words of
+stubs/esphome/core/preferences.h. A Security+ build saves the encoder's direction too.
 """
 
 from __future__ import annotations
@@ -18,6 +16,8 @@ from .door import Door
 
 FLASH_WORDS = 64
 CALIBRATION_WORDS = 3  # the settings' two and a check
+# Releases before ESPHome 2027.1.0 made a second preference for the calibration, never saved to, ahead of it
+OLD_RELEASE = CALIBRATION_WORDS
 # Longer than the stopped watchdog can wait
 AT_REST_MS = 12000
 OTHER_VALUE = 77
@@ -30,9 +30,9 @@ NOTHING = (0, 0, 0, 0, 0, 0)
 class Board:
     """An ESP8266 whose saved values outlive each boot. `door` is the last boot's."""
 
-    def __init__(self, lib: ctypes.CDLL, searches: bool) -> None:
+    def __init__(self, lib: ctypes.CDLL) -> None:
         self.lib = lib
-        lib.pr_new_flash(int(searches))
+        lib.pr_new_flash()
         self.door = Door(lib)
         self.restart()
 
@@ -42,17 +42,14 @@ class Board:
         self.lib.pr_reboot()
         self.door = Door(self.lib)
 
-    def set_encoder_sensor(self) -> None:
-        self.lib.de_set_encoder_sensor(self.door.h)
-
-    def setup_encoder_sensor(self) -> None:
+    def setup(self, words_ahead: int = 0) -> int:
+        """The rest of a boot, with other preferences of so many words made first. Another
+        component's value, made and loaded last, is returned."""
+        self.lib.pr_take_words(words_ahead)
         self.lib.de_setup_encoder_sensor(self.door.h)
-
-    def both_calls(self) -> None:
-        """The rest of a boot."""
-        self.set_encoder_sensor()
-        self.setup_encoder_sensor()
+        other = self.lib.pr_other_value()
         self.lib.pr_setup_complete()
+        return other
 
     def move_and_stop(self, at: tuple[int, int, int, int, int, int]) -> None:
         """The door, its calibration now this one, comes to rest at its count, which saves it."""
@@ -84,83 +81,53 @@ class Board:
 
 
 @pytest.fixture
-def new_board(
-    door_lib: Callable[[str], ctypes.CDLL],
-) -> Iterator[Callable[[bool], Board]]:
-    boards: list[Board] = []
-
-    def make(searches: bool) -> Board:
-        boards.append(Board(door_lib("secplus2_enc"), searches))
-        return boards[-1]
-
-    yield make
-    for board in boards:
-        board.door.close_handle()
-
-
-@pytest.fixture(params=[False, True], ids=["2026.12", "2027.1.0"])
-def board(request: pytest.FixtureRequest, new_board: Callable[[bool], Board]) -> Board:
-    """A board on each of the two ESPHome versions."""
-    return new_board(request.param)
-
-
-def test_an_update_that_moves_the_saved_values_keeps_the_last_calibration(
-    new_board: Callable[[bool], Board],
-) -> None:
-    """2027.1.0 finds what an added preference ahead of ratgdo's moved: the last one saved, not one
-    from before the reboot."""
-    board = new_board(True)
-    board.both_calls()
-    board.move_and_stop(FIRST)
-    board.restart()
-    board.both_calls()
-    board.move_and_stop(LAST)
-
-    board.restart()
-    assert board.lib.pr_other_value() == 0  # the update's new value, made first
-    board.both_calls()
-    assert board.calibration == LAST, board.door.trace()
+def board(door_lib: Callable[[str], ctypes.CDLL]) -> Iterator[Board]:
+    board = Board(door_lib("secplus2_enc"))
+    yield board
+    board.door.close_handle()
 
 
 def test_the_last_calibration_comes_back_after_each_reboot(board: Board) -> None:
-    board.both_calls()
+    board.setup()
     board.move_and_stop(FIRST)
     board.restart()
-    board.both_calls()
+    board.setup()
     assert board.calibration == FIRST, board.door.trace()
     board.move_and_stop(LAST)
     board.restart()
-    board.both_calls()
+    board.setup()
     assert board.calibration == LAST, board.door.trace()
 
 
-def test_the_first_call_neither_reads_nor_writes_its_place(board: Board) -> None:
-    board.both_calls()
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [(OLD_RELEASE, 0), (0, 2), (2, 0)],
+    ids=["from a release before 2027.1.0", "value added", "value removed"],
+)
+def test_an_update_that_moves_the_saved_values_keeps_them(
+    board: Board, before: int, after: int
+) -> None:
+    """The last calibration saved, not one from before the reboot, and the value saved after it."""
+    board.setup(before)
+    board.move_and_stop(FIRST)
+    board.restart()
+    board.setup(before)
+    board.move_and_stop(LAST)
+    board.lib.pr_save_other_value(OTHER_VALUE)
+
+    board.restart()
+    assert board.setup(after) == OTHER_VALUE
+    assert board.calibration == LAST, board.door.trace()
+    board.restart()
+    assert board.setup(after) == OTHER_VALUE
+    assert board.calibration == LAST, board.door.trace()
+
+
+def test_a_save_before_the_load_writes_nothing(board: Board) -> None:
+    board.setup()
     board.move_and_stop(FIRST)
     board.restart()
     saved = board.flash
-    board.set_encoder_sensor()
-    assert board.lib.pr_words_taken() == CALIBRATION_WORDS
-    assert board.lib.pr_loads() == 0
     assert board.calibration == NOTHING, board.door.trace()
-    # A save this early has no preference to go to
     board.lib.dc_reset_calibration(board.door.h)
     assert board.flash == saved
-    # Nor does the second call, or a save after it, leave anything in the first one's place
-    board.setup_encoder_sensor()
-    board.lib.pr_setup_complete()
-    board.move_and_stop(LAST)
-    assert board.flash[:CALIBRATION_WORDS] == [0] * CALIBRATION_WORDS
-
-
-def test_a_value_saved_after_the_calibration_keeps_its_place(board: Board) -> None:
-    """The two calls take two places, as they always have: 2026.12 loses a value that moves."""
-    board.both_calls()
-    assert board.lib.pr_words_taken() == 2 * CALIBRATION_WORDS
-    assert board.lib.pr_other_value() == 0
-    board.lib.pr_save_other_value(OTHER_VALUE)
-    assert board.flash[2 * CALIBRATION_WORDS] == OTHER_VALUE
-    board.move_and_stop(FIRST)
-    board.restart()
-    board.both_calls()
-    assert board.lib.pr_other_value() == OTHER_VALUE
