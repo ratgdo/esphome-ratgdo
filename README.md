@@ -132,7 +132,7 @@ To turn it on, close the door and pick a time in **Auto close time**.
 
 ## Close with warning
 
-With the **Close with warning** button, a Security+ 2.0 opener sounds a warning and flashes its light for about 9 seconds before it closes the door.
+With the **Close with warning** button, a Security+ 2.0 opener gives a warning before it closes the door: it beeps and flashes its light for about 9 seconds. It keeps beeping until the door is closed.
 
 - To call the close off, stop or open the door during the warning. The door shows as open until it moves.
 - If something else ended the warning, such as the wall control, wait 12 seconds after the press before you close the door again. Until then a Close is not sent, and **Toggle door** can close the door at once, without a warning.
