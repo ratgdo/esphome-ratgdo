@@ -73,8 +73,10 @@ sensor:
 number:
   - {platform: ratgdo, type: client_id, name: Client ID}
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+  - {platform: ratgdo, type: closing_delay, name: Closing delay}
 switch:
   - {platform: ratgdo, type: learn, name: Learn}
+  - {platform: ratgdo, type: close_warning_light, name: Close warning light}
   - {platform: ratgdo, type: hold_auto_close, name: Hold}
 select:
   - {platform: ratgdo, type: ttc_limit, name: Auto close time}
@@ -205,6 +207,11 @@ class Opener(Line):
     @property
     def commands(self) -> set[int]:
         return {packet.command for packet in self.received}
+
+    @property
+    def light_commands(self) -> list[int]:
+        """The light commands sent: 1 on, 0 off."""
+        return [packet.nibble for packet in self.received if packet.command == LIGHT]
 
     def heard(self, data: bytes) -> None:
         for start in range(0, len(data), PACKET_LENGTH):
@@ -395,7 +402,7 @@ def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> Non
     opener.put(opener.wire(Packet(STATUS, CLOSED, BEAM_CLEAR), OPENER_ID))
     # The packet takes 20 ms; the hub has read it, and the light shows it in the next loop
     opener.wait(21).command("Light").wait(1500)
-    assert [p.nibble for p in opener.received if p.command == LIGHT] == [1]
+    assert opener.light_commands == [1]
     assert opener.shown("Light") == 1
 
 
@@ -922,3 +929,90 @@ def test_a_line_busy_for_10_seconds_drops_the_commands(opener: Opener) -> None:
     opener.received.clear()
     opener.line_busy().command("Lock").wait(11_000)
     assert LOCK not in opener.line_busy(False).wait(1000).commands
+
+
+DELAY_S = 7  # for six changes of the light, one a second
+
+
+@pytest.fixture
+def warning(opener: Opener) -> Opener:
+    """The door is open, the light off, and a Close is to flash it."""
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.command("Closing delay", DELAY_S).command("Close warning light")
+    opener.received.clear()
+    opener.received_ms.clear()
+    return opener
+
+
+def test_the_light_flashes_until_the_door_closes(warning: Opener) -> None:
+    start = warning.now
+    warning.command("Door", 0).wait(DELAY_S * 1000 - 200)
+    assert warning.light_commands == [1, 0, 1, 0, 1, 0]
+    due = [start + second * 1000 for second in range(6)]
+    assert warning.received_ms == pytest.approx(due, abs=150)
+    assert DOOR_ACTION not in warning.commands
+    warning.received.clear()
+    warning.wait(5000)
+    assert DOOR_ACTION in warning.commands
+    assert LIGHT not in warning.commands
+
+
+def test_a_light_that_was_on_is_on_again_when_the_door_closes(warning: Opener) -> None:
+    warning.send(STATUS, OPEN, BEAM_CLEAR, LIGHT_ON)
+    warning.command("Door", 0).wait(DELAY_S * 1000 + 1000)
+    assert warning.light_commands == [0, 1, 0, 1, 0, 1]
+
+
+@pytest.mark.parametrize(
+    ("delay_s", "sent"), [(1, []), (2, []), (3, [1, 0]), (4, [1, 0]), (5, [1, 0, 1, 0])]
+)
+def test_any_closing_delay_leaves_the_light_as_it_was(
+    warning: Opener, delay_s: int, sent: list[int]
+) -> None:
+    warning.command("Closing delay", delay_s).command("Door", 0).wait(6000)
+    assert warning.light_commands == sent
+    assert DOOR_ACTION in warning.commands
+
+
+@pytest.mark.parametrize(
+    "after_ms",
+    [pytest.param(500, id="flashed on"), pytest.param(1500, id="flashed off")],
+)
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        pytest.param("Door", 1, id="open"),
+        pytest.param("Close warning light", 0, id="switched off"),
+    ],
+)
+def test_the_light_goes_back_when_the_flashing_ends_early(
+    warning: Opener, name: str, value: float, after_ms: int
+) -> None:
+    warning.command("Door", 0).wait(after_ms).command(name, value).wait(3000)
+    assert warning.light_commands == [1, 0]
+
+
+def test_the_light_does_not_flash_with_the_switch_off(warning: Opener) -> None:
+    warning.command("Close warning light", 0)
+    warning.command("Door", 0).wait(DELAY_S * 1000 + 1000)
+    assert LIGHT not in warning.commands
+    assert DOOR_ACTION in warning.commands
+
+
+def test_a_light_whose_state_is_unknown_does_not_flash(silent: Opener) -> None:
+    silent.wait(MINUTE_MS).send(DOOR_ACTION)  # nothing tells of the light
+    silent.command("Closing delay", DELAY_S).command("Close warning light")
+    silent.command("Toggle").wait(DELAY_S * 1000 + 1000)
+    assert DOOR_ACTION in silent.commands
+    assert LIGHT not in silent.commands
+
+
+def test_the_close_warning_light_survives_a_restart(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        board = Board(firmware).wait(100)
+        assert board.shown("Close warning light") == 0
+        board.command("Close warning light").wait(SAVED_MS + 2000)
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).wait(100).shown("Close warning light") == 1

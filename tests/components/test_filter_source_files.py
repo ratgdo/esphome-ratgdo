@@ -114,10 +114,15 @@ def test_text_sensor_builds_close_at_only_when_configured(
         ("sensor", sensor_filter, ["distance"], ["ratgdo_encoder_sensor.cpp"]),
         ("sensor", sensor_filter, ["encoder"], ["ratgdo_distance_sensor.cpp"]),
         ("sensor", sensor_filter, ["distance", "encoder"], []),
-        ("switch", switch_filter, [], ["ratgdo_switch.cpp"]),
-        ("switch", switch_filter, ["learn", "hold_auto_close"], ["ratgdo_switch.cpp"]),
-        ("switch", switch_filter, ["learn", "led"], []),
-        ("switch", switch_filter, ["reverse_encoder"], []),
+        (
+            "switch",
+            switch_filter,
+            ["learn", "hold_auto_close"],
+            ["ratgdo_switch.cpp", "close_warning_light.cpp"],
+        ),
+        ("switch", switch_filter, ["learn", "led"], ["close_warning_light.cpp"]),
+        ("switch", switch_filter, ["reverse_encoder"], ["close_warning_light.cpp"]),
+        ("switch", switch_filter, ["close_warning_light"], ["ratgdo_switch.cpp"]),
     ],
 )
 def test_platform_builds_only_the_sources_of_its_types(

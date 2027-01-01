@@ -124,6 +124,11 @@ switch:
     pin: GPIO23
     name: "LASER"
     entity_category: config
+  - platform: ratgdo
+    id: ${id_prefix}_close_warning_light
+    type: close_warning_light
+    name: "Close warning light"
+    entity_category: config
 
 i2c:
   sda: GPIO19

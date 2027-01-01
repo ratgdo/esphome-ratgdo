@@ -26,9 +26,11 @@ YAML = (
     + """number:
   - {platform: ratgdo, type: client_id, name: Client ID}
   - {platform: ratgdo, type: rolling_code_counter, name: Rolling code}
+  - {platform: ratgdo, type: closing_delay, name: Closing delay}
 select:
   - {platform: ratgdo, type: log_level, name: Log level}
 switch:
+  - {platform: ratgdo, type: close_warning_light, name: Close warning light}
   - platform: template
     name: Old queries
     turn_on_action:
@@ -95,6 +97,11 @@ class Opener(Line):
     def gaps(self) -> list[int]:
         """The time between each two bytes ratgdo sent."""
         return [after - before for before, after in pairwise(self.sent_at)]
+
+    @property
+    def buttons(self) -> list[int]:
+        """What ratgdo sent for the buttons, without the polls."""
+        return [byte for byte in self.sent if byte not in POLLS]
 
     @property
     def states(self) -> tuple[float | None, ...]:
@@ -197,10 +204,9 @@ def test_the_lock_and_door_buttons_are_held(
 
 
 def test_a_press_goes_out_between_its_own_polls(emulating: Opener) -> None:
-    before = len(emulating.sent)
+    emulating.sent.clear()
     emulating.command("Toggle").wait(3000)
-    buttons = [byte for byte in emulating.sent[before:] if byte not in POLLS]
-    assert buttons == [DOOR_PRESS, DOOR_RELEASE]
+    assert emulating.buttons == [DOOR_PRESS, DOOR_RELEASE]
 
 
 @pytest.mark.parametrize(
@@ -215,7 +221,7 @@ def test_no_press_closes_the_door_with_the_beam_blocked(
 ) -> None:
     opener.answers |= {POLL_DOOR: door, POLL_BEAM: BEAM_BROKEN}
     opener.panel(5000).command("Toggle").panel(3000)
-    assert [byte for byte in opener.sent if byte not in POLLS] == buttons
+    assert opener.buttons == buttons
 
 
 def test_bytes_go_out_at_least_200_ms_apart(with_panel: Opener) -> None:
@@ -282,3 +288,13 @@ def test_the_line_is_released_for_a_restart(emulating: Opener) -> None:
     assert not emulating.firmware.fw_line_released()
     emulating.firmware.fw_shut_down()
     assert emulating.firmware.fw_line_released()
+
+
+def test_the_light_flashes_until_the_door_closes(opener: Opener) -> None:
+    """Each change is a press of the light button, complete before the next one and before the door's."""
+    opener.answers[POLL_DOOR] = DOOR_OPEN
+    opener.panel(5000).command("Closing delay", 5).command("Close warning light")
+    opener.command("Toggle").panel(7000)
+    press = [LIGHT_PRESS, LIGHT_RELEASE, LIGHT_RELEASE]
+    assert opener.buttons == press * 4 + [DOOR_PRESS, DOOR_RELEASE]
+    assert opener.shown("Light") == 0

@@ -151,6 +151,7 @@ class RATGDOComponent : public Component,
   // door
 #ifdef RATGDO_USE_CLOSING_DELAY
   void set_closing_delay(uint8_t delay) { this->closing_delay_ = delay; }
+  uint8_t closing_delay() const { return this->closing_delay_; }  // in seconds
 #endif
 #ifdef RATGDO_USE_DISTANCE_SENSOR
   void set_distance_measurement(int16_t distance);

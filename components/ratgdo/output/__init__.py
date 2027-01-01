@@ -7,9 +7,9 @@ from esphome.const import CONF_ID, CONF_TYPE
 from esphome.types import ConfigType
 
 from .. import (
+    DOOR_ACTION_DELAYED_PUBLISHER,
     RATGDO_CLIENT_SCHEMA,
     VEHICLE_ARRIVING_PUBLISHER,
-    ObservingPublisher,
     has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
@@ -23,13 +23,6 @@ RATGDOOutput = ratgdo_ns.class_("RATGDOOutput", cg.Component)
 StaticSong = rtttl.rtttl_ns.struct("StaticSong")
 
 TYPE_BEEPER = "beeper"  # the only type
-
-# Every beeper adds to this one generated function, passed to the hub's
-# set_door_action_delayed_publisher()
-DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
-DOOR_ACTION_DELAYED_PUBLISHER = ObservingPublisher(
-    "door_action_delayed", DoorActionDelayed
-)
 
 CONFIG_SCHEMA = cv.Schema(
     {

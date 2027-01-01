@@ -52,6 +52,9 @@ RATGDO = ratgdo_ns.class_("RATGDOComponent", cg.Component)
 _observed = core_data_accessor(DOMAIN, set[str])
 
 
+# A number type; the close warning light switch needs it
+CONF_CLOSING_DELAY = "closing_delay"
+
 # Security+ 2.0: the opener's auto close time, a sensor and a select type
 CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
@@ -132,6 +135,12 @@ TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value"
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
 VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
     "vehicle_arriving_state", VehicleArrivingState
+)
+# The close warning light switch and the beeper output both add to this one generated function, passed
+# to the hub's set_door_action_delayed_publisher()
+DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
+DOOR_ACTION_DELAYED_PUBLISHER = ObservingPublisher(
+    "door_action_delayed", DoorActionDelayed
 )
 # Binary sensor types that compile in the vehicle sensors (RATGDO_USE_VEHICLE_SENSORS)
 VEHICLE_SENSOR_TYPES = {"vehicle_detected", "vehicle_arriving", "vehicle_leaving"}
@@ -617,11 +626,13 @@ def type_requirements(
     secplusv2: Container[str] = (),
     encoder: Container[str] = (),
     distance: Container[str] = (),
+    closing_delay: Container[str] = (),
 ) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator for a platform where some types need more than the hub itself.
 
     Each keyword names the types that need: ``secplus``, either Security+ version; ``secplusv2``,
-    Security+ 2.0; ``encoder``, an encoder on the hub; ``distance``, a ratgdo distance sensor.
+    Security+ 2.0; ``encoder``, an encoder on the hub; ``distance``, a ratgdo distance sensor;
+    ``closing_delay``, a ratgdo number of that type.
     """
 
     def validator(config: ConfigType) -> ConfigType:
@@ -641,6 +652,12 @@ def type_requirements(
             domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}
         ):
             raise cv.Invalid(f"The {entity} requires a ratgdo sensor of type distance.")
+        if type_ in closing_delay and not fv.platform_entries(
+            domain="number", platform=DOMAIN, match={CONF_TYPE: CONF_CLOSING_DELAY}
+        ):
+            raise cv.Invalid(
+                f"The {entity} requires a ratgdo number of type closing_delay."
+            )
         return config
 
     return validator

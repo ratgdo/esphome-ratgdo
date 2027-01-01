@@ -8,6 +8,7 @@ from esphome.types import ConfigType
 
 from .. import (
     CONF_RATGDO_ID,
+    DOOR_ACTION_DELAYED_PUBLISHER,
     RATGDO_CLIENT_SCHEMA,
     TTC_STATE_PUBLISHER,
     VEHICLE_ARRIVING_PUBLISHER,
@@ -24,10 +25,17 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
+CloseWarningLight = ratgdo_ns.class_("CloseWarningLight", switch.Switch, cg.Component)
 
 CONF_REVERSE_ENCODER = "reverse_encoder"
+# Flashes the opener's light while the closing delay counts down
+CONF_CLOSE_WARNING_LIGHT = "close_warning_light"
 FILTER_SOURCE_FILES = filter_source_files_from_types(
-    "switch", {"ratgdo_switch.cpp": {CONF_LED, CONF_REVERSE_ENCODER}}
+    "switch",
+    {
+        "ratgdo_switch.cpp": {CONF_LED, CONF_REVERSE_ENCODER},
+        "close_warning_light.cpp": {CONF_CLOSE_WARNING_LIGHT},
+    },
 )
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
@@ -71,6 +79,9 @@ CONFIG_SCHEMA = cv.typed_schema(
         CONF_REVERSE_ENCODER: _RATGDO_SWITCH_SCHEMA.extend(
             {cv.Optional(CONF_PIN): pins.gpio_output_pin_schema}
         ),
+        CONF_CLOSE_WARNING_LIGHT: switch.switch_schema(
+            CloseWarningLight, default_restore_mode="RESTORE_DEFAULT_OFF"
+        ).extend(RATGDO_CLIENT_SCHEMA),
     },
     key=CONF_TYPE,
     lower=True,
@@ -80,6 +91,8 @@ FINAL_VALIDATE_SCHEMA = type_requirements(
     "switch",
     secplusv2=_HUB_SWITCHES,
     encoder={CONF_REVERSE_ENCODER},
+    secplus={CONF_CLOSE_WARNING_LIGHT},
+    closing_delay={CONF_CLOSE_WARNING_LIGHT},
 )
 
 
@@ -101,6 +114,15 @@ async def to_code(config: ConfigType) -> None:
     hub = await register_ratgdo_child(var, config)
     if config[CONF_TYPE] == CONF_REVERSE_ENCODER:
         return  # without a pin, which is how RATGDOSwitch knows it
+    if config[CONF_TYPE] == CONF_CLOSE_WARNING_LIGHT:
+        DOOR_ACTION_DELAYED_PUBLISHER.add(
+            hub,
+            parent_ref(var).on_door_action_delayed(
+                DOOR_ACTION_DELAYED_PUBLISHER.param("state")
+            ),
+        )
+        add_entity_dump(hub, switch.switch_ns.log_switch, "Close Warning Light", var)
+        return
     await cg.add_pin(var.set_pin, config[CONF_PIN])
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
     if has_vehicle_sensors():

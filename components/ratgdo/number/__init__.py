@@ -6,6 +6,7 @@ from esphome.const import CONF_TYPE
 from esphome.types import ConfigType
 
 from .. import (
+    CONF_CLOSING_DELAY,
     RATGDO_CLIENT_SCHEMA,
     ObservingPublisher,
     add_entity_dump,
@@ -35,7 +36,7 @@ NUMBER_RANGES = {
     "rolling_code_counter": (0, ROLLING_CODE_MAX, 1),
     "opening_duration": (0.0, 180.0, 0.1),
     "closing_duration": (0.0, 180.0, 0.1),
-    "closing_delay": (0.0, 60.0, 1),
+    CONF_CLOSING_DELAY: (0.0, 60.0, 1),
     "target_distance_measurement": (5, 3500, 1),
 }
 TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")  # ty: ignore[unknown-argument]
@@ -85,5 +86,5 @@ async def to_code(config: ConfigType) -> None:
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 
-    if config[CONF_TYPE] == "closing_delay":
+    if config[CONF_TYPE] == CONF_CLOSING_DELAY:
         cg.add_define("RATGDO_USE_CLOSING_DELAY")
