@@ -560,6 +560,7 @@ def opening(d: Door) -> Door:
 def test_a_close_just_after_the_door_opened_closes_it(dry: Door) -> None:
     """The door is at its limit 9.5 s into the move. The switch, which the board YAMLs filter for
     500 ms, would report it at 10 s, but the press at 9.7 s sends the door off again.
+    A fix that holds the Close until the switch reports has to add that report here.
     """
     opening(dry).wait(9700)
     m = dry.mark()
