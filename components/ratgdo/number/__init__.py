@@ -40,8 +40,7 @@ NUMBER_RANGES = {
 }
 TYPES = NumberType.options(*NUMBER_RANGES, prefix="RATGDO_")  # ty: ignore[unknown-argument]
 
-# Types the hub feeds back, each through one generated function passed to the hub's
-# set_<type>_publisher(); the others only set the hub
+# Types the hub feeds back, each through one generated function; the others only set the hub
 PUBLISHERS = {
     key: ObservingPublisher(key, value_type, "value")
     for key, value_type in (

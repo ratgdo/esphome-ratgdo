@@ -37,6 +37,7 @@
 #include "hub_secplus2.h"
 #include "observable.h"
 #include "obstruction_input.h"
+#include "publishers.h"
 #include "ratgdo_state.h"
 #include "scheduler_ids.h"
 #include "text_sensor/ttc_close_at.h"
@@ -103,7 +104,6 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_no_room() { event("log E no room"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
@@ -465,29 +465,6 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
         [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
     host_shown = this;
-    // Observed, so that the battery is asked for; no test reads what is published
-    this->battery_state.subscribe([](BatteryState){});
-    // Seconds as published: -1 for unknown
-    static constexpr auto seconds_or_minus_one = [](uint16_t s) {
-      return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
-    };
-    // The state text sensor, the limit sensor and the select
-    this->ttc_state.subscribe([](TtcState s) {
-      event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-      host_shown->select_event_(/* always= */ false);
-    });
-    this->ttc_limit.subscribe([](uint16_t s) {
-      event("publish limit %d", seconds_or_minus_one(s));
-      host_shown->select_event_(/* always= */ true);
-    });
-    // The hub's countdown, and "Auto close at" from the test's clock
-    this->ttc_countdown.subscribe([](uint16_t s) {
-      event("publish countdown %d", seconds_or_minus_one(s));
-      char text[TTC_CLOSE_AT_TEXT_SIZE];
-      if (ttc_close_at_update(host_shown->close_at_epoch_, s, host_shown->clock_now_(), text)) {
-        event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
-      }
-    });
 #endif
 #ifdef RATGDO_USE_ENCODER
     this->encoder_sensor_ = &this->sensor_;
@@ -520,8 +497,8 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #endif
 
   // Members DoorControl reaches through host_(), as in RATGDOComponent
-  SingleObservable<float, false> opening_duration{0};
-  SingleObservable<float, false> closing_duration{0};
+  SingleObservable<float, false, publish_opening_duration> opening_duration{0};
+  SingleObservable<float, false, publish_closing_duration> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
   uint8_t close_delayed_s_{0};  // the delay of the Close or move down it holds back; 0 for a Toggle command
@@ -536,11 +513,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   DoorState last_state_event{DoorState::UNKNOWN};
   int door_state_calls{0};
   float door_position{DOOR_POSITION_UNKNOWN};
-  SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
+  SingleObservable<DoorActionDelayed, false, publish_door_action_delayed> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
-  SingleObservable<MotorState, false> motor_state{MotorState::UNKNOWN};
-  SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
+  SingleObservable<MotorState, false, publish_motor_state> motor_state{MotorState::UNKNOWN};
+  SingleObservable<ButtonState, false, publish_button_state> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, false, publish_light_state> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
   ObstructionInput obstruction_input_{};
@@ -739,6 +716,32 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   std::vector<Timer> timers_;
   uint64_t seq_{0};
 };
+
+#ifdef PROTOCOL_SECPLUSV2
+// What the generated code defines. Seconds as published: -1 for unknown
+static int seconds_or_minus_one(uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); }
+
+// The state text sensor, the limit sensor and the select
+void publish_ttc_state(TtcState state) {
+  event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+  FakeHost::host_shown->select_event_(/* always= */ false);
+}
+void publish_ttc_limit(uint16_t value) {
+  event("publish limit %d", seconds_or_minus_one(value));
+  FakeHost::host_shown->select_event_(/* always= */ true);
+}
+// The hub's countdown, and "Auto close at" from the test's clock
+void publish_ttc_countdown(uint16_t value) {
+  event("publish countdown %d", seconds_or_minus_one(value));
+  auto *host = FakeHost::host_shown;
+  char text[TTC_CLOSE_AT_TEXT_SIZE];
+  if (ttc_close_at_update(host->close_at_epoch_, value, host->clock_now_(), text)) {
+    event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
+  }
+}
+// Observed, so that the battery is asked for; no test reads what is published
+void publish_battery_state(BatteryState state) {}
+#endif
 
 #ifdef PROTOCOL_DRYCONTACT
 void FakeProtocol::door_action(DoorAction action) {

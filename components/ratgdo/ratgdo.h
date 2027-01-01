@@ -27,6 +27,7 @@
 #include "macros.h"
 #include "observable.h"
 #include "obstruction_input.h"
+#include "publishers.h"
 #include "ratgdo_state.h"
 #include "short_time.h"
 
@@ -94,21 +95,23 @@ class RATGDOComponent : public Component,
 
   // These and every other RATGDO_*_OBSERVED value are observed only when codegen saw an entity for them
   // (OPTIONAL_OBSERVABLES in __init__.py); otherwise they hold just the value
-  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED> door_state{DoorState::UNKNOWN};
+  SingleObservable<DoorState, RATGDO_DOOR_STATE_OBSERVED, publish_door_state> door_state{DoorState::UNKNOWN};
   // Those most boards show, then those they do not, which are one or two bytes and share words
-  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED> obstruction_state{ObstructionState::UNKNOWN};
-  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED> light_state{LightState::UNKNOWN};
-  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED> lock_state{LockState::UNKNOWN};
-  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED> motion_state{MotionState::UNKNOWN};
-  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED> motor_state{MotorState::UNKNOWN};
-  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED> door_action_delayed{DoorActionDelayed::NO};
+  SingleObservable<ObstructionState, RATGDO_OBSTRUCTION_STATE_OBSERVED, publish_obstruction_state> obstruction_state{
+      ObstructionState::UNKNOWN};
+  SingleObservable<ButtonState, RATGDO_BUTTON_STATE_OBSERVED, publish_button_state> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, RATGDO_LIGHT_STATE_OBSERVED, publish_light_state> light_state{LightState::UNKNOWN};
+  SingleObservable<LockState, RATGDO_LOCK_STATE_OBSERVED, publish_lock_state> lock_state{LockState::UNKNOWN};
+  SingleObservable<MotionState, RATGDO_MOTION_STATE_OBSERVED, publish_motion_state> motion_state{MotionState::UNKNOWN};
+  SingleObservable<MotorState, RATGDO_MOTOR_STATE_OBSERVED, publish_motor_state> motor_state{MotorState::UNKNOWN};
+  SingleObservable<DoorActionDelayed, RATGDO_DOOR_ACTION_DELAYED_OBSERVED, publish_door_action_delayed>
+      door_action_delayed{DoorActionDelayed::NO};
 
-  SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED> opening_duration{0};
-  SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED> closing_duration{0};
+  SingleObservable<float, RATGDO_OPENING_DURATION_OBSERVED, publish_opening_duration> opening_duration{0};
+  SingleObservable<float, RATGDO_CLOSING_DURATION_OBSERVED, publish_closing_duration> closing_duration{0};
 
 #ifdef RATGDO_USE_DISTANCE_SENSOR
-  SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED> last_distance_measurement{0};
+  SingleObservable<int16_t, RATGDO_DISTANCE_OBSERVED, publish_distance> last_distance_measurement{0};
 #endif
 
   float door_position{DOOR_POSITION_UNKNOWN};  // set_door_position() also tells door_state's subscriber
@@ -156,32 +159,6 @@ class RATGDOComponent : public Component,
   void set_distance_measurement(int16_t distance);
 #endif
 
-  // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
-  // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
-  // can be set from generated code before setup() runs.
-  void set_motion_state_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
-  void set_obstruction_state_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
-  void set_motor_state_publisher(void (*fn)(MotorState)) { this->motor_state.subscribe(fn); }
-  void set_button_state_publisher(void (*fn)(ButtonState)) { this->button_state.subscribe(fn); }
-  // Cover and vehicle sensors, the same way
-  void set_door_state_publisher(void (*fn)(DoorState)) { this->door_state.subscribe(fn); }
-  // Beeper output, the same way
-  void set_door_action_delayed_publisher(void (*fn)(DoorActionDelayed)) { this->door_action_delayed.subscribe(fn); }
-  // Number platform, the same way
-  void set_opening_duration_publisher(void (*fn)(float)) { this->opening_duration.subscribe(fn); }
-  void set_closing_duration_publisher(void (*fn)(float)) { this->closing_duration.subscribe(fn); }
-#ifdef RATGDO_USE_DISTANCE_SENSOR
-  // Distance sensor, the same way
-  void set_distance_publisher(void (*fn)(int16_t)) { this->last_distance_measurement.subscribe(fn); }
-#endif
-  // Lock and light platforms, the same way
-  void set_lock_state_publisher(void (*fn)(LockState)) { this->lock_state.subscribe(fn); }
-  void set_light_state_publisher(void (*fn)(LightState)) { this->light_state.subscribe(fn); }
-#ifdef RATGDO_USE_ENTITY_PUBLISHERS
-  HUB_PUBLISHER(entity_setup)
-  HUB_PUBLISHER(entity_dump, const char *)
-#endif
-
 #ifndef PROTOCOL_DRYCONTACT  // the light and the lock platform are refused there
   // light
   void set_light(bool on);
@@ -198,9 +175,6 @@ class RATGDOComponent : public Component,
   void clear_paired_devices(PairedDevice kind) { this->protocol_.clear_paired_devices(kind); }
   void set_learn(bool on) { this->protocol_.set_learn(on); }
   void set_rolling_code_counter(uint32_t counter) { this->protocol_.set_rolling_code_counter(counter); }
-  void set_rolling_code_counter_publisher(void (*fn)(uint32_t)) {
-    this->protocol_.rolling_code_counter().subscribe(fn);
-  }
   void set_client_id(uint32_t client_id) { this->protocol_.set_client_id(client_id); }
   // TTC (time-to-close): its switch and select are refused on the other protocols
   void set_ttc_hold(bool hold) { this->protocol_.set_ttc_hold(hold); }
@@ -234,7 +208,6 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
-  void set_rolling_code_counter_publisher(void (*)(uint32_t)) {}
   void set_client_id(uint32_t client_id) {}
 #endif
 

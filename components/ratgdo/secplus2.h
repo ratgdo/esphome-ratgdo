@@ -8,6 +8,7 @@
 
 #include "common.h"
 #include "observable.h"
+#include "publishers.h"
 #include "ratgdo_state.h"
 #include "secplus2_door.h"
 #include "secplus2_receive.h"
@@ -50,7 +51,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void dump_config();
 
   void set_rolling_code_counter(uint32_t counter);
-  auto &rolling_code_counter() { return this->rolling_code_counter_; }
   void set_client_id(uint32_t client_id);
 
  protected:
@@ -80,7 +80,8 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   uint32_t last_status_ms_{0};
 
   // Larger structures
-  SingleObservable<uint32_t, RATGDO_ROLLING_CODE_COUNTER_OBSERVED> rolling_code_counter_{0};
+  SingleObservable<uint32_t, RATGDO_ROLLING_CODE_COUNTER_OBSERVED, publish_rolling_code_counter> rolling_code_counter_{
+      0};
 };
 }  // namespace esphome::ratgdo::secplus2
 

@@ -57,7 +57,7 @@ CONF_TTC_LIMIT = "ttc_limit"
 # The select's times in minutes, Off first; the C++ table is generated from it
 TTC_LIMIT_MINUTES = (0, 1, 5, 10, 15, 20, 30, 60, 90)
 
-# Hub values that only have room for a subscriber when an entity subscribes; each
+# Hub values that publish their changes only when an entity shows them; each
 # gets a RATGDO_<NAME>_OBSERVED define, set through its ObservingPublisher
 OPTIONAL_OBSERVABLES = (
     "door_state",
@@ -93,8 +93,8 @@ OPTIONAL_OBSERVABLES = (
 
 
 class ObservingPublisher(cg.HubFunction):
-    """A generated hub function, named after the hub value it gets, that marks the value as observed
-    when an item is added."""
+    """The generated publish_<name>() the hub calls with a new value of ``name`` (publishers.h). An item
+    added to it marks the value as observed."""
 
     def __init__(
         self,
@@ -104,7 +104,14 @@ class ObservingPublisher(cg.HubFunction):
     ) -> None:
         # A wrong name fails on import
         assert name in OPTIONAL_OBSERVABLES, name
-        super().__init__(name, cg.void, [(value_type, parameter)])
+        super().__init__(
+            name,
+            cg.void,
+            [(value_type, parameter)],
+            # direct= asks for one; the hub goes by the value's RATGDO_<NAME>_OBSERVED
+            define="RATGDO_USE_PUBLISHERS",
+            direct=getattr(ratgdo_ns, f"publish_{name}"),
+        )
         self._observable = name  # HubFunction keeps it too, but as a private attribute
 
     def add(self, hub: cg.MockObj, item: cg.Expression | cg.Statement) -> None:
@@ -128,7 +135,7 @@ TTC_COUNTDOWN_PUBLISHER = ObservingPublisher("ttc_countdown", cg.uint16, "value"
 
 
 # The vehicle_arriving binary sensor, the LED switch and the beeper output all add to this one
-# generated function, passed to the hub's set_vehicle_arriving_state_publisher()
+# generated function
 VehicleArrivingState = ratgdo_ns.enum("VehicleArrivingState", is_class=True)
 VEHICLE_ARRIVING_PUBLISHER = ObservingPublisher(
     "vehicle_arriving_state", VehicleArrivingState
@@ -539,7 +546,7 @@ FINAL_VALIDATE_SCHEMA = _final_validate
 
 
 CONFIG_SCHEMA = cv.All(
-    cv.require_esphome_version(2026, 12, 3),
+    cv.require_esphome_version(2027, 1, 0),
     translate_obst_sleep_low,
     translate_force_emulate,
     cv.Schema(
@@ -647,15 +654,20 @@ def type_requirements(
 
 
 # Child entities can publish their first state from the hub's setup() and log their config from its
-# dump_config(); both hooks are declared under one define.
+# dump_config().
 ENTITY_SETUP = cg.HubFunction(
-    "entity_setup", cg.void, [], define="RATGDO_USE_ENTITY_PUBLISHERS"
+    "entity_setup",
+    cg.void,
+    [],
+    define="RATGDO_USE_ENTITY_SETUP",
+    direct=ratgdo_ns.setup_entities,
 )
 ENTITY_DUMP = cg.HubFunction(
     "entity_dump",
     cg.void,
     [(cg.const_char_ptr, "log_tag")],
-    define="RATGDO_USE_ENTITY_PUBLISHERS",
+    define="RATGDO_USE_ENTITY_DUMP",
+    direct=ratgdo_ns.dump_entities,
 )
 DUMP_TAG = ENTITY_DUMP.param("log_tag")
 

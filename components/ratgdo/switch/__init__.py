@@ -34,7 +34,7 @@ CONF_LEARN = "learn"
 CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 
 # The learn switch is a plain entity: ApplySwitch turns learn on or off through the hub, and this
-# generated function, passed to the hub's set_learn_state_publisher(), publishes the opener's learn state
+# generated function publishes the opener's learn state
 LearnState = ratgdo_ns.enum("LearnState", is_class=True)
 LEARN_PUBLISHER = ObservingPublisher("learn_state", LearnState)
 

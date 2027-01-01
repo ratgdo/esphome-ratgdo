@@ -18,7 +18,8 @@ light:
     "call",
     [
         pytest.param(
-            "hub->set_light_state_publisher(esphome__hub__light_state_fn);", id="hooked"
+            "void ratgdo::publish_light_state(ratgdo::LightState esphome__arg_state) {",
+            id="hooked",
         ),
         pytest.param(
             "ratgdo::publish_light_state(::ratgdo_ratgdolightoutput_id, ::garage_light, esphome__arg_state);",

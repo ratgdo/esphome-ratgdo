@@ -24,8 +24,7 @@ StaticSong = rtttl.rtttl_ns.struct("StaticSong")
 
 TYPE_BEEPER = "beeper"  # the only type
 
-# Every beeper adds to this one generated function, passed to the hub's
-# set_door_action_delayed_publisher()
+# Every beeper adds to this one generated function
 DoorActionDelayed = ratgdo_ns.enum("DoorActionDelayed", is_class=True)
 DOOR_ACTION_DELAYED_PUBLISHER = ObservingPublisher(
     "door_action_delayed", DoorActionDelayed

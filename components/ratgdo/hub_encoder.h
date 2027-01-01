@@ -7,6 +7,7 @@
 #include "esphome/core/gpio.h"
 #include "esphome/core/preferences.h"
 #include "observable.h"
+#include "publishers.h"
 #include "ratgdo_state.h"
 
 #include <cstdint>
@@ -39,11 +40,8 @@ template<> class HubEncoder<true> {
   DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
-  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED> manually_operated_state{
-      ManuallyOperatedState::NO};
-  void set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState)) {
-    this->manually_operated_state.subscribe(fn);
-  }
+  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED, publish_manually_operated_state>
+      manually_operated_state{ManuallyOperatedState::NO};
 
  protected:
   uint32_t encoder_motion_onset_ms_{0};

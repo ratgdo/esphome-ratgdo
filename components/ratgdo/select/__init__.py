@@ -89,8 +89,12 @@ async def to_code(config: ConfigType) -> None:
         )
         # A limit report republishes an unchanged option, so a refused set goes back
         sel = parent_ref(var)
-        TTC_LIMIT_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, True))
-        TTC_STATE_PUBLISHER.add(hub, publish_ttc_limit_option(sel, hub, False))
+        TTC_LIMIT_PUBLISHER.add(
+            hub, publish_ttc_limit_option(sel, parent_ref(hub), True)
+        )
+        TTC_STATE_PUBLISHER.add(
+            hub, publish_ttc_limit_option(sel, parent_ref(hub), False)
+        )
         # ESPHome has no log_select() function; this is LOG_SELECT() without the icon
         add_entity_dump(hub, cg.esphome_ns.log_entity_header, "Auto Close Time", var)
         return

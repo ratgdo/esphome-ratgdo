@@ -65,14 +65,14 @@ def test_entities_follow_vehicle_arriving(
 ) -> None:
     """With a vehicle sensor the LED and the beeper add to the vehicle_arriving function."""
     main = _generate(tmp_path, binary_sensor_type)
-    assert "set_vehicle_arriving_state_publisher(" in main
+    assert "ratgdo::publish_vehicle_arriving_state(" in main
     assert item in main
 
 
 def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
     """Without a vehicle sensor nothing adds to vehicle_arriving, which does not exist."""
     main = _generate(tmp_path, "motion")
-    assert "set_vehicle_arriving_state_publisher(" not in main
+    assert "ratgdo::publish_vehicle_arriving_state(" not in main
     assert "on_vehicle_arriving(" not in main
     assert "::led->write_state(" not in main
 
@@ -142,7 +142,7 @@ def test_one_function_takes_the_door_state(
         tmp_path,
         HUB + COVER + ENTITIES.format(binary_sensor_type=binary_sensor_type),
     )
-    assert main.count("->set_door_state_publisher(") == 1
+    assert main.count("ratgdo::publish_door_state(") == 1
     assert main.count("::door->on_door_state(") == 1
     assert main.count("->door_changed(") == vehicle_calls
     assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
@@ -164,7 +164,7 @@ def test_one_function_takes_the_obstruction_state(
         + f"  - {{platform: ratgdo, name: Other, type: {extra_sensor}}}\n"
     )
     main = generate_cpp(tmp_path, HUB + sensors)
-    assert main.count("->set_obstruction_state_publisher(") == 1
+    assert main.count("ratgdo::publish_obstruction_state(") == 1
     assert main.count("::ratgdo_sensor->publish_state(") == 1
     assert main.count("->obstruction_changed(") == vehicle_calls
     assert defines()["RATGDO_OBSTRUCTION_STATE_OBSERVED"] == "1"

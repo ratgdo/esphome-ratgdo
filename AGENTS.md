@@ -127,6 +127,7 @@ Useful entry points:
 | `components/ratgdo/ratgdo_uart_esp8266.h`       | ESP8266 wrapper over ESPHome's software UART (`uart:` block in the board YAML)      |
 | `components/ratgdo/line_release_esp8266.{h,cpp}` | `LineRelease`: releases the opener's line when an ESP8266 hangs while sending a Security+ 1.0 byte or during a dry contact press, with timer1's non-maskable interrupt; compiled only there |
 | `components/ratgdo/observable.{h,cpp}`          | `SingleObservable`: a hub value and the generated function that gets its changes from the main loop |
+| `components/ratgdo/publishers.h`                | declares the functions the generated code defines and the hub calls: one per hub value, and the entities' setup and config dump |
 | `components/ratgdo/ratgdo_state.h`             | the enums and small structs of the hub's values (door, light, lock, auto close, battery), the door actions and the command waiting for the door to stop (`DoorPending`) |
 | `components/ratgdo/scheduler_ids.h`             | the IDs of the hub's timeouts and intervals, which the protocols and the vehicle sensors use too |
 | `components/ratgdo/macros.h`                    | `ENUM` and `ENUM_SPARSE`: an enum with its conversion from a number and its names for the log |
@@ -178,28 +179,29 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-Hub values have at most one subscriber and are a
-`SingleObservable<T, Observed>`. `Observed` comes from a
+A hub value is a `SingleObservable<T, Observed, Publish>`: the
+value alone, with no pointer to what gets its changes. `Publish` is
+the value's generated function, `publish_<name>()`, which
+`publishers.h` declares. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
-it is 0 and the firmware keeps the value alone, with no room for
-a callback.
+it is 0, the function does not exist and nothing calls it.
 
 Entities are fed through generated hub functions
 (`ObservingPublisher` in `components/ratgdo/__init__.py`): an
 entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
-The hub function reaches the C++ side through
-`set_<value>_publisher()`. A `SingleObservable` keeps only its
-pointer and delivers each value from the main loop
+A `SingleObservable` delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
-value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
+value, add its name to `OPTIONAL_OBSERVABLES`, declare its function
+in `publishers.h`, use the define and the function where
 the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
 rolling code counter's is in `secplus2.h`) and feed its entities
 through an `ObservingPublisher`.
-For such a value a plain `cg.HubFunction` sets no define: it
-compiles, but the hub drops the callback at boot and only logs
-"SingleObservable has no room for a subscriber!".
+A plain `cg.HubFunction` does not work for such a value: the hub
+has no `set_<name>_publisher()`, so the build fails. In an item,
+name entities and the hub with `parent_ref()`: the function is in
+the `ratgdo` namespace, whose names hide plain IDs.
 
 `door_state` reaches the cover and the vehicle sensors through
 `DOOR_STATE_PUBLISHER`. The cover reads the door position too, so
