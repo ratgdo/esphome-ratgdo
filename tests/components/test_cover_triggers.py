@@ -1,11 +1,11 @@
-"""Tests for the cover's on_opening, on_closing and on_state_change automations in generated code."""
+"""Tests for the cover in generated code: its automations, and what the hub does for it."""
 
 from pathlib import Path
 import re
 
 import pytest
 
-from .conftest import HUB_YAML, generate_cpp
+from .conftest import HUB_YAML, assert_hub_runs, generate_cpp
 
 COVER = """
 cover:
@@ -47,6 +47,10 @@ OPERATIONS = [
 
 def _generate(tmp_path: Path, triggers: str) -> str:
     return generate_cpp(tmp_path, HUB_YAML + COVER + triggers)
+
+
+def test_the_hub_restores_and_dumps_the_cover(tmp_path: Path) -> None:
+    assert_hub_runs(_generate(tmp_path, ""), "door", "log_entity_header", "Cover")
 
 
 def _state_callbacks(main: str) -> list[str]:

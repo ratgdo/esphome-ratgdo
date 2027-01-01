@@ -26,8 +26,9 @@ def _build(out: Path, protocol: str) -> Path:
     for source in (COMPONENT / "cover").glob("*.[ch]*"):
         copy_source(source, src / "cover" / source.name)
     shutil.copyfile(HERE / "ratgdo.h", src / "ratgdo.h")
-    for header in ("common.h", "ratgdo_state.h"):
-        (src / header).write_text(f'#pragma once\n#include "{COMPONENT / header}"\n')
+    (src / "ratgdo_state.h").write_text(
+        f'#pragma once\n#include "{COMPONENT / "ratgdo_state.h"}"\n'
+    )
     return build_library(
         out / f"cover_{protocol}.so",
         [
