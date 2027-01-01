@@ -15,7 +15,7 @@ def test_led_without_a_pin_is_rejected() -> None:
         CONFIG_SCHEMA({"type": "led", "name": "LED"})
 
 
-def test_led_gets_its_pin(tmp_path: Path) -> None:
+def test_the_hub_sets_up_and_dumps_the_led(tmp_path: Path) -> None:
     main = generate_cpp(
         tmp_path,
         HUB_YAML
@@ -29,6 +29,7 @@ switch:
 """,
     )
     assert "status_led->set_pin(" in main
+    assert_hub_runs(main, "status_led", "log_switch", "LED")
 
 
 @pytest.mark.parametrize("pin", ["", "    pin: GPIO2\n"])

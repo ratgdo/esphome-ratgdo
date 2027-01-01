@@ -200,7 +200,8 @@ through an `ObservingPublisher`.
 In an item, name entities and the hub with `parent_ref()`: the function is in
 the `ratgdo` namespace, whose names hide plain IDs.
 
-Most entities are not components. What one does at boot, such as loading
+Entities are not components, except the beeper, which needs timers.
+What one does at boot, such as loading
 its saved value, is its `setup()`, which the hub calls last in its
 own (`add_entity_setup()` in `components/ratgdo/__init__.py`). Nothing
 before that may read a saved value.

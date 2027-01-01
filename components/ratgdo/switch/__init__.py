@@ -26,7 +26,7 @@ from .. import (
 DEPENDENCIES = ["ratgdo"]
 
 # The LED
-RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
+RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch)
 RATGDOReverseEncoderSwitch = ratgdo_ns.class_(
     "RATGDOReverseEncoderSwitch", switch.Switch
 )
@@ -92,9 +92,9 @@ FINAL_VALIDATE_SCHEMA = type_requirements(
 
 
 async def to_code(config: ConfigType) -> None:
+    hub = await cg.get_variable(config[CONF_RATGDO_ID])
     if (hub_switch := _HUB_SWITCHES.get(config[CONF_TYPE])) is not None:
         apply, publisher, is_on, name = hub_switch
-        hub = await cg.get_variable(config[CONF_RATGDO_ID])
         var = await switch.sub_switches(config, parent=hub).create(
             config, None, apply=apply
         )
@@ -105,12 +105,10 @@ async def to_code(config: ConfigType) -> None:
         return
 
     var = await switch.new_switch(config)
-    hub = await register_ratgdo_child(var, config)
+    add_entity_setup(hub, switch.switch_ns.log_switch, type_label(config), var)
     if config[CONF_TYPE] == CONF_REVERSE_ENCODER:
-        add_entity_setup(hub, switch.switch_ns.log_switch, type_label(config), var)
+        await register_ratgdo_child(var, config)
         return
-
-    await cg.register_component(var, config)
     await cg.add_pin(var.set_pin, config[CONF_PIN])
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
     if has_vehicle_sensors():

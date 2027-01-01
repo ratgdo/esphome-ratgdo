@@ -1,17 +1,17 @@
 #pragma once
 
-#include "../ratgdo.h"
-#include "../ratgdo_state.h"
 #include "esphome/components/switch/switch.h"
-#include "esphome/core/component.h"
+#include "esphome/core/gpio.h"
 
 namespace esphome::ratgdo {
 
 // The LED
-class RATGDOSwitch final : public switch_::Switch, public RATGDOClient, public Component {
+class RATGDOSwitch final : public switch_::Switch {
  public:
-  void dump_config() override;
-  void setup() override;
+  // Not "= default": placement new would zero-fill .bss that is already zero
+  RATGDOSwitch() {}
+  // From the hub's setup()
+  void setup();
 
   void write_state(bool state) override;
   void set_pin(GPIOPin *pin) { this->pin_ = pin; }
