@@ -3,7 +3,6 @@
 #include "../ratgdo.h"
 #include "../ratgdo_state.h"
 #include "esphome/components/number/number.h"
-#include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "esphome/core/preferences.h"
 
@@ -24,17 +23,13 @@ enum NumberType {
 #endif
 };
 
-// Stays a component until ESPHome 2027.1.0 (#739): setup() makes the preference, and on ESP8266 a saved value's slot
-// follows the order preferences are made in.
-class RATGDONumber final : public number::Number, public RATGDOClient, public Component {
+class RATGDONumber final : public number::Number, public RATGDOClient {
  public:
-  void setup() override;
+  // Not "= default": placement new would zero-fill .bss that is already zero
+  RATGDONumber() {}
+  // From the hub's setup(): loads the saved value
+  void setup();
   void set_number_type(NumberType number_type) { this->number_type_ = number_type; }
-  // other esphome components that persist state in the flash have HARDWARE priority
-  // ensure we get initialized before them, so that the state doesn't get invalidated
-  // by components that might be added in the future
-  float get_setup_priority() const override { return setup_priority::HARDWARE + 1; }
-
   void update_state(float value);
   void control(float value) override;
 

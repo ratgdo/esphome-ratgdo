@@ -8,7 +8,7 @@ from esphome.types import ConfigType
 from .. import (
     RATGDO_CLIENT_SCHEMA,
     ObservingPublisher,
-    add_entity_dump,
+    add_entity_setup,
     ratgdo_ns,
     register_ratgdo_child,
     type_label,
@@ -18,7 +18,7 @@ from .. import (
 
 DEPENDENCIES = ["ratgdo"]
 
-RATGDONumber = ratgdo_ns.class_("RATGDONumber", number.Number, cg.Component)
+RATGDONumber = ratgdo_ns.class_("RATGDONumber", number.Number)
 NumberType = ratgdo_ns.enum("NumberType")
 
 # As in ratgdo_number.cpp and ratgdo_state.h: every client ID is a multiple of the step plus the base
@@ -77,10 +77,9 @@ async def to_code(config: ConfigType) -> None:
     var = await number.new_number(
         config, min_value=min_value, max_value=max_value, step=step
     )
-    await cg.register_component(var, config)
     cg.add(var.set_number_type(config[CONF_TYPE]))
     hub = await register_ratgdo_child(var, config)
-    add_entity_dump(hub, number.number_ns.log_number, type_label(config), var)
+    add_entity_setup(hub, number.number_ns.log_number, type_label(config), var)
     if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 

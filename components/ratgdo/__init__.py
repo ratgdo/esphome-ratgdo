@@ -652,8 +652,8 @@ def type_requirements(
     return validator
 
 
-# Child entities can publish their first state from the hub's setup() and log their config from its
-# dump_config().
+# What the hub does for its entities, last in its setup() and in its dump_config(). Saved values are loaded then: nothing
+# earlier in the hub's or a protocol's setup() may read one
 ENTITY_SETUP = cg.HubFunction(
     "entity_setup",
     cg.void,
@@ -684,6 +684,14 @@ def add_entity_dump(
             automation.parent_ref(var),
         ),
     )
+
+
+def add_entity_setup(
+    hub: cg.MockObj, log_fn: cg.MockObj, label: str, var: cg.MockObj
+) -> None:
+    """Run an entity's setup() from the hub's, and print its config as add_entity_dump() does."""
+    ENTITY_SETUP.add(hub, automation.parent_ref(var).setup())
+    add_entity_dump(hub, log_fn, label, var)
 
 
 def type_label(config: ConfigType) -> str:

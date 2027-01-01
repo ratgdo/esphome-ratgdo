@@ -146,15 +146,31 @@ def dump_call(log_fn: str, label: str, var: str) -> str:
     )
 
 
-def publisher_body(main: str, name: str) -> str:
-    """What the generated publish_<name>() does."""
+def _function_body(main: str, name: str) -> str:
     match = re.search(
-        rf"^void ratgdo::publish_{name}\([^)\n]+\) \{{\n(.*?)^\}}",
+        rf"^void ratgdo::{name}\([^)\n]*\) \{{\n(.*?)^\}}",
         main,
         re.DOTALL | re.MULTILINE,
     )
-    assert match is not None, f"no publish_{name}()"
+    assert match is not None, f"no {name}()"
     return match.group(1)
+
+
+def publisher_body(main: str, name: str) -> str:
+    """What the generated publish_<name>() does."""
+    return _function_body(main, f"publish_{name}")
+
+
+def setup_body(main: str) -> str:
+    """What the hub's setup() does for its entities."""
+    return _function_body(main, "setup_entities")
+
+
+def assert_hub_runs(main: str, var: str, log_fn: str, label: str) -> None:
+    """The hub sets the entity up and prints its config: it is no component."""
+    assert f"::{var}->setup();" in setup_body(main)
+    assert dump_call(log_fn, label, var) in main
+    assert f"App.register_component_({var}" not in main
 
 
 def defines() -> dict[str, str | None]:
