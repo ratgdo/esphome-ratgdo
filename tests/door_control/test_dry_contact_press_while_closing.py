@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pytest
 
-from .door import Door, opener_presses
-from .test_dry_contact_presses import NEXT_PRESS_MS, single_button_opener
+from .door import Door, known_bug, opener_presses
+from .test_dry_contact_presses import FULL_CLOSE_MS, NEXT_PRESS_MS, single_button_opener
 
 # A press of the one button, until the door counts as at rest
 SETTLE_MS = 2000
@@ -65,6 +65,19 @@ def test_an_open_that_meets_the_closed_end_opens_from_there(door: Door) -> None:
     door.open().wait(500).close_limit(True).wait(5000)
     assert len(opener_presses(door, m)) == 2, door.trace(m)
     assert door.states(m)[0] == "CLOSED", door.trace(m)
+
+
+@known_bug("The first press opens the door and the second stops it")
+def test_an_open_just_after_the_door_closed_opens_it(door: Door) -> None:
+    """The door is at its limit 9.5 s into the move. The switch, which the board YAMLs filter for
+    500 ms, would report it at 10 s, but the press at 9.7 s sends the door off again.
+    """
+    closing(door).wait(6700)  # 9.7 s into the move
+    m = door.mark()
+    door.open().wait(5000)
+    presses = opener_presses(door, m)
+    moves = single_button_opener(presses, until=door.now + FULL_CLOSE_MS, position=0.0)
+    assert moves[-1][1] == "OPEN", door.trace(m)
 
 
 def test_a_stop_calls_off_the_second_press(door: Door) -> None:
