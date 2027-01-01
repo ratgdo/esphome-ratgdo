@@ -23,7 +23,7 @@ esphome:
   name: ${id_prefix}
   friendly_name: ${friendly_name}
   name_add_mac_suffix: true
-  min_version: 2026.12.3
+  min_version: 2027.1.0
   project:
     name: ratgdo.v32board_secplus2
     version: "32.0"
