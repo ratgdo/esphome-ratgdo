@@ -336,8 +336,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             # Only a command that repeats the motion under way toward its end changes no operation: an
             # Open while opening, a Close while closing, pos=100 while opening, pos=0 while closing. Any
             # other position stops the door first, so it must be answered.
-            end = {"open": 1.0, "close": 0.0}.get(
-                verb, int(value) / 100 if value else None
+            end = (
+                int(value) / 100 if verb == "pos" else {"open": 1.0, "close": 0.0}[verb]
             )
             toward = {1.0: "IS_OPENING", 0.0: "IS_CLOSING"}.get(end)
             return operation != toward

@@ -245,9 +245,7 @@ def test_cancel_after_close_with_warning_of_an_opening_door_sends_stop(monkeypat
     """It stops first, and then closes after the warning."""
     client = FakeClient(entities=[*ENTITIES, "close_with_warning"], start=0.5)
     plan = "pos=100,press=close_with_warning,wait=12"
-    asyncio.run(
-        cancel_when_parked(run_plan(monkeypatch, client, plan, no_motion_check=True))
-    )
+    asyncio.run(cancel_when_parked(run_plan(monkeypatch, client, plan)))
     assert client.sent == ["position 1.0", "press close_with_warning", "stop"]
 
 
