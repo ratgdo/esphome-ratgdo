@@ -122,7 +122,7 @@ For the door button, one opener ignored `nibble` 4 and 8. It closed as usual wit
 To close with a warning, send `0x280` with `nibble` 0 and `byte2` 0, in both the press and the release. The opener then flashes its light and sounds a warning by itself. It reports the door closing about 9 seconds after the press, instead of about 1 second. Both times were measured on two openers; what follows was seen on one.
 
 - The opener doesn't say that the warning started. When asked for its status, it answered with `nibble` 0, and the light bit followed the flashing. Asking didn't disturb the warning. The light stays on afterwards, also when it was off before.
-- Stop, open, toggle and a second close (with `byte2` 1) each ended the warning of an open door when the opener got them, and the door stayed open. So don't send a close again while the warning runs; ratgdo leaves it out. The opener then sent a status with `nibble` 1 after about 1.2 seconds. Whether a wall control or the obstruction beam ends it is [not known yet](#not-settled-yet).
+- Stop, open, toggle and a second close (with `byte2` 1) each ended the warning of an open door when the opener got them, and the door stayed open. The opener then sent a status with `nibble` 1 after about 1.2 seconds. So don't send a close again while the warning runs; ratgdo leaves it out. Whether a wall control or the obstruction beam ends it is [not known yet](#not-settled-yet).
 - A door that was stopped partway got the warning too. When the door was closed already, nothing happened (tried once).
 - Only `0x01` in `byte2` seems to matter: without it the opener warned first, with it the door closed at once. The other bits changed nothing, each tried once.
 
