@@ -154,7 +154,7 @@ def test_a_wall_press_at_open_is_only_reported(wired: Door) -> None:
 def test_a_wall_press_while_closing_reverses_the_door_on_openers_that_reverse(
     wired: Door,
 ) -> None:
-    wired.stop_reverses_while_closing().open_limit(True).open_limit(False)
+    wired.press_while_closing("Reverses").open_limit(True).open_limit(False)
     assert_press_moves(wired, "CLOSING", ["OPENING"])
 
 
@@ -295,7 +295,7 @@ def test_a_command_while_the_wall_button_is_held_does_not_plan_a_press(
 def test_a_multi_press_open_while_the_wall_button_is_held_is_ignored(
     wired: Door,
 ) -> None:
-    wired.stop_reverses_while_closing().close_limit(True).close_limit(False)
+    wired.press_while_closing("Reverses").close_limit(True).close_limit(False)
     # A single wall press stopped the opening door. It is still held.
     read(wired, True, STOP_SETTLE_MS + 100)
     assert wired.state == "STOPPED"

@@ -47,8 +47,7 @@ template<typename Door> void DryContactSwitches::limit_reported(Door &door, Door
 
 // Where a pulse sends the door: OPEN or CLOSE with an output of its own goes that way; otherwise it
 // is a press of the single button. A door stopped mid-travel reverses its last move, an opening
-// door stops, and a closing door reverses with Stop reverses while closing on and stops otherwise
-// (multi_press() plans no press made while closing until the setting says which)
+// door stops, and a closing door does as Press while closing says (not set: it stops)
 template<typename Door> DoorState DryContactSwitches::state_after_press(Door &door, DoorAction action) {
   if (door.protocol_.has_output_for(action)) {
     return way_asked(action);
@@ -57,7 +56,8 @@ template<typename Door> DoorState DryContactSwitches::state_after_press(Door &do
     case DoorState::OPENING:
       return DoorState::STOPPED;
     case DoorState::CLOSING:
-      return door.protocol_.stop_reverses_while_closing_ ? DoorState::OPENING : DoorState::STOPPED;
+      return door.protocol_.press_while_closing_ == PressWhileClosing::REVERSES ? DoorState::OPENING
+                                                                                : DoorState::STOPPED;
     default:
       return way_for(door.protocol_.stopped_from_ != DoorState::OPENING);
   }
@@ -106,10 +106,12 @@ template<typename Door> void DryContactSwitches::press_going_out(Door &door, Doo
     } else {
       // The press stops the moving door: freeze the estimate where it stops, so a move
       // queued behind it is timed from there; a press other than a STOP waits for rest as a
-      // STOP would
+      // STOP would. An Open that is known to stop the door runs again then
       door.freeze_estimate_();
       if (action != DoorAction::STOP) {
-        door.set_pending_(DoorPending::STOP);
+        door.set_pending_(action == DoorAction::OPEN && door.protocol_.press_while_closing_ == PressWhileClosing::STOPS
+                              ? DoorPending::OPEN
+                              : DoorPending::STOP);
       }
     }
   } else if (action != DoorAction::STOP && state_at_end(state)) {
@@ -127,22 +129,16 @@ template<typename Door> void DryContactSwitches::warn_press_reverses_move(Door &
 
 // As many presses as state_after_press() needs: when one press reverses a stopped door's last move, the
 // press still goes out and the command runs again once the door moves. No press planned here stops the
-// door: door_close() sends a STOP to an opening one first, and door_open() lets it run
+// door: door_close() sends a STOP to an opening one first, door_open() lets it run, and an Open that stops
+// a closing one waits for it to settle (press_going_out())
 template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAction command, DoorAction press) {
-  const DoorState state = *door.door_state;
-  if (state != DoorState::STOPPED && !door.moving_(state)) {
-    return false;  // at a limit, or not known yet: one press
-  }
-  const DoorState after = state_after_press(door, press);
-  if (after == way_asked(command)) {
+  if (!press_reverses(door, press)) {
     return false;  // one press does it
   }
-  if (!door.protocol_.stop_reverses_while_closing_ && (state == DoorState::CLOSING || after == DoorState::CLOSING)) {
-    // The plan needs a press while closing, which stops some openers and reverses others: one
-    // press until the setting says which (issue #775)
-    if (press_reverses(door, press)) {
-      ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
-    }
+  if (door.protocol_.press_while_closing_ == PressWhileClosing::NOT_SET && command == DoorAction::OPEN) {
+    // The plan needs a press while closing, which stops some openers and reverses others: one press
+    // until the setting says which
+    ESP_LOGW(TAG, "One button press reverses the stopped door's last move: it goes the other way");
     return false;
   }
   if (protocol_t<Door>::press_ruled_out(door, press)) {
@@ -152,7 +148,7 @@ template<typename Door> bool DryContactSwitches::multi_press(Door &door, DoorAct
            LOG_STR_ARG(DoorAction_to_string(command)));
   // Not DoorControl's door_action(): its closing delay would hold the press back past the rerun below
   door.protocol_.door_action(press);
-  if (after == DoorState::OPENING && door.door_position == 1.0f && door.duration_(/* opens= */ false) != 0) {
+  if (command == DoorAction::CLOSE && door.door_position == 1.0f && door.duration_(/* opens= */ false) != 0) {
     // Stopped before the open limit's switch released, the door is back there about when a STOP would
     // go out, which could start it again: the CLOSE waits for the switch instead
     door.set_pending_(DoorPending::CLOSE);

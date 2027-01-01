@@ -15,6 +15,7 @@ import esphome
 import pytest
 
 from components.ratgdo import TTC_LIMIT_MINUTES
+from components.ratgdo.select import PRESS_WHILE_CLOSING_OPTIONS
 from tests.host_build import COMPONENT, build_library
 
 HERE = Path(__file__).resolve().parent
@@ -161,7 +162,7 @@ DRYCONTACT_ONLY = {
     "dc_dry_sync",
     "dc_dry_wall_button",
     "dc_dry_discrete_pins",
-    "dc_dry_stop_reverses_while_closing",
+    "dc_dry_press_while_closing",
     "dc_dry_beam_break",
     "dc_dry_line_release_armed",
 }
@@ -385,7 +386,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
         "dc_dry_sync": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_dry_wall_button": ([h, ctypes.c_int], None),
         "dc_dry_discrete_pins": ([h, ctypes.c_int, ctypes.c_int], None),
-        "dc_dry_stop_reverses_while_closing": ([h, ctypes.c_int], None),
+        "dc_dry_press_while_closing": ([h, ctypes.c_int], None),
         "dc_dry_line_release_armed": ([h], ctypes.c_int),
         "dc_dry_beam_break": (
             [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int],
@@ -1015,11 +1016,11 @@ class Door:
         self.lib.dc_dry_discrete_pins(self.h, int(controls), int(open_fitted))
         return self
 
-    def stop_reverses_while_closing(self, on: bool = True) -> Door:
-        """Stop reverses while closing (a planned configuration switch): a press while closing
-        reverses the door.
-        """
-        self.lib.dc_dry_stop_reverses_while_closing(self.h, int(on))
+    def press_while_closing(self, option: str) -> Door:
+        """Set Press while closing: what a press of the one button does while the door closes."""
+        self.lib.dc_dry_press_while_closing(
+            self.h, PRESS_WHILE_CLOSING_OPTIONS.index(option)
+        )
         return self
 
     def recalculate(self) -> Door:

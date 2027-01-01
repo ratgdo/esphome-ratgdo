@@ -108,6 +108,10 @@ select:
   - platform: ratgdo
     id: ${id_prefix}_log_level
     name: "Log level"
+  - platform: ratgdo
+    id: ${id_prefix}_press_while_closing
+    type: press_while_closing
+    name: "Press while closing"
 
 button:
   - platform: restart

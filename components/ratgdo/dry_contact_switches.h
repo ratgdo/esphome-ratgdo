@@ -71,6 +71,7 @@ class DryContactSwitches : public NoWrongWayCorrection {
       door.protocol_.beam_.end_reached();
     }
   }
+  void set_press_while_closing(PressWhileClosing press) { this->press_while_closing_ = press; }
   // The limit switch at END, set before setup() runs
   template<DoorState END, typename Door> static void limit_sensor_set(Door &door, binary_sensor::BinarySensor *sensor);
 
@@ -135,12 +136,10 @@ class DryContactSwitches : public NoWrongWayCorrection {
   binary_sensor::BinarySensor *open_sensor_{nullptr};
   binary_sensor::BinarySensor *close_sensor_{nullptr};
   // Keep these to 2 bytes: DryContactDoor's two fill the word, and BeamBreaks after them is aligned to 4
-  // The direction a STOP ended: the next press reverses it. 6 bits: with the two flags they fill the byte,
+  // The direction a STOP ended: the next press reverses it. 5 bits: with the two fields below they fill the byte,
   // so the constructor stores it without reading it first
-  DoorState stopped_from_ : 6 {DoorState::UNKNOWN};
-  // A Stop, or any press, while closing reverses the door instead of stopping it. Default off; the
-  // planned configuration switch makes it settable
-  bool stop_reverses_while_closing_ : 1 {false};
+  DoorState stopped_from_ : 5 {DoorState::UNKNOWN};
+  PressWhileClosing press_while_closing_ : 2 {PressWhileClosing::NOT_SET};
   // A press sent the door away from the end it still shows, less than LEAVING_MS ago
   bool leaving_ : 1 {false};
   // The end the limit switches show, OPEN or CLOSED; UNKNOWN once its switch has released. press_going_out()

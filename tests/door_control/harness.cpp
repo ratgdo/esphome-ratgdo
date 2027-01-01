@@ -276,9 +276,6 @@ struct FakePin {
 struct FakeProtocol : public dry_contact::DryContactDoor<FakeProtocol> {
   friend class dry_contact::DryContactDoor<FakeProtocol>;
   using Door = dry_contact::DryContactDoor<FakeProtocol>;
-#ifndef RATGDO_USE_ENCODER
-  using Door::stop_reverses_while_closing_;
-#endif
 
   // An "action" event as well, when the action reached the opener (pulsed the button)
   void door_action(DoorAction action);
@@ -1316,10 +1313,10 @@ void dc_dry_discrete_pins(FakeHost *h, int controls, int open_fitted) {
   h->protocol_.discrete_close_pin_ = &h->protocol_.close_pin;
   h->protocol_.set_discrete_controls(controls != 0);
 }
-// Stop reverses while closing: a press while closing reverses the door
-void dc_dry_stop_reverses_while_closing(FakeHost *h, int on) {
+// The Press while closing setting, as its select's option
+void dc_dry_press_while_closing(FakeHost *h, int option) {
 #ifndef RATGDO_USE_ENCODER
-  h->protocol_.stop_reverses_while_closing_ = on != 0;
+  h->protocol_.set_press_while_closing(static_cast<esphome::ratgdo::PressWhileClosing>(option));
 #endif
 }
 // An obstruction check, as ObstructionInput::loop() passes it on

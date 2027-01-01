@@ -92,11 +92,15 @@ ENUM(DoorAction, uint8_t, (CLOSE, 0), (OPEN, 1), (TOGGLE, 2), (STOP, 3), (UNKNOW
 // The action that opens or closes the door
 inline constexpr DoorAction action_for(bool opens) { return opens ? DoorAction::OPEN : DoorAction::CLOSE; }
 
+// What a press of the one button does while the door closes, as set by the user (dry contact without an encoder):
+// openers differ, and limit switches do not show it. The order is that of the select's options (select/__init__.py)
+enum class PressWhileClosing : uint8_t { NOT_SET, STOPS, REVERSES };
+
 // What DoorControl waits for after it sent a STOP. A STOP is only answered when the door reports
 // its next state (on encoder builds, when the stopped watchdog fires); until then:
 //   STOP      another Stop is dropped: on single-button openers a second pulse restarts the door
 //   OPEN      door_open() once the door is at rest (Open while a STOP is on its way, or one whose own
-//             press stops the door: dry contact with an encoder)
+//             press stops the door: dry contact)
 //   CLOSE     door_close() once the door is at rest (Close while opening, or while closing behind
 //             a STOP or a position move), with its TOGGLE fallback when no obstruction sensor is
 //             detected
