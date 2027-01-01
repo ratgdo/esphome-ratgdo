@@ -35,8 +35,9 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   // The report may be lost: a door that stops halfway later would be taken for one that never left
   // CLOSED (closed_mark_shown()). Sooner after a STOP for a closing door: an Open behind it may go out
   // as a TOGGLE (door_press_due())
-  const bool warns = door.protocol_.tx_flags_.press_warns;
-  door.protocol_.read_status_in_(warns ? CLOSE_WARNING_MS : press.stops_close() ? CONFIRM_STOP_MS : CONFIRM_STATE_MS);
+  door.protocol_.read_status_in_(door.protocol_.tx_flags_.press_warns ? CLOSE_WARNING_MS
+                                 : press.stops_close()                ? CONFIRM_STOP_MS
+                                                                      : CONFIRM_STATE_MS);
   const bool to_position = door.flags_.move_to_position;  // door_sent_() clears it
   door.door_sent_(action);
   const bool opens = action == DoorAction::OPEN;
@@ -44,9 +45,8 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
     return;
   }
   const DoorState end = end_for(opens);
-  // With no duration learned there is no deadline: a long first move is not cut short (#194).
-  // Nor after a warned CLOSE of an open door: door_state_changing() arms the read once it closes
-  read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : warns ? 0 : door.duration_(opens));
+  // With no duration learned there is no deadline: a long first move is not cut short (#194)
+  read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : door.duration_(opens));
 }
 
 template<typename Host>
@@ -189,8 +189,7 @@ DoorAction Secplus2Door<Host>::door_press_due(Door &door, DoorAction action) {
   }
   // A move to a position sends a plain CLOSE, as it always has. A TOGGLE gives no warning: a CLOSE that has to warn
   // stays one, which an opener without obstruction sensors may ignore
-  const bool toggle = door.close_action_() != DoorAction::CLOSE && !door.flags_.move_to_position &&
-                      !door.protocol_.tx_flags_.close_warns;
+  const bool toggle = door.close_action_() != DoorAction::CLOSE && !door.flags_.move_to_position && !close_warns(door);
   const DoorState state = *door.door_state;
   // Not at a STOPPED shown as CLOSED, where the opener opens on a CLOSE; nor a TOGGLE for a door
   // closed or closing, which would open or stop it

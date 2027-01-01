@@ -301,7 +301,7 @@ template<typename Host> void DoorControl<Host>::door_at_rest_(DoorState door_sta
   if (pending == DoorPending::OPEN) {
     this->door_open();
   } else if (!retries || pending == DoorPending::CLOSE) {
-    protocol_t<Host>::run_waiting_close(host);  // door_close(): its TOGGLE fallback and direction tracking
+    this->run_close_();  // with its TOGGLE fallback and direction tracking
   } else {
     this->door_action(action);  // the retry is sent once, with no direction to correct
   }
@@ -412,6 +412,11 @@ template<typename Host> DoorAction DoorControl<Host>::close_action_() {
 }
 
 template<typename Host> void DoorControl<Host>::door_close() {
+  protocol_t<Host>::plain_close_asked(*this->host_());
+  this->run_close_();
+}
+
+template<typename Host> void DoorControl<Host>::run_close_() {
   auto &host = *this->host_();
   if (this->command_blocked_(DoorAction::CLOSE)) {
     return;
@@ -583,9 +588,9 @@ template<typename Host> void DoorControl<Host>::door_move_to_position(float posi
   // Moving, or a STOP on its way: stop first, then move. An unanswered press the same way goes out
   // again instead, where the opener's report would have answered it
   bool stop_first = this->moving_(state);
-  if (protocol_t<Host>::repeats_unanswered(host)) {
-    const bool again = !there && state != *host.door_state && state == way_for(delta > 0);
-    stop_first = stop_first && !again;
+  if (!there && state != *host.door_state && state == way_for(delta > 0) &&
+      protocol_t<Host>::repeats_unanswered(host)) {
+    stop_first = false;
   }
   if (stop_first || this->door_command_pending()) {
     host.door_pending_position_ = position;

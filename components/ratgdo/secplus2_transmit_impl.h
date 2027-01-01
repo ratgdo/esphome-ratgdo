@@ -36,7 +36,6 @@ template<typename Host> void Secplus2Transmit<Host>::queue_command_(const Comman
 }
 
 template<typename Host> DoorAction Secplus2Transmit<Host>::cancel_queued_door_commands() {
-  this->tx_flags_.close_warns = false;
   const DoorAction removed = this->queue_.cancel_door();
   this->apply_(removed);
   return removed;
@@ -68,7 +67,7 @@ template<typename Host> bool Secplus2Transmit<Host>::send_due_(Command &cmd, Doo
     intent = cmd.door_action();
     const DoorAction due = Host::door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
-      cmd = door_press(due, due == DoorAction::CLOSE && this->tx_flags_.close_warns);
+      cmd = door_press(due, due == DoorAction::CLOSE && Host::close_warns(*this->parent_()));
       return true;
     }
     this->cancel_queued_door_commands();

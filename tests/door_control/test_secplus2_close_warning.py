@@ -16,13 +16,10 @@ from .door import (
     Door,
     press_packet,
     pressed,
-    release_packet,
 )
-from .test_secplus2_mashing import TRAVEL_MS, Opener
+from .test_secplus2_mashing import TRAVEL_MS, Opener, presses
 
-# The press of a Close the opener warns of first, and its release
-WARNED_CLOSE_PACKET = press_packet(CLOSE).replace("byte2=1", "byte2=0")
-WARNED_CLOSE_RELEASE_PACKET = release_packet(CLOSE).replace("byte2=1", "byte2=0")
+WARNED_CLOSE_PACKET = press_packet(CLOSE, byte2=0)
 WARNING_MS = 8400  # the longest measured, less what a close takes to start without one
 CANCEL_STATUS_MS = 1200  # from the press that ends the warning to the opener's OPEN
 START_MS = 1100  # from a press to the STATUS with the move
@@ -72,11 +69,8 @@ def test_the_opener_is_asked_to_warn(opener: WarningOpener) -> None:
     assert opener.door.state == "OPEN"
     opener.run(2 * TRAVEL_MS)
     assert opener.door.state == "CLOSED", opener.door.trace()
-    sent = opener.door.transmits(codes=False)
-    assert [packet for packet in sent if packet.startswith("DOOR_ACTION")] == [
-        WARNED_CLOSE_PACKET,
-        WARNED_CLOSE_RELEASE_PACKET,
-    ]
+    assert presses(opener.door, 0) == [CLOSE]  # the release is the press with byte1 0
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
 
 
 def test_the_opener_is_not_asked_anything_during_the_warning(
@@ -204,20 +198,6 @@ def test_the_warning_replaces_a_close_not_sent_yet(sp2: Door) -> None:
     assert pressed(sp2) == [WARNED_CLOSE_PACKET]
 
 
-def test_the_next_close_does_not_warn(opener: WarningOpener) -> None:
-    opener.door.close_with_warning()
-    opener.run(3 * TRAVEL_MS)
-    opener.door.open()
-    opener.run(2 * TRAVEL_MS)
-    opener.door.close()
-    opener.run(2 * TRAVEL_MS)
-    assert pressed(opener.door) == [
-        WARNED_CLOSE_PACKET,
-        press_packet(OPEN),
-        press_packet(CLOSE),
-    ]
-
-
 def test_a_button_press_while_the_door_closes_does_nothing_later(
     opener: WarningOpener,
 ) -> None:
@@ -284,3 +264,23 @@ def test_the_warning_comes_after_the_closing_delay(sp2_delay: Door) -> None:
     opener.run(3 * TRAVEL_MS)
     assert pressed(sp2_delay) == [WARNED_CLOSE_PACKET]
     assert sp2_delay.state == "CLOSED"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "packet"),
+    [
+        (Door.close_with_warning, Door.close, press_packet(CLOSE)),
+        (Door.close, Door.close_with_warning, WARNED_CLOSE_PACKET),
+    ],
+    ids=["close last", "warning last"],
+)
+def test_the_last_close_during_the_closing_delay_counts(
+    sp2_delay: Door,
+    first: Callable[[Door], Door],
+    second: Callable[[Door], Door],
+    packet: str,
+) -> None:
+    known(sp2_delay).closing_delay(5).sp2_status("OPEN")
+    first(sp2_delay).wait(2000)
+    second(sp2_delay).wait(5000)
+    assert pressed(sp2_delay) == [packet]

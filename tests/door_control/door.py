@@ -1509,9 +1509,9 @@ def status_queries(door: Door, mark: int = 0) -> int:
     return door.transmits(mark, codes=False).count(STATUS_QUERY_PACKET)
 
 
-def press_packet(action: int) -> str:
-    """A DOOR_ACTION press as transmits(codes=False) shows it."""
-    return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
+def press_packet(action: int, byte2: int = 1) -> str:
+    """A DOOR_ACTION press as transmits(codes=False) shows it. Byte2 is 0 for a CLOSE the opener warns of first."""
+    return f"DOOR_ACTION nibble={action} byte1=1 byte2={byte2}"
 
 
 def release_packet(action: int) -> str:

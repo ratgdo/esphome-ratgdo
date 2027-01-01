@@ -36,11 +36,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // The nibble names the state: 1 on or locked, 0 off or unlocked
   void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
-  // A Close that the opener warns of first. The flag comes after door_close(), which calls off the last command and
-  // the flag with it (cancel_queued_door_commands()); only loop() sends
+  // A Close that the opener warns of first
   void close_with_warning() {
-    this->parent_()->door_close();
-    this->tx_flags_.close_warns = true;
+    this->close_warns_ = true;
+    this->parent_()->run_close_();
   }
 
   // DoorControl hooks. DoorProtocolContract (door_protocol.h) says what each one asks; the comments
@@ -64,10 +63,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   }
   // Not a CLOSE during its warning
   template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
-  template<typename Door> static void run_waiting_close(Door &door) {
-    const bool warns = door.protocol_.tx_flags_.close_warns;
-    door.door_close();
-    door.protocol_.tx_flags_.close_warns = warns;
+  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.close_warns_ = false; }
+  // Whether a CLOSE that goes out now asks for the warning
+  template<typename Door> static bool close_warns(Door &door) {
+    return door.protocol_.close_warns_ && !door.flags_.move_to_position;
   }
   // The opener reports a move by itself, about when it starts
   static constexpr uint32_t REPORT_WAIT_MS = 500;

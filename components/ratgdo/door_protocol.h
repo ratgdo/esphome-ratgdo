@@ -76,8 +76,9 @@ concept DoorProtocolContract =
       // A move to a position in the direction of an unanswered press sends that press again. False: it stops the
       // door first, as a repeated press could stop or turn it
       { T::repeats_unanswered(door) } -> std::same_as<bool>;
-      // The door came to rest and a Close waited for that: calls door_close(), as the same kind of Close
-      { T::run_waiting_close(door) } -> std::same_as<void>;
+      // door_close() was called: a Close like any other, also if the one it replaces was a special kind of the
+      // protocol's own (run_close_())
+      { T::plain_close_asked(door) } -> std::same_as<void>;
       // The STOP that ends a move to a position is due: true when the door still shows an end and the STOP
       // could start it. DoorControl waits for the door to leave, then drops the STOP
       { T::stop_starts_door(door) } -> std::same_as<bool>;
