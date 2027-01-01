@@ -269,3 +269,9 @@ button:
     id: ${id_prefix}_toggle_door
     type: toggle_door
     name: "Toggle door"
+
+  - platform: ratgdo
+    id: ${id_prefix}_close_with_warning
+    type: close_with_warning
+    name: "Close with warning"
+    icon: mdi:alarm-light-outline

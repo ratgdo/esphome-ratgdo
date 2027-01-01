@@ -73,6 +73,7 @@ template<typename Host> class Secplus2Transmit {
     bool release_pending : 1;   // a press went out (press_code_, press_nibble): its release is next
     bool line_busy : 1;         // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool collision_logged : 1;  // this wait for the line logged its first collision
+    bool press_warns : 1;       // the last press was a CLOSE the opener warns of first
   };
 
   // Largest first, so no padding is left between them
@@ -81,6 +82,9 @@ template<typename Host> class Secplus2Transmit {
   ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
   ShortTime line_busy_since_ms_;
   TxFlags tx_flags_{};
+  // The last Close asked for was close_with_warning(). Not in TxFlags: it takes a byte of padding, and a bit costs
+  // more flash to write
+  bool close_warns_{false};
 };
 
 }  // namespace esphome::ratgdo::secplus2
