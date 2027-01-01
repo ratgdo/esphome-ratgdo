@@ -88,6 +88,7 @@ packages:
   secplusv2_button:  # secplus_yaml() has a button: list already
     button:
       - {platform: ratgdo, type: query_openings, name: Ask for the openings}
+      - {platform: ratgdo, type: close_with_warning, name: Close with warning}
 """
 )
 
@@ -845,6 +846,13 @@ def test_the_hold_switch_asks_first_then_toggles(opener: Opener) -> None:
     assert opener.shown("Hold") == 0
     opener.send(TTC_STATE, 0, TTC_ENABLED_HOLDING)
     assert opener.shown("Hold") == 1
+
+
+def test_the_close_with_warning_button(opener: Opener) -> None:
+    opener.send(STATUS, OPEN, BEAM_CLEAR)
+    opener.received.clear()
+    opener.command("Close with warning").wait(1000)
+    assert opener.received == [Packet(DOOR_ACTION, 0, 1), Packet(DOOR_ACTION)]
 
 
 def test_the_auto_close_time_is_set_and_shown(opener: Opener) -> None:

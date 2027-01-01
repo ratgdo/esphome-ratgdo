@@ -80,6 +80,10 @@ class Opener:
         self.report_at = self.door.now + BENCH_STATUS_DELAY_MS
         return True
 
+    def receive(self, packet: str) -> None:
+        """A door press, as transmits() shows it."""
+        self.press(press_nibble(packet))
+
     def press(self, action: int) -> None:
         if self.quirk(action):
             return
@@ -136,7 +140,7 @@ class Opener:
             mark = self.door.mark()
             for packet in self.door.transmits(self.seen, codes=False):
                 if packet.startswith("DOOR_ACTION") and " byte1=1 " in packet:
-                    self.press(press_nibble(packet))
+                    self.receive(packet)
                 elif packet.startswith("GET_STATUS"):
                     self.reported = ""  # answered even when unchanged
                     self.report_at = self.door.now + self.status_delay_ms

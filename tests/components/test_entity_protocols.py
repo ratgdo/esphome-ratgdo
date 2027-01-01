@@ -11,6 +11,7 @@ SECPLUSV2_ONLY = [
     ("binary_sensor", "close_refused"),
     ("binary_sensor", "light_button"),
     ("binary_sensor", "motor"),
+    ("button", "close_with_warning"),
     ("button", "query_openings"),
     ("select", "ttc_limit"),
     ("sensor", "openings"),

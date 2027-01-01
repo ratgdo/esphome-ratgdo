@@ -95,6 +95,8 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   // that needs no press
   void door_sent_(DoorAction action, bool pressed = true);
   void stop_then_(DoorPending next, bool asked = false);
+  // door_close() for a Close of any kind, and for one that waited for the door to stop
+  void run_close_();
   // The STOP that ends a move to a position goes out after_ms from now; up to waits times later while
   // the door has not left its end
   inline void ESPHOME_ALWAYS_INLINE arm_position_stop_(uint32_t after_ms, uint8_t waits);

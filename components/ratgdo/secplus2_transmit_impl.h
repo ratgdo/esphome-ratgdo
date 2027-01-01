@@ -67,7 +67,7 @@ template<typename Host> bool Secplus2Transmit<Host>::send_due_(Command &cmd, Doo
     intent = cmd.door_action();
     const DoorAction due = Host::door_press_due(*this->parent_(), intent);
     if (due != DoorAction::UNKNOWN) {
-      cmd = door_press(due);
+      cmd = door_press(due, due == DoorAction::CLOSE && Host::close_warns(*this->parent_()));
       return true;
     }
     this->cancel_queued_door_commands();
@@ -90,7 +90,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   uint32_t code;
   DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before door_press_due()
   if (this->tx_flags_.release_pending) {
-    cmd = door_release(this->tx_flags_.press_nibble);
+    cmd = door_release(this->tx_flags_.press_nibble, this->tx_flags_.press_warns);
     code = this->press_code_;
   } else {
     cmd = this->queue_.next();
@@ -121,7 +121,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->tx_flags_.release_pending = true;
     this->tx_flags_.press_nibble = cmd.nibble();
     this->press_code_ = code;
-    Host::door_press_sent(*this->parent_(), intent, now);
+    Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
   } else {
     this->host_()->increment_rolling_code_counter_(1);
   }

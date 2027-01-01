@@ -82,7 +82,7 @@ static_assert(LIGHT_PRESS_SPACING > LIGHT_RELEASES * LIGHT_RELEASE_SPACING,
 // it against a fake host instead of ESPHome, as DoorControl is for RATGDOComponent. Host is the class that derives from
 // this one (CRTP): Secplus1 on the device. The definitions are in secplus1_door_impl.h, compiled once in secplus1.cpp;
 // the obstruction sources' are in secplus1_obstruction_impl.h, compiled once in door_control.cpp.
-template<typename Host> class Secplus1Door : public SecplusSharedHooks {
+template<typename Host> class Secplus1Door : public SecplusSharedHooks, public NoCloseWarning {
  public:
   void door_action(DoorAction action);
   void set_light(bool on);
@@ -103,6 +103,8 @@ template<typename Host> class Secplus1Door : public SecplusSharedHooks {
   // state the opener reports answers it (door_status_received_()), which takes one poll:
   // every 200 to 750 ms, by wall panel
   static constexpr uint32_t PRESS_ANSWER_WAIT_MS = 2000;
+  static constexpr uint32_t press_answer_wait_ms() { return PRESS_ANSWER_WAIT_MS; }
+  template<typename Door> static constexpr bool repeats_unanswered(Door &) { return true; }
   // The wall panel can ask for the door only every 750 ms, and a new state takes two reports that agree
   static constexpr uint32_t REPORT_WAIT_MS = 2000;
   // Past the STOP's answer window
