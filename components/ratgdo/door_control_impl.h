@@ -26,7 +26,8 @@ static constexpr uint32_t POSITION_SYNC_MS = 500;
 // A position move shorter than this is skipped: its STOP would go out before the opener has taken
 // the move (a Security+ 2.0 press is released after 150 ms, a dry contact pulse lasts 500 ms)
 static constexpr float MIN_POSITION_MOVE_MS = 1000;
-// How long a move's STOP waits each time for a door that has not left its end yet
+// How often a move's STOP waits for a door that has not left its end yet, and how long each time
+static constexpr uint8_t POSITION_STOP_WAITS = 20;
 static constexpr uint32_t POSITION_STOP_WAIT_MS = 100;
 
 template<typename Host> void DoorControl<Host>::received(const DoorState reported, bool from_opener) {
@@ -514,6 +515,12 @@ template<typename Host> void DoorControl<Host>::arm_position_stop_(uint32_t afte
   });
 }
 
+template<typename Host> void DoorControl<Host>::arm_move_stop_(int32_t later_ms) {
+  auto &host = *this->host_();
+  later_ms += static_cast<int32_t>(this->move_ms_(host.door_pending_position_ - host.door_position));
+  this->arm_position_stop_(later_ms > 0 ? later_ms : 0, POSITION_STOP_WAITS);
+}
+
 // A door command went out: its timers start now, after any closing delay or busy line. Not pressed:
 // the door already does what it asks
 template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bool pressed) {
@@ -528,7 +535,7 @@ template<typename Host> void DoorControl<Host>::door_sent_(DoorAction action, bo
   }
   if (host.flags_.move_to_position) {
     host.flags_.move_to_position = false;
-    this->arm_position_stop_(this->pending_move_ms_());
+    this->arm_move_stop_();
   }
 }
 

@@ -89,26 +89,33 @@ FINAL_VALIDATE_SCHEMA = type_requirements(
 )
 
 
+async def _new_hub_switch(
+    config: ConfigType, name: str, **kwargs: str
+) -> tuple[cg.MockObj, cg.MockObj]:
+    """The hub and a switch that calls it, with no class of its own."""
+    hub = await cg.get_variable(config[CONF_RATGDO_ID])
+    var = await switch.sub_switches(config, parent=hub).create(config, None, **kwargs)
+    add_entity_dump(hub, switch.switch_ns.log_switch, name, var)
+    return hub, var
+
+
 async def to_code(config: ConfigType) -> None:
     if (hub_switch := _HUB_SWITCHES.get(config[CONF_TYPE])) is not None:
         apply, publisher, is_on, name = hub_switch
-        hub = await cg.get_variable(config[CONF_RATGDO_ID])
-        var = await switch.sub_switches(config, parent=hub).create(
-            config, None, apply=apply
-        )
+        hub, var = await _new_hub_switch(config, name, apply=apply)
         publisher.add(
             hub, parent_ref(var).publish_state(is_on(publisher.param("state")))
         )
-        add_entity_dump(hub, switch.switch_ns.log_switch, name, var)
         return
 
     if config[CONF_TYPE] == CONF_CLOSE_WITH_WARNING:
-        hub = await cg.get_variable(config[CONF_RATGDO_ID])
-        var = await switch.sub_switches(config, parent=hub).create(
-            config, None, apply="set_close_warning(state)", publish="after"
+        hub, var = await _new_hub_switch(
+            config,
+            "Close With Warning",
+            apply="set_close_warning(state)",
+            publish="after",
         )
         ENTITY_SETUP.add(hub, parent_ref(var).restore())
-        add_entity_dump(hub, switch.switch_ns.log_switch, "Close With Warning", var)
         return
 
     var = await switch.new_switch(config)

@@ -207,6 +207,12 @@ class Opener(Line):
     def commands(self) -> set[int]:
         return {packet.command for packet in self.received}
 
+    def close(self) -> list[Packet]:
+        """The door packets a Close sends."""
+        self.received.clear()
+        self.command("Door", 0).wait(1000)
+        return [packet for packet in self.received if packet.command == DOOR_ACTION]
+
     def heard(self, data: bytes) -> None:
         for start in range(0, len(data), PACKET_LENGTH):
             self._take(data[start : start + PACKET_LENGTH])
@@ -755,12 +761,8 @@ def test_a_door_stopped_during_a_restart_can_be_closed(
         firmware.fw_shut_down()
     with boot(library, tmp_path) as firmware:
         opener = Opener(firmware, STOPPED_ANSWERS).wait(SYNC_MS)
-        opener.received.clear()
-        opener.command("Door", 0).wait(1000)
         # Without a beam sensor a Close goes out as a TOGGLE: its press and its release
-        assert [
-            packet for packet in opener.received if packet.command == DOOR_ACTION
-        ] == [
+        assert opener.close() == [
             Packet(DOOR_ACTION, 2, 1, 1),
             Packet(DOOR_ACTION, 2, 0, 1),
         ]
@@ -855,9 +857,7 @@ def closes(opener: Opener) -> list[Packet]:
         opener.firmware.fw_set_pin(OBST_PIN, 1)
         opener.wait(5)
     opener.send(STATUS, OPEN, BEAM_CLEAR)
-    opener.received.clear()
-    opener.command("Door", 0).wait(1000)
-    return [packet for packet in opener.received if packet.command == DOOR_ACTION]
+    return opener.close()
 
 
 def test_the_warning_switch_is_off_at_first(opener: Opener) -> None:

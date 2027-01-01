@@ -1514,11 +1514,6 @@ def press_packet(action: int) -> str:
     return f"DOOR_ACTION nibble={action} byte1=1 byte2=1"
 
 
-# The press of a Close the opener warns of first, and its release
-WARNED_CLOSE_PACKET = "DOOR_ACTION nibble=0 byte1=1 byte2=0"
-WARNED_CLOSE_RELEASE_PACKET = "DOOR_ACTION nibble=0 byte1=0 byte2=0"
-
-
 def release_packet(action: int) -> str:
     """A DOOR_ACTION release as transmits(codes=False) shows it."""
     return f"DOOR_ACTION nibble={action} byte1=0 byte2=1"

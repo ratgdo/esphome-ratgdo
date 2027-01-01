@@ -40,19 +40,16 @@ void Secplus2Door<Host>::door_press_sent(Door &door, DoorAction action, uint32_t
   const bool to_position = door.flags_.move_to_position;  // door_sent_() clears it
   door.door_sent_(action);
   if (warns && to_position) {
-    door.arm_position_stop_(door.pending_move_ms_() + CLOSE_WARNING_MS);  // door_state_changing() times it
+    door.arm_move_stop_(CLOSE_WARNING_MS);  // door_state_changing() times it
   }
   const bool opens = action == DoorAction::OPEN;
   if (to_position || (!opens && action != DoorAction::CLOSE)) {
     return;
   }
   const DoorState end = end_for(opens);
-  // With no duration learned there is no deadline: a long first move is not cut short (#194)
-  const float move_s = door.duration_(opens);
-  read_status_unless_at(door, end,
-                        *door.door_state == end ? AT_END_STATUS_READ_S
-                        : warns && move_s > 0   ? move_s + CLOSE_WARNING_MS / 1000
-                                                : move_s);
+  // With no duration learned there is no deadline: a long first move is not cut short (#194).
+  // Nor after a warned CLOSE of an open door: door_state_changing() arms the read once it closes
+  read_status_unless_at(door, end, *door.door_state == end ? AT_END_STATUS_READ_S : warns ? 0 : door.duration_(opens));
 }
 
 template<typename Host>
@@ -87,11 +84,9 @@ void Secplus2Door<Host>::door_state_changing(Door &door, DoorState state, uint32
     return;  // at an end no read is armed, and a reversal keeps the one its move armed
   }
   const bool opens = state == DoorState::OPENING;
-  if (!opens && door.protocol_.tx_flags_.press_warns && door.protocol_.press_out_.sent_within(now, CLOSE_WARNING_MS) &&
-      door.cancel_move_stop_()) {
+  if (!opens && door.protocol_.tx_flags_.press_warns && door.cancel_move_stop_()) {
     // The warning is over: the STOP of a move to a position comes as long after this as without one
-    const float move_ms = door.pending_move_ms_();
-    door.arm_position_stop_(move_ms > CLOSE_REPORT_MS ? move_ms - CLOSE_REPORT_MS : 0);
+    door.arm_move_stop_(-static_cast<int32_t>(CLOSE_REPORT_MS));
   }
   if (door.protocol_.press_out_.direction() == way_for(!opens)) {
     // Someone else's move, after a press the opener ignored: a move to a position does not stop it
@@ -197,8 +192,8 @@ DoorAction Secplus2Door<Host>::door_press_due(Door &door, DoorAction action) {
                                                                                                : DoorAction::OPEN;
   }
   if (action == DoorAction::TOGGLE && door.protocol_.tx_flags_.close_warns &&
-      door.effective_door_state() == DoorState::OPEN && door.close_action_() == DoorAction::CLOSE) {
-    return DoorAction::CLOSE;  // what it does there, with the warning
+      door.effective_door_state() == DoorState::OPEN) {
+    action = DoorAction::CLOSE;  // what it does there, with the warning; without sensors it is a TOGGLE again below
   }
   if (action != DoorAction::CLOSE) {
     return action;

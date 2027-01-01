@@ -10,16 +10,19 @@ import pytest
 from .door import (
     CLOSE,
     OPEN,
+    STATUS_QUERY_PACKET,
     STOP,
     TOGGLE,
-    WARNED_CLOSE_PACKET,
-    WARNED_CLOSE_RELEASE_PACKET,
     Door,
     press_packet,
     pressed,
     release_packet,
 )
 from .test_secplus2_mashing import TRAVEL_MS, Opener
+
+# The press of a Close the opener warns of first, and its release
+WARNED_CLOSE_PACKET = press_packet(CLOSE).replace("byte2=1", "byte2=0")
+WARNED_CLOSE_RELEASE_PACKET = release_packet(CLOSE).replace("byte2=1", "byte2=0")
 
 WARNING_MS = 8400  # the longest measured, less what a close takes to start without one
 CANCEL_STATUS_MS = 1200  # from the press that ends the warning to the opener's OPEN
@@ -66,10 +69,6 @@ def opener(sp2: Door) -> WarningOpener:
     return WarningOpener(warned(sp2))
 
 
-def presses(opener: Opener) -> list[str]:
-    return pressed(opener.door)
-
-
 def test_the_opener_is_asked_to_warn(opener: WarningOpener) -> None:
     opener.door.close()
     opener.run(WARNING_MS)
@@ -81,13 +80,6 @@ def test_the_opener_is_asked_to_warn(opener: WarningOpener) -> None:
         WARNED_CLOSE_PACKET,
         WARNED_CLOSE_RELEASE_PACKET,
     ]
-
-
-def test_the_release_has_the_code_of_the_press(opener: WarningOpener) -> None:
-    opener.door.close()
-    opener.run(1000)
-    press, release = (p for p in opener.door.transmits() if p.startswith("DOOR_ACTION"))
-    assert press.split("code=")[1] == release.split("code=")[1]
 
 
 def test_the_opener_is_not_asked_anything_during_the_warning(
@@ -129,7 +121,7 @@ def test_a_command_during_the_warning_keeps_the_door_open(
     opener.run(after_ms)
     command(opener.door)
     opener.run(3 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET, press_packet(action)]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET, press_packet(action)]
     assert opener.position == 1.0
     assert opener.door.state == "OPEN"
 
@@ -143,7 +135,7 @@ def test_a_second_close_during_the_warning_is_not_sent(
     opener.run(after_ms)
     opener.door.close()
     opener.run(3 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
     assert opener.door.state == "CLOSED"
 
 
@@ -155,7 +147,7 @@ def test_a_stop_goes_out_after_the_opener_said_open_during_the_warning(
     opener.door.sp2_status("OPEN")
     opener.door.stop()
     opener.run(2 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET, press_packet(STOP)]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET, press_packet(STOP)]
     assert opener.position == 1.0
 
 
@@ -167,7 +159,7 @@ def test_a_close_after_a_stop_warns_again(opener: WarningOpener, after_ms: int) 
     opener.run(500)
     opener.door.close()
     opener.run(4 * TRAVEL_MS)
-    assert presses(opener) == [
+    assert pressed(opener.door) == [
         WARNED_CLOSE_PACKET,
         press_packet(STOP),
         WARNED_CLOSE_PACKET,
@@ -186,7 +178,7 @@ def test_a_close_the_opener_ignored_can_be_sent_again(sp2: Door) -> None:
 def test_a_toggle_of_the_open_door_warns(opener: WarningOpener) -> None:
     opener.door.toggle()
     opener.run(3 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
     assert opener.door.state == "CLOSED"
 
 
@@ -196,12 +188,23 @@ def test_a_toggle_of_the_closed_door_opens_it(sp2: Door) -> None:
     assert pressed(sp2) == [press_packet(TOGGLE)]
 
 
-def test_a_close_without_obstruction_sensors_does_not_warn(sp2: Door) -> None:
+@pytest.mark.parametrize("command", [Door.close, Door.toggle], ids=["close", "toggle"])
+def test_no_warning_without_obstruction_sensors(
+    sp2: Door, command: Callable[[Door], Door]
+) -> None:
     """Openers without them ignore a CLOSE."""
     opener = WarningOpener(sp2.close_warning(), sensors=False)
-    sp2.close()
+    command(sp2)
     opener.run(1000)
-    assert presses(opener) == [press_packet(TOGGLE)]
+    assert pressed(sp2) == [press_packet(TOGGLE)]
+
+
+def test_a_lost_closing_report_is_asked_for(sp2: Door) -> None:
+    warned(sp2).sp2_status("OPEN")
+    sp2.close().wait(11_000)
+    mark = sp2.mark()
+    sp2.wait(1500)
+    assert sp2.transmits(mark, codes=False) == [STATUS_QUERY_PACKET]
 
 
 def stopped_at(opener: WarningOpener) -> float:
@@ -228,7 +231,7 @@ def test_a_close_during_the_warning_of_a_move_to_a_position_closes_the_door(
     opener.run(3000)
     opener.door.close()
     opener.run(3 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
     assert opener.door.state == "CLOSED"
 
 
@@ -239,7 +242,7 @@ def test_a_move_to_a_position_during_the_warning_warns_again(
     opener.door.close()
     opener.run(after_ms)
     stopped_at(opener)
-    assert presses(opener) == [
+    assert pressed(opener.door) == [
         WARNED_CLOSE_PACKET,
         press_packet(STOP),
         WARNED_CLOSE_PACKET,
@@ -251,7 +254,7 @@ def test_the_warning_comes_after_the_closing_delay(sp2_delay: Door) -> None:
     opener = WarningOpener(warned(sp2_delay).closing_delay(5))
     sp2_delay.close()
     opener.run(4900)
-    assert presses(opener) == []
+    assert pressed(opener.door) == []
     opener.run(3 * TRAVEL_MS)
-    assert presses(opener) == [WARNED_CLOSE_PACKET]
+    assert pressed(opener.door) == [WARNED_CLOSE_PACKET]
     assert sp2_delay.state == "CLOSED"

@@ -97,9 +97,9 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   void stop_then_(DoorPending next, bool asked = false);
   // The STOP that ends a move to a position goes out after_ms from now; up to waits times later while
   // the door has not left its end
-  void arm_position_stop_(uint32_t after_ms, uint8_t waits = POSITION_STOP_WAITS);
-  // How often it waits for a door that has not left its end yet
-  static constexpr uint8_t POSITION_STOP_WAITS = 20;
+  inline void ESPHOME_ALWAYS_INLINE arm_position_stop_(uint32_t after_ms, uint8_t waits);
+  // The same for the move to door_pending_position_ from where the door is now: later_ms after the time it takes
+  void arm_move_stop_(int32_t later_ms = 0);
   // Drops what waits behind a STOP, a move's timer and the direction to correct to
   void drop_move_();
   // Calls off what ratgdo had planned and sends nothing
@@ -158,10 +158,6 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
   float duration_(bool opens) { return opens ? *this->host_()->opening_duration : *this->host_()->closing_duration; }
   void set_duration_(bool opens, float duration);
   float move_ms_(float delta);
-  // The move to door_pending_position_ from where the door is now
-  float pending_move_ms_() {
-    return this->move_ms_(this->host_()->door_pending_position_ - this->host_()->door_position);
-  }
   // Settle the position estimate where the door is now, and run it on no further
   inline void ESPHOME_ALWAYS_INLINE freeze_estimate_() {
     this->host_()->door_position_update();
