@@ -252,6 +252,17 @@
       margin: 2px 0 0;
     }
 
+    #release {
+      font: inherit;
+      font-weight: 650;
+      color: var(--accent);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 2px 4px;
+      cursor: pointer;
+    }
+
     .actions {
       display: flex;
       flex-wrap: wrap;
@@ -484,9 +495,15 @@
         <div class="panel">
           <div aria-live="polite">
             <p id="selection"></p>
-            <p id="version"></p>
             <p id="problem" class="warning" hidden></p>
           </div>
+          <p id="version" hidden>
+            <label for="release">Release</label>
+            <select id="release"></select>
+            <span id="about"></span>
+          </p>
+          <p id="older" class="warning" hidden>This is an older release, without the fixes made since. Settings
+            and WiFi saved by a newer release may be lost.</p>
           <div id="install">
             <div class="actions">
               <esp-web-install-button>
@@ -575,6 +592,18 @@
     const installButton = $("esp-web-install-button");
     const encoder = $("#encoder");
     const download = $("#download_ota");
+    const release = $("#release");
+    const REPO_RELEASES = "https://github.com/ratgdo/esphome-ratgdo/releases";
+    // On an ESP32 esp32_boot.bin, the bootloader and partition table, fills the flash up to the firmware
+    const ESP32_BOOT_OFFSET = 0x1000;
+    const ESP32_APP_OFFSET = 0x10000;
+    // The site's copies of earlier releases (scripts/older_firmware.py), the latest first. Without the
+    // list the page offers the newest release alone
+    const earlierReleases = fetch("releases.json")
+      .then((response) => (response.ok ? response.json() : []))
+      .catch(() => []);
+    // What the browser holds for the older release chosen last
+    let objectUrls = [];
     // Counts the choices made, so a slow answer for an earlier one is dropped
     let generation = 0;
 
@@ -594,17 +623,57 @@
     function showVersion(info) {
       // ESPHome has one changelog page for a month's release and its patch releases
       const changelog = info.esphome_version.replace(/\.\d+$/, ".0");
-      $("#version").replaceChildren(
-        link(`Release v${info.version}`, `https://github.com/ratgdo/esphome-ratgdo/releases/tag/v${info.version}`),
-        ", built with ",
+      $("#about").replaceChildren(
+        "(",
+        link("release notes", `${REPO_RELEASES}/tag/v${info.version}`),
+        "), built with ",
         link(`ESPHome ${info.esphome_version}`, `https://esphome.io/changelog/${changelog}/`),
       );
+      $("#version").hidden = false;
+    }
+
+    // Lists the releases that have this firmware. Keeps the one chosen, or goes back to the newest
+    function listReleases(newest, earlier) {
+      const chosen = release.value;
+      release.replaceChildren(
+        new Option(`v${newest.version} (newest)`, ""),
+        ...earlier.map(({ version, date }) => new Option(`v${version} (${date})`, version)),
+      );
+      release.value = earlier.some(({ version }) => version === chosen) ? chosen : "";
+    }
+
+    function objectUrl(blob) {
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      return url;
+    }
+
+    // The manifest of an older release, made from the newest one's. A release has only its OTA files. On
+    // an ESP8266 that is the whole image, on an ESP32 the part after esp32_boot.bin
+    async function olderManifest(newest, older, ota) {
+      const path = `releases/${older.version}/${ota}.gz`;
+      const response = await fetch(path);
+      if (!response.ok) {
+        throw new Error(`${path}: ${response.status}`);
+      }
+      const firmware = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).blob();
+      const { chipFamily } = newest.builds[0];
+      const parts = chipFamily === "ESP32"
+        ? [{ path: "esp32_boot.bin", offset: ESP32_BOOT_OFFSET }, { path: objectUrl(firmware), offset: ESP32_APP_OFFSET }]
+        : [{ path: objectUrl(firmware), offset: 0 }];
+      return objectUrl(new Blob([JSON.stringify({ ...newest, version: older.version, builds: [{ chipFamily, parts }] })]));
     }
 
     async function loadManifest(manifest) {
       const current = ++generation;
       download.hidden = true;
-      $("#version").textContent = "";
+      // Shown again once the firmware is there to install
+      installButton.hidden = true;
+      installButton.removeAttribute("manifest");
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+      objectUrls = [];
+      $("#about").textContent = "";
+      $("#older").hidden = true;
       try {
         const response = await fetch(manifest);
         if (!response.ok) {
@@ -614,15 +683,23 @@
         if (current !== generation) {
           return;
         }
-        // A manifest cached from before it had this field also has no release number
-        if (info.esphome_version) {
-          showVersion(info);
+        const ota = info.builds[0].ota.path;
+        const earlier = (await earlierReleases).filter(({ firmware }) => firmware.includes(ota));
+        if (current !== generation) {
+          return;
         }
-        const ota = info.builds?.[0]?.ota?.path;
-        download.hidden = !ota;
-        if (ota) {
-          download.href = ota;
+        listReleases(info, earlier);
+        const older = earlier.find(({ version }) => version === release.value);
+        showVersion(older ?? info);
+        $("#older").hidden = !older;
+        const installed = older ? await olderManifest(info, older, ota) : manifest;
+        if (current !== generation) {
+          return;
         }
+        installButton.setAttribute("manifest", installed);
+        installButton.hidden = false;
+        download.href = older ? `${REPO_RELEASES}/download/v${older.version}/${ota}` : ota;
+        download.hidden = false;
       } catch (error) {
         console.error(error);
         if (current === generation) {
@@ -670,8 +747,8 @@
       $("#no_wiring").hidden = supported;
       if (!supported) {
         generation++;
-        installButton.removeAttribute("manifest");
-        $("#version").textContent = "";
+        $("#version").hidden = true;
+        $("#older").hidden = true;
         const missing = `is no ${protocol.dataset.label} firmware for the ${board.dataset.label}.`;
         showProblem(`There ${missing} Choose another protocol or board.`);
         $("#no_wiring").textContent = `No wiring diagram, because there ${missing}`;
@@ -680,12 +757,11 @@
       $("#problem").hidden = true;
       $("#install").hidden = false;
       showDiagram(board, protocol, encoder.checked);
-      const manifest = `${board.value}${suffix}-manifest.json`;
-      installButton.setAttribute("manifest", manifest);
-      loadManifest(manifest);
+      loadManifest(`${board.value}${suffix}-manifest.json`);
     }
 
     document.querySelectorAll("fieldset input").forEach((input) => input.addEventListener("change", update));
+    release.addEventListener("change", update);
     // The browser may restore an older board after a reload; show it
     if ($("details input:checked")) {
       $("details").open = true;

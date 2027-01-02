@@ -7,8 +7,13 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.older_firmware import NOT_OFFERED
+
 ROOT = Path(__file__).parents[2]
 STATIC = ROOT / "static"
+# As in the page
+ESP32_BOOT_OFFSET = 0x1000
+ESP32_APP_OFFSET = 0x10000
 
 
 class _Page(HTMLParser):
@@ -73,6 +78,23 @@ def test_every_current_board_firmware_is_offered() -> None:
 @pytest.mark.parametrize("board", BOARDS, ids=lambda board: board["value"])
 def test_board_protocols_are_on_the_page(board: dict[str, str | None]) -> None:
     assert set(board["data-protocols"].split()) <= set(PROTOCOLS)
+
+
+@pytest.mark.parametrize("manifest", _offered())
+def test_site_keeps_older_firmware_for_every_choice(manifest: str) -> None:
+    assert NOT_OFFERED not in manifest.replace("_", "-")
+
+
+def test_esp32_boot_image_goes_up_to_the_firmware() -> None:
+    """An older release's firmware follows it at ESP32_APP_OFFSET in the page."""
+    boot = (STATIC / "esp32_boot.bin").read_bytes()
+    assert ESP32_BOOT_OFFSET + len(boot) == ESP32_APP_OFFSET
+    assert boot.startswith(b"\xe9\x03\x02\x20")  # bootloader: DIO, 4 MB at 40 MHz
+    partitions = boot[0x8000 - ESP32_BOOT_OFFSET :]
+    app0 = partitions[partitions.index(b"app0") - 12 :]
+    assert int.from_bytes(app0[4:8], "little") == ESP32_APP_OFFSET
+    # Blank OTA data, so the board starts app0
+    assert set(boot[0x9000 - ESP32_BOOT_OFFSET :]) == {0xFF}
 
 
 @pytest.mark.parametrize("target", sorted(PAGE.files))
