@@ -7,8 +7,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.older_firmware import NOT_OFFERED
-
 ROOT = Path(__file__).parents[2]
 STATIC = ROOT / "static"
 
@@ -75,11 +73,6 @@ def test_every_current_board_firmware_is_offered() -> None:
 @pytest.mark.parametrize("board", BOARDS, ids=lambda board: board["value"])
 def test_board_protocols_are_on_the_page(board: dict[str, str | None]) -> None:
     assert set(board["data-protocols"].split()) <= set(PROTOCOLS)
-
-
-@pytest.mark.parametrize("manifest", _offered())
-def test_site_keeps_older_firmware_for_every_choice(manifest: str) -> None:
-    assert NOT_OFFERED not in manifest.replace("_", "-")
 
 
 @pytest.mark.parametrize("target", sorted(PAGE.files))

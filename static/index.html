@@ -502,17 +502,18 @@
             <select id="release"></select>
             <span id="about"></span>
           </p>
-          <p id="older" class="warning" hidden>This is an older release, without the fixes made since. Settings
-            and WiFi saved by a newer release may be lost.</p>
+          <p id="older" class="warning" hidden>This is an older release, without the fixes made since. Upload its OTA
+            file on the ratgdo's own web page. On a new board, install the newest release over USB first. Settings and
+            WiFi saved by a newer release may be lost.</p>
           <div id="install">
-            <div id="actions" class="actions" hidden>
+            <div class="actions">
               <esp-web-install-button>
                 <button slot="activate" class="button primary">Install over USB</button>
                 <p slot="unsupported" class="warning">This browser can't install over USB. Open this page in a current
                   Chrome, Edge or Firefox on a computer, or in Chrome on Android.</p>
                 <p slot="not-allowed" class="warning">Installing over USB only works on an HTTPS page.</p>
               </esp-web-install-button>
-              <a id="download_ota" class="button" download>Download OTA file</a>
+              <a id="download_ota" class="button" download hidden>Download OTA file</a>
             </div>
             <ul>
               <li><b>New board, or switching from other firmware:</b> connect the board to this computer with a USB data
@@ -594,13 +595,11 @@
     const download = $("#download_ota");
     const release = $("#release");
     const REPO_RELEASES = "https://github.com/ratgdo/esphome-ratgdo/releases";
-    // The site's copies of earlier releases (scripts/older_firmware.py), the latest first. Without the
-    // list the page offers the newest release alone
-    const earlierReleases = fetch("releases.json")
-      .then((response) => (response.ok ? response.json() : []))
-      .catch(() => []);
-    // What the browser holds for the older release chosen last
-    let objectUrls = [];
+    // The newest release's manifest for the current choice
+    let newest;
+    // Every release on GitHub, the latest first. A page may read this list but not the firmware files, so an
+    // older release is offered as a download only
+    let releases = [];
     // Counts the choices made, so a slow answer for an earlier one is dropped
     let generation = 0;
 
@@ -617,57 +616,46 @@
       return a;
     }
 
-    function showVersion(info) {
-      // ESPHome has one changelog page for a month's release and its patch releases
-      const changelog = info.esphome_version.replace(/\.\d+$/, ".0");
-      $("#about").replaceChildren(
-        "(",
-        link("release notes", `${REPO_RELEASES}/tag/v${info.version}`),
-        "), built with ",
-        link(`ESPHome ${info.esphome_version}`, `https://esphome.io/changelog/${changelog}/`),
-      );
-      $("#version").hidden = false;
-    }
-
     // Lists the releases that have this firmware. Keeps the one chosen, or goes back to the newest
-    function listReleases(newest, earlier) {
+    function listReleases() {
+      const ota = newest.builds[0].ota.path;
       const chosen = release.value;
-      release.replaceChildren(
-        new Option(`v${newest.version} (newest)`, ""),
-        ...earlier.map(({ version, date }) => new Option(`v${version} (${date})`, version)),
-      );
-      release.value = earlier.some(({ version }) => version === chosen) ? chosen : "";
-    }
-
-    function objectUrl(blob) {
-      const url = URL.createObjectURL(blob);
-      objectUrls.push(url);
-      return url;
-    }
-
-    // The manifest of an older release, made from the newest one's
-    async function olderManifest(newest, older, ota) {
-      const path = `releases/${older.version}/${ota}.gz`;
-      const response = await fetch(path);
-      if (!response.ok) {
-        throw new Error(`${path}: ${response.status}`);
+      release.replaceChildren(new Option(`v${newest.version} (newest)`, ""));
+      for (const { tag_name: tag, published_at: date, assets } of releases) {
+        if (tag !== `v${newest.version}` && assets.some(({ name }) => name === ota)) {
+          release.add(new Option(`${tag} (${date.slice(0, 10)})`, tag));
+        }
       }
-      const firmware = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).blob();
-      const { chipFamily } = newest.builds[0];
-      const builds = [{ chipFamily, parts: [{ path: objectUrl(firmware), offset: 0 }] }];
-      return objectUrl(new Blob([JSON.stringify({ ...newest, version: older.version, builds })]));
+      release.value = chosen;
+      if (release.selectedIndex < 0) {
+        release.value = "";
+      }
+      showRelease();
+    }
+
+    function showRelease() {
+      const older = release.value;
+      const ota = newest.builds[0].ota.path;
+      const notes = link("release notes", `${REPO_RELEASES}/tag/${older || `v${newest.version}`}`);
+      // ESPHome has one changelog page for a month's release and its patch releases
+      const changelog = newest.esphome_version.replace(/\.\d+$/, ".0");
+      const builtWith = link(`ESPHome ${newest.esphome_version}`, `https://esphome.io/changelog/${changelog}/`);
+      $("#about").replaceChildren("(", notes, ")", ...(older ? [] : [", built with ", builtWith]));
+      $("#version").hidden = false;
+      $("#older").hidden = !older;
+      installButton.hidden = Boolean(older);
+      download.href = older ? `${REPO_RELEASES}/download/${older}/${ota}` : ota;
+      download.hidden = false;
     }
 
     async function loadManifest(manifest) {
       const current = ++generation;
-      // Shown again once the firmware is there to install
-      $("#actions").hidden = true;
-      objectUrls.forEach((url) => URL.revokeObjectURL(url));
-      objectUrls = [];
-      $("#about").textContent = "";
+      newest = undefined;
+      download.hidden = true;
+      $("#version").hidden = true;
       $("#older").hidden = true;
       try {
-        const [response, releases] = await Promise.all([fetch(manifest), earlierReleases]);
+        const response = await fetch(manifest);
         if (!response.ok) {
           throw new Error(`${manifest}: ${response.status}`);
         }
@@ -675,19 +663,8 @@
         if (current !== generation) {
           return;
         }
-        const ota = info.builds[0].ota.path;
-        const earlier = releases.filter(({ firmware }) => firmware.includes(ota));
-        listReleases(info, earlier);
-        const older = earlier.find(({ version }) => version === release.value);
-        showVersion(older ?? info);
-        $("#older").hidden = !older;
-        const installed = older ? await olderManifest(info, older, ota) : manifest;
-        if (current !== generation) {
-          return;
-        }
-        installButton.setAttribute("manifest", installed);
-        download.href = older ? `${REPO_RELEASES}/download/v${older.version}/${ota}` : ota;
-        $("#actions").hidden = false;
+        newest = info;
+        listReleases();
       } catch (error) {
         console.error(error);
         if (current === generation) {
@@ -735,6 +712,8 @@
       $("#no_wiring").hidden = supported;
       if (!supported) {
         generation++;
+        installButton.removeAttribute("manifest");
+        newest = undefined;
         $("#version").hidden = true;
         $("#older").hidden = true;
         const missing = `is no ${protocol.dataset.label} firmware for the ${board.dataset.label}.`;
@@ -745,16 +724,29 @@
       $("#problem").hidden = true;
       $("#install").hidden = false;
       showDiagram(board, protocol, encoder.checked);
-      loadManifest(`${board.value}${suffix}-manifest.json`);
+      const manifest = `${board.value}${suffix}-manifest.json`;
+      installButton.setAttribute("manifest", manifest);
+      loadManifest(manifest);
     }
 
     document.querySelectorAll("fieldset input").forEach((input) => input.addEventListener("change", update));
-    release.addEventListener("change", update);
+    release.addEventListener("change", showRelease);
     // The browser may restore an older board after a reload; show it
     if ($("details input:checked")) {
       $("details").open = true;
     }
     update();
+
+    fetch("https://api.github.com/repos/ratgdo/esphome-ratgdo/releases?per_page=100")
+      .then((response) => response.json())
+      .then((list) => {
+        releases = list.filter(({ draft, prerelease }) => !draft && !prerelease);
+        if (newest) {
+          listReleases();
+        }
+      })
+      // The newest release can still be installed
+      .catch(console.error);
   </script>
 </body>
 
