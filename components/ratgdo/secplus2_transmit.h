@@ -25,6 +25,10 @@ template<typename Host> class Secplus2Transmit {
   static constexpr uint32_t TX_MIN_GAP_MS = 150;
   // A line busy this long means the opener is gone: warn, and drop what is queued
   static constexpr uint16_t LINE_BUSY_WARN_MS = 10000;
+  // LIGHT goes out from another ID (WALL_CONTROL_ID_BASE) but shares the rolling code counter. An opener ignored door
+  // commands too far ahead of the client ID's last code (13 was, 8 was not, #1301), so after this many LIGHTs in a
+  // row a query goes out from that ID
+  static constexpr uint8_t LIGHTS_PER_STATUS_QUERY = 5;
 
   // The only way a command goes out
   void queue_command_(const Command &cmd);
@@ -85,6 +89,7 @@ template<typename Host> class Secplus2Transmit {
   // The last Close asked for was close_with_warning(). Not in TxFlags: it takes a byte of padding, and a bit costs
   // more flash to write
   bool close_warns_{false};
+  uint8_t lights_sent_{0};  // LIGHTs since the last packet from the client ID
 };
 
 }  // namespace esphome::ratgdo::secplus2

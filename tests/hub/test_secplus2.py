@@ -4,7 +4,7 @@ client ID and rolling code of what ratgdo sends."""
 from __future__ import annotations
 
 import ctypes
-from itertools import accumulate
+from itertools import accumulate, pairwise
 from pathlib import Path
 from typing import NamedTuple
 
@@ -665,6 +665,66 @@ def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> N
         LIGHT: client_id - 0x539 + 0x908,
         LOCK: client_id,
     }
+
+
+LIGHT_SENT_MS = 100  # the light command is out, what follows it is not
+
+
+def switch_light(opener: Opener, times: int) -> Opener:
+    """Light commands one after the other, each sent before the next."""
+    for i in range(times):
+        opener.command("Light", (i + 1) % 2).wait(1000)
+    return opener
+
+
+def test_a_status_query_follows_every_fifth_light_command(opener: Opener) -> None:
+    """It keeps the client ID's rolling code near the one the opener saw last (#1301)."""
+    opener.received.clear()
+    switch_light(opener, 11)
+    lights = [LIGHT] * 5
+    sent = [packet.command for packet in opener.received]
+    assert sent == [*lights, GET_STATUS, *lights, GET_STATUS, LIGHT]
+
+
+def test_another_command_starts_the_count_of_light_commands_over(
+    opener: Opener,
+) -> None:
+    opener.received.clear()
+    switch_light(opener, 4).command("Lock", 1).wait(1000)
+    switch_light(opener, 4)
+    lights = [LIGHT] * 4
+    sent = [packet.command for packet in opener.received]
+    assert sent == [*lights, LOCK, *lights]
+
+
+def test_a_status_query_lost_to_a_busy_line_is_asked_after_the_next_light_command(
+    opener: Opener,
+) -> None:
+    switch_light(opener, 4).received.clear()
+    opener.command("Light", 1).wait(LIGHT_SENT_MS)
+    assert [packet.command for packet in opener.received] == [LIGHT]
+    opener.line_busy().wait(12_000).line_busy(False).wait(1000)  # drops what is queued
+    assert [packet.command for packet in opener.received] == [LIGHT]
+    switch_light(opener, 1)
+    sent = [packet.command for packet in opener.received]
+    assert sent == [LIGHT, LIGHT, GET_STATUS]
+
+
+@pytest.mark.parametrize("lights", [39, 100])
+def test_a_door_command_after_many_light_commands_is_not_far_ahead(
+    opener: Opener, lights: int
+) -> None:
+    """An opener ignored door commands 13 or more codes ahead of the client ID's last one (#1301)."""
+    switch_light(opener, lights)
+    client_id = int(opener.shown("Client ID"))
+    opener.command("Toggle").wait(1000)
+    codes = [
+        code
+        for sender, code in zip(opener.client_ids, opener.rolling_codes, strict=True)
+        if sender == client_id
+    ]
+    assert opener.received[-1].command == DOOR_ACTION
+    assert max(after - before for before, after in pairwise(codes)) <= 6
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:

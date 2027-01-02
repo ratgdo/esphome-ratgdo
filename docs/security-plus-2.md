@@ -58,6 +58,7 @@ Some values need both bytes, such as the number of openings. Those are `byte1` Ã
 
 - Each sender has its own ID and its own rolling code, which goes up as it sends.
 - The opener ignores a sender whose code is lower than the last one it saw from that sender.
+- It can also ignore a code that is too far ahead of the last one from that sender. On [one opener](https://github.com/ratgdo/esphome-ratgdo/issues/1301), door commands up to 8 ahead worked, apart from one sent right after a stop, and those 13, 28 and 39 ahead were ignored. The command after each ignored one, with the next code, worked.
 - A press of the door button is two messages, a press and a release. A recorded wall control nearly always used the same code for both.
 - The opener can send the same message more than once, about 70 ms apart and with the same code. It can also use that code for different messages in a row.
 
@@ -66,7 +67,7 @@ Some values need both bytes, such as the number of openings. Those are `byte1` Ã
 The last 12 bits of the ID can change how other devices react. Two endings are known to matter:
 
 - **`0x539`:** a safe choice for door commands. Some openers [didn't accept every close](https://github.com/ratgdo/esphome-ratgdo/pull/92) from other endings.
-- **`0x908`:** an ending that wall controls use, and the better choice for light commands. On a LiftMaster 8550, a light command from an ID ending in `0x539` made the wall control [stop showing the right lock state](https://github.com/ratgdo/esphome-ratgdo/pull/1064).
+- **`0x908`:** an ending that wall controls use, and the better choice for light commands. On a LiftMaster 8550, a light command from an ID ending in `0x539` made the wall control [stop showing the right lock state](https://github.com/ratgdo/esphome-ratgdo/pull/1064). ratgdo has one rolling code for both IDs, so it asks for the status from the first one after five light commands with nothing else in between. That keeps the door commands from getting too far ahead.
 
 ## Commands
 
