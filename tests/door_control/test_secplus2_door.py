@@ -204,9 +204,9 @@ def test_release_is_timed_from_a_press_that_waited(sp2: Door) -> None:
     """A press that waited for its gap times its release from when it went out."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.light().wait(10).open().wait(400)
+    sp2.lock().wait(10).open().wait(1000)
     assert sp2.timed_transmits(m) == [
-        "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
+        "1000 LOCK nibble=1 byte1=0 byte2=0 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=1",
         "1300 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=1",
     ]
@@ -215,11 +215,11 @@ def test_release_is_timed_from_a_press_that_waited(sp2: Door) -> None:
 def test_two_commands_between_press_and_release_follow_the_release(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().wait(20).light().wait(20).query_status().wait(600)
+    sp2.open().wait(20).lock().wait(20).query_status().wait(1000)
     assert sp2.timed_transmits(m) == [
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-        "1300 LIGHT nibble=1 byte1=0 byte2=0 code=1",
+        "1300 LOCK nibble=1 byte1=0 byte2=0 code=1",
         f"1450 {STATUS_QUERY_PACKET} code=2",
     ]
 
@@ -228,13 +228,13 @@ def test_release_on_a_busy_line_still_goes_out_first(sp2: Door) -> None:
     """A collision on the release keeps it at the head: the command queued behind it waits."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().wait(50).line_busy().light().wait(300)
+    sp2.open().wait(50).line_busy().lock().wait(300)
     assert sp2.transmits(m) == ["DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0"]
-    sp2.free_line(600)
+    sp2.free_line(1000)
     assert sp2.timed_transmits(m) == [
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1350 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-        "1500 LIGHT nibble=1 byte1=0 byte2=0 code=1",
+        "1500 LOCK nibble=1 byte1=0 byte2=0 code=1",
     ]
 
 
@@ -309,11 +309,11 @@ def test_release_keeps_the_press_code_when_the_counter_moves(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(50).line_busy().advance_code(60).wait(300)
-    sp2.line_busy(False).transmit().light().wait(600)
+    sp2.line_busy(False).transmit().lock().wait(1000)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-        "LIGHT nibble=1 byte1=0 byte2=0 code=61",
+        "LOCK nibble=1 byte1=0 byte2=0 code=61",
     ]
 
 
@@ -1556,6 +1556,7 @@ def test_no_per_command_age_out_on_a_slow_line(sp2: Door) -> None:
         LIGHT_ON,
         "LOCK nibble=1 byte1=0 byte2=0",
         STATUS_QUERY_PACKET,
+        STATUS_QUERY_PACKET,  # the light's
     ], sp2.trace(m)
     assert sp2.logs("Line busy", m) == []
 

@@ -66,30 +66,24 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
 
 template<typename Host> void Secplus2Door<Host>::end_light_checks_() {
   if (this->light_checks_left_ != 0) {
-    this->light_checks_left_ = 0;
-    this->drop_queued_(CommandType::LIGHT);  // one sent again: set_light() leaves no checks
+    this->light_checks_left_ = this->tx_flags_.light_unread;  // one read to come, or none
+    this->drop_queued_(CommandType::LIGHT);                   // one sent again: set_light() leaves no checks
   }
 }
 
-template<typename Host> void Secplus2Door<Host>::light_packet_sent_(const Command &cmd, uint32_t now) {
-  if (cmd.type() == CommandType::DOOR_ACTION) {
-    this->end_light_checks_();
-  } else if (cmd.type() == CommandType::LIGHT) {
+template<typename Host> void Secplus2Door<Host>::light_packet_sent_(const Command &cmd) {
+  if (cmd.type() == CommandType::LIGHT) {
     if (this->light_checks_left_ == 0) {
       this->light_checks_left_ = LIGHT_CHECKS;
     }
-    this->light_unread_ = true;
-    this->light_ms_.set(now);
-    this->parent_()->received(light_for(cmd.nibble() != 0));  // an older STATUS may have come while it waited
+    this->tx_flags_.light_unread = true;
+    this->parent_()->received(light_for(cmd.nibble() != 0));  // an older STATUS may have shown while it waited
   }
 }
 
-template<typename Host> void Secplus2Door<Host>::read_light_(uint32_t now) {
-  if (this->light_checks_left_ != 0) {
-    this->light_checks_left_--;
-  }
-  this->light_ms_.set(now);
-  this->light_unread_ = false;
+template<typename Host> void Secplus2Door<Host>::read_light_() {
+  this->light_checks_left_--;
+  this->tx_flags_.light_unread = false;
   this->query_status();
 }
 
@@ -101,11 +95,11 @@ template<typename Host> void Secplus2Door<Host>::light_received_(LightState repo
   const uint8_t left = this->light_checks_left_;
   if (left == 0) {
     ratgdo->received(reported);
-  } else if (!this->light_unread_) {
-    this->light_unread_ = true;
-    ESP_LOGD(TAG, "Light ignored, sending it again");
+  } else if (!this->tx_flags_.light_unread) {
+    this->tx_flags_.light_unread = true;
+    ESP_LOGD(TAG, "Light ignored");
     if (left < LIGHT_CHECKS - 1) {
-      // One too far ahead is taken with the next code, so this one is behind
+      // The opener takes the next code after one too far ahead. Ignored again: it has seen these codes
       this->host_()->increment_light_code_(LIGHT_CODES_SKIPPED);
     }
     this->queue_command_(Command(CommandType::LIGHT, reported == LightState::OFF));
@@ -194,12 +188,12 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
 }
 
 template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
-  auto *ratgdo = this->parent_();
   if (cmd.type() != CommandType::STATUS) {
-    // A button, motion, the motor: the light may change for another reason. Any packet, as it takes less flash: the
-    // light is still read
+    // A button, motion, the motor: the light may change for another reason. Any packet, as it takes less flash: a
+    // LIGHT ignored while the opener answers the sync is shown as ignored, but not sent again
     this->end_light_checks_();
   }
+  auto *ratgdo = this->parent_();
   switch (cmd.type()) {
     case CommandType::STATUS:
       this->status_received_(cmd);

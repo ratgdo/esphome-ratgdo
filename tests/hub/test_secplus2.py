@@ -718,8 +718,12 @@ def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> No
 CHECKED_MS = 10_000  # longer than any check of a light command
 
 
+def nibbles_of(opener: Opener, command: int) -> list[int]:
+    return [packet.nibble for packet in opener.received if packet.command == command]
+
+
 def light_commands(opener: Opener) -> list[int]:
-    return [packet.nibble for packet in opener.received if packet.command == LIGHT]
+    return nibbles_of(opener, LIGHT)
 
 
 @pytest.mark.parametrize(
@@ -774,6 +778,27 @@ def test_a_light_command_held_up_is_checked_once_sent(opener: Opener) -> None:
     sent, asked = opener.received_ms[-2:]
     assert asked - sent >= 500
     assert opener.shown("Light") == 1
+
+
+def test_a_repeated_light_command_held_up_is_called_off_by_a_button(
+    opener: Opener,
+) -> None:
+    opener.follows_light = False
+    opener.received.clear()
+    opener.command("Light", 1).wait(560)
+    assert opener.received[-1] == Packet(GET_STATUS)  # the repeat waits for its gap
+    opener.line_busy().wait(3000).send(LIGHT, 2)
+    opener.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(opener) == [1]
+
+
+def test_a_light_command_is_checked_as_often_after_a_busy_line(opener: Opener) -> None:
+    opener.follows_light = False
+    opener.received.clear()
+    opener.command("Light", 1).wait(100).line_busy().wait(5000)
+    opener.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(opener) == [1] * 4
+    assert opener.shown("Light") == 0
 
 
 def test_a_light_check_without_answers_ends(opener: Opener) -> None:
@@ -831,10 +856,9 @@ def test_a_light_command_about_to_be_sent_again_is_called_off(
     opener.follows_light = False
     opener.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
     opener.received.clear()
-    opener.command("Light", 0)
-    while opener.received[-1:] != [Packet(GET_STATUS)]:
-        opener.wait(10)
-    opener.wait(30).send(*packet).wait(CHECKED_MS)
+    opener.command("Light", 0).wait(560)
+    assert opener.received[-1] == Packet(GET_STATUS)  # the repeat waits for its gap
+    opener.send(*packet).wait(CHECKED_MS)
     assert light_commands(opener) == [0]
     assert opener.shown("Light") == 1
 

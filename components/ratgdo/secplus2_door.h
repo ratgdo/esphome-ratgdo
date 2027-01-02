@@ -41,7 +41,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
   // A Close that the opener warns of first
   void close_with_warning() {
-    this->close_warns_ = true;
+    this->tx_flags_.close_warns = true;
     this->parent_()->run_close_();
   }
 
@@ -66,10 +66,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   }
   // Not a CLOSE during its warning
   template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
-  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.close_warns_ = false; }
+  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.tx_flags_.close_warns = false; }
   // Not the CLOSE of a move to a position
   template<typename Door> static bool close_warns(Door &door) {
-    return door.protocol_.close_warns_ && !door.flags_.move_to_position;
+    return door.protocol_.tx_flags_.close_warns && !door.flags_.move_to_position;
   }
   // The opener reports a move by itself, about when it starts
   static constexpr uint32_t REPORT_WAIT_MS = 500;
@@ -195,16 +195,15 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // status is read after each, and the LIGHT sent again if that says otherwise. Until then light_state is what was
   // asked for. Once the opener may switch or flash its light by itself (the door, its warning, a button, motion), the
   // LIGHT is not sent again, but the status is still read and shown
-  inline void ESPHOME_ALWAYS_INLINE light_packet_sent_(const Command &cmd, uint32_t now);
-  // Run by loop(), which is cheaper than a timer: that takes heap
+  inline void ESPHOME_ALWAYS_INLINE light_packet_sent_(const Command &cmd);
+  // For each pass of loop() with nothing queued. Not a timer: that takes heap
   void light_loop_(uint32_t now) {
-    if (this->light_read_due_() && this->light_ms_.age(now) >= LIGHT_CHECK_MS) {
-      this->read_light_(now);
+    if (this->light_checks_left_ != 0 && this->last_tx_ms_.age(now) >= LIGHT_CHECK_MS) {
+      this->read_light_();
     }
   }
-  bool light_read_due_() const { return this->light_checks_left_ != 0 || this->light_unread_; }
-  void read_light_(uint32_t now);
-  // The LIGHT is not sent again, also if it is queued already
+  void read_light_();
+  // The LIGHT is not sent again, also if it is queued already; a read still to come shows the light
   void end_light_checks_();
   // The light in a STATUS, shown unless the LIGHT is sent again
   inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
@@ -304,9 +303,6 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
   DoorFlags door_flags_{};
-  uint8_t light_checks_left_{0};  // reads before the last LIGHT is given up; 0: it is not sent again
-  bool light_unread_{false};      // the status was not asked for since the last LIGHT
-  ShortTime light_ms_;            // the last LIGHT, or the last time the status was asked for after it
   ShortTime sync_probe_ms_;
 };
 
