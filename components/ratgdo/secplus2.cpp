@@ -154,8 +154,8 @@ void Secplus2::rolling_code_sent_(CommandType type) {
 
 void Secplus2::load_light_code_() {
   // Last of all saved values: on ESP8266 each takes the next place in flash, and the ones after a new one, Wi-Fi's
-  // among them, would move and be lost by an update or by going back to an older release. ESPHome 2027.1.0 finds moved
-  // values, older releases do not
+  // among them, would move and be lost by an update or by going back to an older release.
+  // Not needed once ESPHome 2027.1.0 is the minimum, as it finds moved values (#1307)
   if (!App.is_setup_complete()) {
     this->ratgdo_->defer([this] { this->load_light_code_(); });
     return;

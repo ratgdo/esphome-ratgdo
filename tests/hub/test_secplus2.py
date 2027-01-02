@@ -143,11 +143,11 @@ SYNC_QUERIES = set(ANSWERS) - {Packet(TTC_GET_LIMIT, 1)}
 
 
 class Opener(Line):
-    """The opener. It answers what answers has, and its status follows ratgdo's light commands."""
+    """The opener. It answers what answers has."""
 
     def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
         super().__init__(firmware)
-        self.answers = dict(answers)
+        self.answers = answers
         self.received: list[Packet] = []
         self.received_ms: list[int] = []
         self.rolling_codes: list[int] = []
@@ -201,12 +201,6 @@ class Opener(Line):
         self.received_ms.append(self.now)
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
-        status = self.answers.get(Packet(GET_STATUS))
-        if packet.command == LIGHT and status is not None:
-            light = LIGHT_ON if packet.nibble == 1 else 0
-            self.answers[Packet(GET_STATUS)] = status._replace(
-                byte2=status.byte2 & ~LIGHT_ON | light
-            )
         if packet in self.answers:
             self.put(self.wire(self.answers[packet]))
 
@@ -486,8 +480,8 @@ def test_only_the_light_button_shows_as_one(
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
     opener.command("Light", 1).wait(1500)
-    commands = [packet.command for packet in opener.received]
-    opener.send(LIGHT, 2, sender=opener.client_ids[commands.index(LIGHT)])
+    assert opener.received[-1].command == LIGHT
+    opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
 
 
