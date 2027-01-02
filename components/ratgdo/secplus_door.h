@@ -21,10 +21,10 @@ struct SecplusSharedHooks : SecplusEncoderHooks<ENCODER_FITTED>, NoWrongWayCorre
   static constexpr bool REPORTS_STOPS = true;
   // A busy line, or on 1.0 the last press's release, can hold the STOP
   static constexpr bool STOP_WAIT_FROM_SEND = true;
-  // The last press went out less than the protocol's PRESS_ANSWER_WAIT_MS ago and no report answered it
+  // The last press went out less than the protocol's press_answer_wait_ms() ago and no report answered it
   template<typename Door> static bool press_unanswered(Door &door) {
     const DoorPressSent &press = door.protocol_.press_out_;
-    return press.unanswered() && press.sent_within(millis(), decltype(door.protocol_)::PRESS_ANSWER_WAIT_MS);
+    return press.unanswered() && press.sent_within(millis(), door.protocol_.press_answer_wait_ms());
   }
   // A brief beam break is not looked for: the opener reports the reversal it causes
   static constexpr bool beam_break(uint32_t, uint32_t, uint32_t, bool) { return false; }

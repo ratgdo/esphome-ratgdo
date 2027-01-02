@@ -41,7 +41,7 @@ namespace esphome::ratgdo {
 // secplus2.cpp calls these two (send_due_(), transmit_queued_()); every other press function is used
 // only here, so only these need an explicit instantiation
 template DoorAction secplus2::Secplus2Door<ProtocolImpl>::door_press_due(RATGDOComponent &, DoorAction);
-template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent &, DoorAction, uint32_t);
+template void secplus2::Secplus2Door<ProtocolImpl>::door_press_sent(RATGDOComponent &, DoorAction, bool, uint32_t);
 }  // namespace esphome::ratgdo
 #endif
 

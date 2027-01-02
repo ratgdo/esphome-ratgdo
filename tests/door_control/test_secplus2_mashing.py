@@ -10,16 +10,7 @@ import itertools
 
 import pytest
 
-from .door import (
-    CLOSE,
-    OPEN,
-    STOP,
-    TOGGLE,
-    Door,
-    press_nibble,
-    press_packet,
-    release_packet,
-)
+from .door import CLOSE, OPEN, STOP, TOGGLE, Door, press_nibble, press_packet
 
 TRAVEL_MS = 10000  # a full move, soft stop included
 SOFT_STOP = 0.05  # the last part of a move, run at a third of the speed
@@ -89,6 +80,10 @@ class Opener:
         self.report_at = self.door.now + BENCH_STATUS_DELAY_MS
         return True
 
+    def receive(self, packet: str) -> None:
+        """A door press, as transmits() shows it."""
+        self.press(press_nibble(packet))
+
     def press(self, action: int) -> None:
         if self.quirk(action):
             return
@@ -145,7 +140,7 @@ class Opener:
             mark = self.door.mark()
             for packet in self.door.transmits(self.seen, codes=False):
                 if packet.startswith("DOOR_ACTION") and " byte1=1 " in packet:
-                    self.press(press_nibble(packet))
+                    self.receive(packet)
                 elif packet.startswith("GET_STATUS"):
                     self.reported = ""  # answered even when unchanged
                     self.report_at = self.door.now + self.status_delay_ms
@@ -252,10 +247,9 @@ def presses(door: Door, mark: int) -> list[int]:
     pressed = []
     for press, release in zip(sent[::2], sent[1::2], strict=True):
         assert " byte1=1 " in press
-        nibble = press_nibble(press)
-        code = int(press.rsplit("=", 1)[1])
-        assert release == f"{release_packet(nibble)} code={code + 1}"
-        pressed.append(nibble)
+        packet, code = press.replace(" byte1=1 ", " byte1=0 ").rsplit("=", 1)
+        assert release == f"{packet}={int(code) + 1}"
+        pressed.append(press_nibble(press))
     return pressed
 
 

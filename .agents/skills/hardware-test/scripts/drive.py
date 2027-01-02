@@ -34,6 +34,8 @@ CLOSED is not expected to move it. When the plan injects encoder steps after the
 bench, where the cover moves only with the steps), the firmware's own Door action line counts instead,
 so such plans start with loglevel=Verbose.
 --no-motion-check turns that off for plans that expect the door to ignore a command.
+press=close_with_warning counts as a close: the door moves about 9 s later, so put a wait=12 after it. A plan
+that ends the warning with a Stop needs --no-motion-check.
 A position that runs back during a move, or that only jumps at its end, ends the run incomplete too
 (move_check.py), for example with A and B of an encoder swapped. So does a run that moves the door with no move
 that could be judged: a plan that calibrates, moves by fwd or back, or by less than 0.2 of the travel needs
@@ -105,6 +107,9 @@ COUNT_BUTTONS = {ENTITY[verb]: verb for verb in (*BURSTS, "reset")}
 DOOR_VERBS = {"open", "close", "pos", "toggle"}
 # Buttons that pulse the door; press= of any other button is not a door command
 DOOR_BUTTONS = {"toggle_door"}
+# Buttons that close the door, checked and cleaned up after like close. During the warning the door does not
+# move yet, and a Stop keeps it open
+CLOSE_BUTTONS = {"close_with_warning"}
 # The Door action a command's first line must name; a dry contact Close without obstruction sensors
 # goes out as a TOGGLE, and a toggle or a door button press is a TOGGLE
 ANSWERS = {"open": {"OPEN"}, "close": {"CLOSE", "TOGGLE"}}
@@ -331,8 +336,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             # Only a command that repeats the motion under way toward its end changes no operation: an
             # Open while opening, a Close while closing, pos=100 while opening, pos=0 while closing. Any
             # other position stops the door first, so it must be answered.
-            end = {"open": 1.0, "close": 0.0}.get(
-                verb, int(value) / 100 if value else None
+            end = (
+                int(value) / 100 if verb == "pos" else {"open": 1.0, "close": 0.0}[verb]
             )
             toward = {1.0: "IS_OPENING", 0.0: "IS_CLOSING"}.get(end)
             return operation != toward
@@ -556,6 +561,8 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             if link.ended.done():
                 raise SystemExit(f"connection lost before {step.text!r}")
             verb, value = step.verb, step.value
+            # What the step asks of the door
+            asks = "close" if verb == "press" and value in CLOSE_BUTTONS else verb
             operation = state.get("door", (0, "IDLE"))[1]
             door_was_moving = operation != "IDLE"
             # A position move between the ends during motion is always STOP then the move, and an
@@ -564,33 +571,33 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             if verb == "pos" and value in ("0", "100"):
                 going = "IS_OPENING" if value == "100" else "IS_CLOSING"
             else:
-                going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(verb)
+                going = {"open": "IS_OPENING", "close": "IS_CLOSING"}.get(asks)
             against = door_was_moving and (
                 (verb == "pos" and going is None)
                 or (going is not None and going != operation)
             )
             door_pulse = verb == "toggle" or (verb == "press" and value in DOOR_BUTTONS)
             checked = (
-                verb in ("open", "close", "pos") or door_pulse
+                asks in ("open", "close", "pos") or door_pulse
             ) and not args.no_motion_check
             # The previous command's window ends at the next cover command, Stop included. Injected
             # fake-encoder motion inside it is recorded: on a dry contact bench the cover only moves once
             # the plan steps the encoder, so those steps cannot count as the firmware's reaction
             if sent_moves and sent_moves[-1]["end_ops"] is None:
                 last = sent_moves[-1]
-                if verb in DOOR_VERBS or door_pulse or verb == "stop":
+                if asks in DOOR_VERBS or door_pulse or verb == "stop":
                     last["end_ops"], last["end_acts"] = door_changes[0], door_actions[0]
                 elif (verb in STEP_VERBS or verb in ENCODER_VERBS) and last[
                     "step_ops"
                 ] is None:
                     last["step_ops"] = door_changes[0]
-            if checked and expects_motion(verb, value):
+            if checked and expects_motion(asks, value):
                 sent_moves.append(
                     {
                         "text": step.text,
-                        "verb": verb,
-                        "answers": answers(verb, value, against),
-                        "toward": toward(verb, value),
+                        "verb": asks,
+                        "answers": answers(asks, value, against),
+                        "toward": toward(asks, value),
                         "ops": door_changes[0],
                         "acts": door_actions[0],
                         "step_ops": None,
@@ -649,7 +656,11 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
             # cleanup sends no further pulse after it, since on a single-button opener that restarts the door
             # A command against the motion under way stops the door first (see track above). Either way,
             # once the cover has rested and then moves again, that is a new move and a Stop is safe again.
-            if verb == "stop" or (door_pulse and door_was_moving) or against:
+            # A close with a warning always leaves a Stop to send: only Security+ 2.0 has it, where a Stop never
+            # starts a door
+            if value in CLOSE_BUTTONS:
+                track.update(moved=True, stop=None, reversal=False)
+            elif verb == "stop" or (door_pulse and door_was_moving) or against:
                 track.update(
                     moved=False,
                     stop=step.text,
@@ -665,7 +676,7 @@ async def drive_plan(args: argparse.Namespace, ev) -> None:
                         else None
                     ),
                 )
-            elif verb in DOOR_VERBS or door_pulse:
+            elif asks in DOOR_VERBS or door_pulse:
                 track.update(moved=True, stop=None, reversal=False)
             saw(f"SENT {step.text}")
             ev(f"SENT {step.text}")

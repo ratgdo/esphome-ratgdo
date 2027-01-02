@@ -87,6 +87,7 @@ In a status, `nibble` is the door:
 
 | `nibble` | Door |
 | --- | --- |
+| 0 | About to close [with a warning](#close-with-a-warning). Only sent when asked |
 | 1 | Open |
 | 2 | Closed |
 | 3 | Stopped partway |
@@ -109,10 +110,21 @@ The beam bit can be about 4 seconds late. It can also say blocked with nothing i
 
 | Command | Meaning | Direction | Values |
 | --- | --- | --- | --- |
-| `0x280` | Door button | To opener | `nibble`: 0 close, 1 open, 2 toggle, 3 stop<br>`byte1`: 1 pressed, 0 released<br>`byte2`: 1 |
+| `0x280` | Door button | To opener | `nibble`: 0 close, 1 open, 2 toggle, 3 stop<br>`byte1`: 1 pressed, 0 released<br>`byte2`: 1, or 0 to close [with a warning](#close-with-a-warning) |
 | `0x284` | The motor started | From opener | |
 
 Some openers ignore a close when no obstruction sensors are connected, and some ignore a stop while the door closes. One was seen ignoring a close while the door opened.
+
+For the door button, one opener ignored `nibble` 4 and 8. It closed as usual with one other bit of `byte1` set as well.
+
+#### Close with a warning
+
+To close with a warning, send `0x280` with `nibble` 0 and `byte2` 0, in both the press and the release. The opener then flashes its light and beeps by itself. It reports the door closing about 9 seconds after the press, instead of about 1 second. Both times were measured on two openers; what follows was seen on one.
+
+- The opener doesn't say that the warning started. When asked for its status, it answered with `nibble` 0, and the light bit followed the flashing. Asking didn't disturb the warning. The opener kept beeping until the door was closed. The light stays on afterwards, also when it was off before.
+- Stop, open, toggle and a second close (with `byte2` 1) each ended the warning of an open door when the opener got them, and the door stayed open. The opener then sent a status with `nibble` 1 after about 1.2 seconds. So don't send a close again while the warning runs; ratgdo leaves it out. Whether a wall control or the obstruction beam ends it is [not known yet](#not-settled-yet).
+- A door that was stopped partway got the warning too. When the door was closed already, nothing happened (tried once).
+- Only `0x01` in `byte2` seems to matter: without it the opener warned first, with it the door closed at once. The other bits changed nothing, each tried once.
 
 ### Light, lock and motion
 
@@ -185,6 +197,8 @@ When the beam is blocked for about 4 seconds, `0x0d` or `0x0e` comes together wi
 
 The opener sends `0x0a0` itself when the countdown starts, and may send it again about 10 seconds before it ends, to check that a wall control is there. Answer each one with `0x0a1` and `byte1` `0x01`. If none is answered, it turns auto close off when the countdown ends and doesn't close the door.
 
+A [close with a warning](#close-with-a-warning) can look like a countdown. With auto close on, one opener sent `0x40a` with the full time limit and `0x0a0` at the press, then `0x0a1` with `byte1` `0x0c` about 1 second before it reported the door closing. It didn't send `0x0b`.
+
 ### Paired devices
 
 | Command | Meaning | Direction | Values |
@@ -225,6 +239,7 @@ Reading `data` in the first one from left to right: `01` is `byte2`, `01` is `by
 
 ## Not settled yet
 
+- **The close warning:** whether a wall control or the obstruction beam ends [the warning](#close-with-a-warning), and what the opener then reports, hasn't been tried. What a status says during the warning of auto close isn't known either.
 - **`0x391`, `0x392` and `0x393`:** these have been seen, `0x392` from a wall control, but what they do isn't known. ratgdo calls the last two a ping and its reply; secplus calls them part of learning.
 - **Other bits in a status:** `byte1` `0x20` was set in every status recorded so far, but what it means isn't known. Neither are `byte2` `0x04` and `0x10`.
 - **The release of a door press:** some European openers ignore door commands. One idea is that they want a new rolling code for the release, see [#703](https://github.com/ratgdo/esphome-ratgdo/issues/703).
