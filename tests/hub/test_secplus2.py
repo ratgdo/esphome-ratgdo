@@ -856,6 +856,7 @@ def test_a_status_from_before_the_check_does_not_decide(opener: Opener) -> None:
         pytest.param((MOTION,), id="motion"),
         pytest.param((DOOR_ACTION, 2, 1, 1), id="door button"),
         pytest.param((MOTOR_ON,), id="motor"),
+        pytest.param((OBST_1, 0, 0, 1), id="beam"),
         pytest.param((TTC_STATE, 0, TTC_CLOSING_ALERT), id="auto close warning"),
         pytest.param((STATUS, OPENING, BEAM_CLEAR, LIGHT_ON), id="door moves"),
         pytest.param((STATUS, 0, BEAM_CLEAR, LIGHT_ON), id="close warning"),
