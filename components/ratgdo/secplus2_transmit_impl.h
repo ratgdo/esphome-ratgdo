@@ -94,7 +94,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     code = this->press_code_;
   } else {
     cmd = this->queue_.next();
-    code = this->host_()->rolling_code_();
+    code = this->host_()->rolling_code_(cmd.type());
     if (!this->send_due_(cmd, intent)) {
       return true;
     }
@@ -123,7 +123,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->press_code_ = code;
     Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
   } else {
-    this->host_()->increment_rolling_code_counter_(1);
+    this->host_()->rolling_code_sent_(cmd.type());
   }
   return false;
 }

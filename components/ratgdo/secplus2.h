@@ -5,6 +5,7 @@
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
 #include "esphome/core/optional.h"
+#include "esphome/core/preferences.h"
 
 #include "common.h"
 #include "observable.h"
@@ -29,6 +30,10 @@ static constexpr uint32_t STATUS_WATCHDOG_POLL = 60000;      // check once per m
 static constexpr uint32_t LINE_QUIET_US = 1300;
 static constexpr uint32_t LINE_CHECK_US = 100;
 static constexpr uint32_t ROLLING_CODE_MASK = 0xfffffff;  // 28 bits
+// Added to the light's saved code at boot, for LIGHTs sent after the last flash write: a crash or a power cut loses
+// them, and the opener ignores a code it has seen. Not more: an opener ignored a door command 13 codes ahead and took
+// one 8 ahead (#1301)
+static constexpr uint32_t LIGHT_CODES_WITHOUT_FLASH_WRITE = 5;
 
 class Secplus2 final : public Secplus2Door<Secplus2>,
                        public Secplus2Receive<Secplus2>,
@@ -53,6 +58,8 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 
   void set_rolling_code_counter(uint32_t counter);
   void set_client_id(uint32_t client_id);
+  // From the hub's setup(), after the numbers: a saved code replaces the one set_rolling_code_counter() gave the light
+  void load_light_code();
 
  protected:
   void increment_rolling_code_counter_(int delta);
@@ -63,7 +70,11 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   uint32_t light_client_id_() const { return this->client_id_ - CLIENT_ID_BASE + WALL_CONTROL_ID_BASE; }
   void encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet);
   bool transmit_packet_(const Command &cmd, uint32_t rolling_code);
-  uint32_t rolling_code_() const { return *this->rolling_code_counter_; }
+  // The code of the next packet of this type: LIGHT has an ID of its own, and the opener keeps a code for each ID
+  uint32_t rolling_code_(CommandType type) const {
+    return type == CommandType::LIGHT ? this->light_code_ : *this->rolling_code_counter_;
+  }
+  void rolling_code_sent_(CommandType type);
   void wake_loop_();
   // Commands are queued and sent from loop() or scheduler callbacks, where this is current
   uint32_t loop_time_() const { return App.get_loop_component_start_time(); }
@@ -79,6 +90,8 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   // 4-byte members
   uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits, but for LIGHT
   uint32_t last_status_ms_{0};
+  uint32_t light_code_{0};  // the next LIGHT's rolling code
+  ESPPreferenceObject light_code_pref_;
   SingleObservable<uint32_t, RATGDO_ROLLING_CODE_COUNTER_OBSERVED, publish_rolling_code_counter> rolling_code_counter_{
       0};
 };

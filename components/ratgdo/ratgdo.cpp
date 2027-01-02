@@ -52,6 +52,9 @@ void RATGDOComponent::setup() {
 #ifdef RATGDO_USE_ENTITY_SETUP
   setup_entities();
 #endif
+#ifdef PROTOCOL_SECPLUSV2
+  this->protocol_.load_light_code();
+#endif
 }
 
 void RATGDOComponent::loop() {
