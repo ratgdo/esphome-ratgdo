@@ -14,9 +14,8 @@ namespace esphome::ratgdo::secplus2 {
 // loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
 // It calls Secplus2Ttc: ttc_send_due_(cmd) (false drops a queued packet about to go out), ttc_packet_sent_(cmd) and
 // ttc_queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
-// light_packet_sent_() for each but a door press, light_loop_() while nothing is queued, end_light_checks_() for a door
-// press and a flushed queue, door_press_due() in place of ttc_send_due_() for a door press, and door_press_sent() once
-// that went out.
+// light_sent_() for a LIGHT, light_loop_() while nothing is queued, door_press_due() in place of ttc_send_due_() for a
+// door press, and door_press_sent() and end_light_checks_() once that went out.
 template<typename Host> class Secplus2Transmit {
  public:
   // Calls off the press still in the queue and returns it, UNKNOWN for none
@@ -78,8 +77,8 @@ template<typename Host> class Secplus2Transmit {
     bool collision_logged : 1;  // this wait for the line logged its first collision
     bool press_warns : 1;       // the last press was a CLOSE the opener warns of first
     bool close_warns : 1;       // the last Close asked for was close_with_warning()
-    bool light_unread : 1;      // Secplus2Door's: a LIGHT went out or was queued again, the status not yet asked for
   };
+  static_assert(sizeof(TxFlags) == 1, "one more byte takes 4 of RAM");
 
   // Largest first, so no padding is left between them
   uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
@@ -87,9 +86,9 @@ template<typename Host> class Secplus2Transmit {
   ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
   ShortTime line_busy_since_ms_;
   TxFlags tx_flags_{};
-  // Secplus2Door's, in a byte that was padding: how often the status is still to be read for the last LIGHT; 0: no
-  // check
-  uint8_t light_checks_left_{0};
+  // Secplus2Door's check of the last LIGHT sent, in a byte that was padding: twice the reads of the status still to
+  // come, less one from when the LIGHT is sent, or queued again, until the next read. 0: no check, or a new LIGHT waits
+  uint8_t light_check_{0};
 };
 
 }  // namespace esphome::ratgdo::secplus2

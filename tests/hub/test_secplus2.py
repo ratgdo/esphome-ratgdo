@@ -718,12 +718,15 @@ def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> No
 CHECKED_MS = 10_000  # longer than any check of a light command
 
 
-def nibbles_of(opener: Opener, command: int) -> list[int]:
-    return [packet.nibble for packet in opener.received if packet.command == command]
-
-
 def light_commands(opener: Opener) -> list[int]:
-    return nibbles_of(opener, LIGHT)
+    return [packet.nibble for packet in opener.received if packet.command == LIGHT]
+
+
+@pytest.fixture
+def ignores_light(opener: Opener) -> Opener:
+    opener.follows_light = False
+    opener.received.clear()
+    return opener
 
 
 @pytest.mark.parametrize(
@@ -761,13 +764,26 @@ def test_the_light_does_not_flicker_while_a_command_is_sent_again(
 
 
 def test_a_light_command_ignored_for_good_shows_the_openers_state(
-    opener: Opener,
+    ignores_light: Opener,
 ) -> None:
-    opener.follows_light = False
-    opener.received.clear()
-    opener.command("Light", 1).wait(CHECKED_MS)
-    assert light_commands(opener) == [1] * 4
-    assert opener.shown("Light") == 0
+    ignores_light.command("Light", 1).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
+    assert ignores_light.shown("Light") == 0
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((OPENINGS, 0, 1, 2), id="openings"),
+        pytest.param((PAIRED, 0, 0, 3), id="paired devices"),
+    ],
+)
+def test_an_answer_to_a_query_leaves_the_light_check_running(
+    ignores_light: Opener, packet: tuple[int, ...]
+) -> None:
+    """The openings are asked for at each CLOSED, when an automation may switch the light off."""
+    ignores_light.command("Light", 1).wait(200).send(*packet).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
 
 
 def test_a_light_command_held_up_is_checked_once_sent(opener: Opener) -> None:
@@ -781,24 +797,29 @@ def test_a_light_command_held_up_is_checked_once_sent(opener: Opener) -> None:
 
 
 def test_a_repeated_light_command_held_up_is_called_off_by_a_button(
-    opener: Opener,
+    ignores_light: Opener,
 ) -> None:
-    opener.follows_light = False
-    opener.received.clear()
-    opener.command("Light", 1).wait(560)
-    assert opener.received[-1] == Packet(GET_STATUS)  # the repeat waits for its gap
-    opener.line_busy().wait(3000).send(LIGHT, 2)
-    opener.line_busy(False).wait(CHECKED_MS)
-    assert light_commands(opener) == [1]
+    ignores_light.command("Light", 1).wait(560).line_busy().wait(3000)
+    ignores_light.send(LIGHT, 2).line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1]
+    assert ignores_light.shown("Light") == 0
 
 
-def test_a_light_command_is_checked_as_often_after_a_busy_line(opener: Opener) -> None:
-    opener.follows_light = False
-    opener.received.clear()
-    opener.command("Light", 1).wait(100).line_busy().wait(5000)
-    opener.line_busy(False).wait(CHECKED_MS)
-    assert light_commands(opener) == [1] * 4
-    assert opener.shown("Light") == 0
+def test_a_light_command_is_checked_as_often_after_a_busy_line(
+    ignores_light: Opener,
+) -> None:
+    ignores_light.command("Light", 1).wait(100).line_busy().wait(5000)
+    ignores_light.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
+    assert ignores_light.shown("Light") == 0
+
+
+def test_the_light_is_read_after_a_line_stuck_for_10_s(ignores_light: Opener) -> None:
+    """The query waiting then is dropped with all else."""
+    ignores_light.command("Light", 1).wait(100).line_busy().wait(11_000)
+    ignores_light.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1]
+    assert ignores_light.shown("Light") == 0
 
 
 def test_a_light_check_without_answers_ends(opener: Opener) -> None:
@@ -820,6 +841,13 @@ def test_a_status_from_before_the_check_does_not_decide(opener: Opener) -> None:
 
 
 @pytest.mark.parametrize(
+    ("wait", "received"),
+    [
+        pytest.param(200, [Packet(LIGHT)], id="before the status is read"),
+        pytest.param(560, [Packet(LIGHT), Packet(GET_STATUS)], id="as it is repeated"),
+    ],
+)
+@pytest.mark.parametrize(
     "packet",
     [
         pytest.param((LIGHT, 2), id="light button"),
@@ -832,45 +860,24 @@ def test_a_status_from_before_the_check_does_not_decide(opener: Opener) -> None:
     ],
 )
 def test_a_light_switched_otherwise_is_left_alone(
-    opener: Opener, packet: tuple[int, ...]
+    ignores_light: Opener, wait: int, received: list[Packet], packet: tuple[int, ...]
 ) -> None:
-    opener.follows_light = False
-    opener.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
-    opener.received.clear()
-    opener.command("Light", 0).wait(200).send(*packet).wait(CHECKED_MS)
-    assert light_commands(opener) == [0]
-    assert opener.shown("Light") == 1
+    ignores_light.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
+    ignores_light.command("Light", 0).wait(wait)
+    assert ignores_light.received == received
+    ignores_light.send(*packet).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [0]
+    assert ignores_light.shown("Light") == 1
 
 
-@pytest.mark.parametrize(
-    "packet",
-    [
-        pytest.param((LIGHT, 2), id="light button"),
-        pytest.param((MOTION,), id="motion"),
-        pytest.param((STATUS, OPENING, BEAM_CLEAR, LIGHT_ON), id="door moves"),
-    ],
-)
-def test_a_light_command_about_to_be_sent_again_is_called_off(
-    opener: Opener, packet: tuple[int, ...]
+def test_a_light_command_is_not_sent_again_after_a_door_press(
+    ignores_light: Opener,
 ) -> None:
-    opener.follows_light = False
-    opener.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
-    opener.received.clear()
-    opener.command("Light", 0).wait(560)
-    assert opener.received[-1] == Packet(GET_STATUS)  # the repeat waits for its gap
-    opener.send(*packet).wait(CHECKED_MS)
-    assert light_commands(opener) == [0]
-    assert opener.shown("Light") == 1
-
-
-def test_the_light_is_not_checked_after_a_door_press(opener: Opener) -> None:
     """The opener switches its light on for the door, and flashes it before a close with a warning."""
-    opener.follows_light = False
-    opener.received.clear()
-    opener.command("Light", 0).command("Toggle").wait(1500)
-    opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(1000)
-    assert light_commands(opener) == [0]
-    assert opener.shown("Light") == 1
+    ignores_light.command("Light", 0).command("Toggle").wait(1500)
+    ignores_light.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(1000)
+    assert light_commands(ignores_light) == [0]
+    assert ignores_light.shown("Light") == 1
 
 
 def test_a_newer_light_command_is_the_one_checked(opener: Opener) -> None:

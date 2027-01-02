@@ -46,6 +46,14 @@ ENUM_SPARSE(CommandType, uint16_t,
 )
 // clang-format on
 
+// A packet of something that may switch the light, or flash it: the door, a button, motion, an auto close. Not the
+// answers to ratgdo's queries
+inline constexpr bool may_switch_light(CommandType type) {
+  return (static_cast<uint16_t>(type) >> 4) == 0x28 || type == CommandType::TTC_COUNTDOWN;
+}
+static_assert(may_switch_light(CommandType::DOOR_ACTION) && may_switch_light(CommandType::LIGHT) &&
+              may_switch_light(CommandType::MOTOR_ON) && may_switch_light(CommandType::MOTION));
+
 // Four bytes, as on the wire: a 12-bit command type and a 4-bit nibble, then byte1 and byte2
 struct Command {
   uint8_t byte1{0};

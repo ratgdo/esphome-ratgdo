@@ -35,7 +35,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   void door_action(DoorAction action);
   // The nibble names the state: 1 on or locked, 0 off or unlocked
   void set_light(bool on) {
-    this->light_checks_left_ = 0;
+    this->light_check_ = 0;
     this->queue_command_(Command(CommandType::LIGHT, on));
   }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
@@ -195,10 +195,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // status is read after each, and the LIGHT sent again if that says otherwise. Until then light_state is what was
   // asked for. Once the opener may switch or flash its light by itself (the door, its warning, a button, motion), the
   // LIGHT is not sent again, but the status is still read and shown
-  inline void ESPHOME_ALWAYS_INLINE light_packet_sent_(const Command &cmd);
+  inline void ESPHOME_ALWAYS_INLINE light_sent_(const Command &cmd);
   // For each pass of loop() with nothing queued. Not a timer: that takes heap
   void light_loop_(uint32_t now) {
-    if (this->light_checks_left_ != 0 && this->last_tx_ms_.age(now) >= LIGHT_CHECK_MS) {
+    if (this->light_check_ != 0 && this->last_tx_ms_.age(now) >= LIGHT_CHECK_MS) {
       this->read_light_();
     }
   }
@@ -209,7 +209,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
   // Asked 0.3 s after a LIGHT, an opener knew its new state; it answered within 0.2 s
   static constexpr uint32_t LIGHT_CHECK_MS = 500;
-  static constexpr uint8_t LIGHT_CHECKS = 4;
+  static constexpr uint8_t LIGHT_CHECK_START = 2 * 4 - 1;  // four reads, see light_check_
   // For a code the opener has seen, as after a power cut. The next LIGHT is then 8 ahead of the last one, which an
   // opener took; it ignored 13 ahead (#1301)
   static constexpr uint32_t LIGHT_CODES_SKIPPED = 7;

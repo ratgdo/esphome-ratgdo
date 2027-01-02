@@ -191,12 +191,13 @@ def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
     m = sp2.mark()
     sp2.light().lock().query_status().sp2_command(GET_OPENINGS)
     assert sp2.transmits(m) == []
-    sp2.free_line(460)
+    sp2.free_line(1000)
     assert sp2.timed_transmits(m) == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
         f"1300 {STATUS_QUERY_PACKET} code=2",
         "1450 GET_OPENINGS nibble=0 byte1=0 byte2=0 code=3",
+        f"1951 {STATUS_QUERY_PACKET} code=4",  # the light's
     ]
 
 
@@ -1673,44 +1674,46 @@ def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
     sp2.light().lock()
-    sp2.line_busy(False).transmit().wait(300)
+    sp2.line_busy(False).transmit().wait(1000)
     assert sp2.transmits(m) == [
         "LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "LOCK nibble=1 byte1=0 byte2=0 code=1",
+        f"{STATUS_QUERY_PACKET} code=2",  # the light's
     ]
 
 
 def test_commands_sent_together_go_out_150_ms_apart(sp2: Door) -> None:
     m = sp2.mark()
-    sp2.light().lock().wait(300)
+    sp2.light().lock().wait(1000)
     assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
+        f"1651 {STATUS_QUERY_PACKET} code=2",  # the light's
     ]
 
 
-def test_open_while_a_light_waits_goes_out(sp2: Door) -> None:
+def test_open_while_a_lock_waits_goes_out(sp2: Door) -> None:
     """The door press goes out first, its release 150 ms later, then the light."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    sp2.light().open()
-    sp2.line_busy(False).transmit().wait(600)
+    sp2.lock().open()
+    sp2.line_busy(False).transmit().wait(1000)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
-        "LIGHT nibble=1 byte1=0 byte2=0 code=1",
+        "LOCK nibble=1 byte1=0 byte2=0 code=1",
     ]
 
 
-def test_stop_while_a_light_waits_goes_out(sp2: Door) -> None:
+def test_stop_while_a_lock_waits_goes_out(sp2: Door) -> None:
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
-    sp2.light().stop()
-    sp2.line_busy(False).transmit().wait(600)
+    sp2.lock().stop()
+    sp2.line_busy(False).transmit().wait(1000)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",
-        "LIGHT nibble=1 byte1=0 byte2=0 code=1",
+        "LOCK nibble=1 byte1=0 byte2=0 code=1",
     ]
 
 

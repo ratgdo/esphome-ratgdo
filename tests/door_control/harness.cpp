@@ -335,7 +335,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Transmit::has_queued_packet_;
   using Transmit::TX_MIN_GAP_MS;
   using Transmit::queue_command_;
-  using Door::light_checks_left_;
+  using Door::light_check_;
   using Door::sync_pass_;
   using Ttc::sync_ttc;
 
@@ -370,7 +370,6 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   }
   // One counter: that LIGHT has its own is Secplus2's (tests/hub/test_secplus2.py)
   uint32_t rolling_code_(secplus2::CommandType) const { return this->rolling_code_counter_; }
-  void rolling_code_sent_(secplus2::CommandType) { this->increment_rolling_code_counter_(1); }
   void wake_loop_() {}
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
@@ -621,7 +620,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #ifdef PROTOCOL_SECPLUSV2
       // Secplus2::loop() runs every millisecond while a packet is queued or the light is checked, the first time
       // at once: queueing wakes it. It is the only place a packet is sent
-      if ((this->protocol_.has_queued_packet_() || this->protocol_.light_checks_left_ != 0 ||
+      if ((this->protocol_.has_queued_packet_() || this->protocol_.light_check_ != 0 ||
            !this->protocol_.rx_waiting.empty()) &&
           g_now < target && (next == this->timers_.end() || g_now + 1 < next->due)) {
         this->protocol_.loop_pass(millis());
