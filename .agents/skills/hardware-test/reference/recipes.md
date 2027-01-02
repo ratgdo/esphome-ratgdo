@@ -364,11 +364,8 @@ For a PR that adds, removes or moves a saved value, or moves code that creates o
 
 - **List the slots first**, type, length and offset in order, on both builds, with and without an encoder. Only the
   key of the Wi-Fi slot may differ; it changes with every build.
-- **An older ESPHome**: run the update on a release from before
-  [esphome#23841](https://github.com/esphome/esphome/pull/23841). A PR that shifts the order loses settings only
-  there. If the slot lists differ, run it on a newer ESPHome too.
-- **A control that must fail**: the `extra_pref` build from "One preference more" (below) has to lose the settings on
-  the older release. If it does not, the test cannot see a loss.
+- **The release before ESPHome 2027.1.0**: also start from ratgdo's last release built with 2026.12, which is what a
+  user updates from.
 - **Values that are not defaults**, such as a position partway and Encoder Reverse on: a lost position reads as 0,
   the same as a closed door. Before a USB flash wait 65 s for the save.
 
@@ -386,8 +383,7 @@ old count; read the last one:
 | 3 | partway, 21 of 36 steps open | 15 below the `max` | STOPPED, pos 0.58 (the last saved end before #928) |
 | 4 | outside the ends | 5 below the `min` | `Encoder moved while powered off; clearing calibration`, then both ends learned again |
 
-- **One preference more**, on an ESPHome with esphome#23841 (on an older one this build loses the settings, see
-  "Updates on an ESP8266"): a build that creates one more preference finds ratgdo's a slot further on. After the cases
+- **One preference more**: a build that creates one more preference finds ratgdo's a slot further on. After the cases
   above, flash the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
   and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too. The last
   `loaded cal` must show the count saved last. An older one is the fault that ratgdo/esphome-ratgdo#959 is for.

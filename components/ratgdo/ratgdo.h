@@ -72,7 +72,7 @@ void publish_distance(int16_t value);
 void publish_rolling_code_counter(uint32_t value);
 #endif
 #ifdef RATGDO_USE_ENTITY_SETUP
-// Generated too: the first states of some entities
+// Generated too: loads what the entities saved and publishes the first states, last in the hub's setup()
 void setup_entities();
 #endif
 #ifdef RATGDO_USE_ENTITY_DUMP

@@ -110,12 +110,10 @@ have one (`.agents/skills/hardware-test`), and use its `scripts/serial_capture.p
   every 15 minutes without Home Assistant, in the middle of a row.
 - Test-only packages (fake encoder, fake beam, a `type: sync` button, a `restart` button) go in both builds
   identically and save no preferences, so the only difference between A and B is the PR.
-- On ESP8266, an ESPHome from before [esphome#23841](https://github.com/esphome/esphome/pull/23841) (2026-12-17)
-  finds saved settings only by the order preferences are created
-  ([esphome#22693](https://github.com/esphome/esphome/pull/22693)); a newer one also finds a value that moved. A
-  PR that adds, removes or reorders a preference must be checked by upgrading a board that has settings saved by
-  `main`, without erasing flash, and reading the settings back, on a release from before that change too
-  (recipes.md, "Updates on an ESP8266").
+- On ESP8266 a saved setting's place follows the order preferences are created in; ESPHome 2027.1.0 finds one that
+  moved ([esphome#23841](https://github.com/esphome/esphome/pull/23841)). A PR that adds, removes or reorders a
+  preference must be checked by upgrading a board that has settings saved by `main`, without erasing flash, and reading
+  the settings back (recipes.md, "Updates on an ESP8266").
 
 ## The bench boards
 

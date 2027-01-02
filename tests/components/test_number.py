@@ -1,10 +1,10 @@
-"""Tests for the numbers' generated config dump and their place among the components."""
+"""Tests for the numbers' generated setup and config dump, both from the hub."""
 
 from pathlib import Path
 
 import pytest
 
-from .conftest import DISTANCE_YAML, HUB_YAML, dump_call, generate_cpp
+from .conftest import DISTANCE_YAML, HUB_YAML, assert_hub_runs, generate_cpp
 
 # Each type with its name in the dump, in the order of the config below
 LABELS = {
@@ -26,15 +26,8 @@ NUMBERS_YAML = (
 
 
 @pytest.mark.parametrize(("number_type", "label"), LABELS.items(), ids=LABELS)
-def test_the_hub_dumps_a_number(tmp_path: Path, number_type: str, label: str) -> None:
-    main = generate_cpp(tmp_path, HUB_YAML + NUMBERS_YAML)
-    assert dump_call("log_number", label, f"my_{number_type}") in main
-
-
-def test_the_numbers_stay_components_in_the_order_of_the_config(
-    tmp_path: Path,
+def test_the_hub_loads_and_dumps_a_number(
+    tmp_path: Path, number_type: str, label: str
 ) -> None:
-    """Each makes a preference in its setup(), and an ESP8266 finds the saved values by that order (#739)."""
     main = generate_cpp(tmp_path, HUB_YAML + NUMBERS_YAML)
-    places = [main.index(f"App.register_component_(my_{type_}, ") for type_ in LABELS]
-    assert places == sorted(places)
+    assert_hub_runs(main, f"my_{number_type}", "log_number", label)
