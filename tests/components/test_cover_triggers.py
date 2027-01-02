@@ -65,13 +65,15 @@ def _function_body(main: str, name: str) -> str:
 def _entered_action(body: str, operation: str) -> str:
     """The function the state triggers run on entering ``operation``."""
     match = re.search(
-        rf"current_operation == cover::COVER_OPERATION_{operation}\)+\n\s+(\w+)\(\);",
+        rf"bool (\w+) = \(::door->current_operation == cover::COVER_OPERATION_{operation}\);"
+        r".*?\n\s*if \([^\n]*\b\1 && \(!\w+\)[^\n]*\n\s+(\w+)\(\);",
         body,
+        re.DOTALL,
     )
     assert match is not None, (
         f"no {operation} state trigger; ESPHome's cover codegen layout changed?"
     )
-    return match.group(1)
+    return match.group(2)
 
 
 def test_no_ratgdo_trigger_objects(tmp_path: Path) -> None:
@@ -84,7 +86,7 @@ def test_no_ratgdo_trigger_objects(tmp_path: Path) -> None:
 def test_uses_esphome_state_triggers(tmp_path: Path, operation: str) -> None:
     """on_opening and on_closing run from ESPHome's state triggers, once on entering the operation."""
     main = _generate(tmp_path, TRIGGERS)
-    body = _function_body(main, "esphome__door__state_triggers")
+    body = _function_body(main, "esphome__door__on_state_callback")
     action = _entered_action(body, operation)
     assert f'"{operation}_FIRED"' in _function_body(main, action)
 
@@ -100,7 +102,7 @@ def test_state_change_callback_without_filter(tmp_path: Path) -> None:
     """on_state_change is a second state callback that runs on every publish."""
     main = _generate(tmp_path, TRIGGERS)
     state_triggers, state_change = _state_callbacks(main)
-    assert state_triggers == "esphome__door__state_triggers"
+    assert state_triggers == "esphome__door__on_state_callback"
     body = _function_body(main, state_change)
     assert 'ESP_LOGD("main", "STATE_FIRED")' in body
     assert "current_operation" not in body

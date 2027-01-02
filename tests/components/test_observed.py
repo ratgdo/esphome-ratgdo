@@ -1,9 +1,12 @@
-"""Tests for which hub values get room for a subscriber."""
+"""Tests for which hub values publish, and through which function."""
 
 from collections.abc import Callable
 from pathlib import Path
+import re
 
 import pytest
+
+from components.ratgdo import OPTIONAL_OBSERVABLES
 
 from .conftest import DISTANCE_YAML, ENCODER_YAML, HUB_YAML, defines, generate_cpp
 
@@ -25,7 +28,7 @@ ENTITY = """
 
 
 def observed() -> set[str]:
-    """The defines of the values that have a subscriber."""
+    """The defines of the values that an entity shows."""
     return {k for k, v in defines().items() if k.endswith("_OBSERVED") and v == "1"}
 
 
@@ -116,3 +119,11 @@ def test_manually_operated_observes_its_own_value(tmp_path: Path) -> None:
         + ENTITY.format(platform="binary_sensor", type="manually_operated"),
     )
     assert observed() == {"RATGDO_MANUALLY_OPERATED_STATE_OBSERVED"}
+
+
+@pytest.mark.parametrize("name", OPTIONAL_OBSERVABLES)
+def test_each_value_has_its_own_define_and_function(name: str) -> None:
+    """A value left out of the hub, or with the function of another, would build and never update its entity."""
+    sources = "".join(p.read_text() for p in Path("components/ratgdo").glob("*.h"))
+    uses = re.findall(rf"SingleObservable<\s*\w+,\s*(\w+),\s*publish_{name}>", sources)
+    assert uses == [f"RATGDO_{name.upper()}_OBSERVED"]

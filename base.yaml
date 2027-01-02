@@ -4,7 +4,7 @@ substitutions:
   ratgdo_ref: main
 
 esphome:
-  min_version: 2026.12.3
+  min_version: 2027.1.0
 
 external_components:
   - source:

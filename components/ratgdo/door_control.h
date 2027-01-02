@@ -26,7 +26,7 @@ template<typename Host> class DoorControl : public DoorEncoder<Host> {
     }
     this->position_restored_(position);
   }
-  // The subscriber of door_state hears of a new position too
+  // publish_door_state() runs for a new position too
   void set_door_position(float position);
 
   // How long a full move takes, in seconds, learned or set by the number entities; 0 for unknown

@@ -3,6 +3,7 @@
 from collections.abc import Callable, Generator
 import contextvars
 from pathlib import Path
+import re
 
 from esphome import config, final_validate
 from esphome.__main__ import generate_cpp_contents
@@ -143,6 +144,17 @@ def dump_call(log_fn: str, label: str, var: str) -> str:
         f'{log_fn}(esphome__arg_log_tag, "  ", '
         f'LOG_STR_LITERAL("RATGDO {label}"), ::{var});'
     )
+
+
+def publisher_body(main: str, name: str) -> str:
+    """What the generated publish_<name>() does."""
+    match = re.search(
+        rf"^void ratgdo::publish_{name}\([^)\n]+\) \{{\n(.*?)^\}}",
+        main,
+        re.DOTALL | re.MULTILINE,
+    )
+    assert match is not None, f"no publish_{name}()"
+    return match.group(1)
 
 
 def defines() -> dict[str, str | None]:

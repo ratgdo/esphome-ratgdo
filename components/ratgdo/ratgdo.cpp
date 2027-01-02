@@ -49,9 +49,8 @@ void RATGDOComponent::setup() {
                 " |    -|     | | | |  |  |  |  |  |  |\n"
                 " |__|__|__|__| |_| |_____|____/|_____|");
 
-#ifdef RATGDO_USE_ENTITY_PUBLISHERS
-  if (this->entity_setup_publisher_ != nullptr)
-    this->entity_setup_publisher_();
+#ifdef RATGDO_USE_ENTITY_SETUP
+  setup_entities();
 #endif
 }
 
@@ -78,8 +77,8 @@ void RATGDOComponent::dump_config() {
   LOG_PIN("  Input GDO Pin: ", this->input_gdo_pin_);
   LOG_PIN("  Input Obstruction Pin: ", this->obstruction_input_.pin());
   this->protocol_.dump_config();
-#ifdef RATGDO_USE_ENTITY_PUBLISHERS
-  this->entity_dump_publisher_(TAG);  // never null: every entity that has a setup function logs its config too
+#ifdef RATGDO_USE_ENTITY_DUMP
+  dump_entities(TAG);
 #endif
 }
 

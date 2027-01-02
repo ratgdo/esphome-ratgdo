@@ -16,7 +16,6 @@ DEPENDENCIES = ["ratgdo"]
 
 RATGDOLock = ratgdo_ns.class_("RATGDOLock", lock.Lock)
 
-# Passed to the hub's set_lock_state_publisher(), which subscribes it to the lock state
 LOCK_PUBLISHER = ObservingPublisher(
     "lock_state", ratgdo_ns.enum("LockState", is_class=True)
 )

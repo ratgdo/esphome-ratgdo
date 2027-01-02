@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, defines, generate_cpp, publisher_body
 
 BATTERY_YAML = """
 text_sensor:
@@ -17,9 +17,9 @@ text_sensor:
 
 def test_battery_calls(tmp_path: Path) -> None:
     main = generate_cpp(tmp_path, HUB_YAML + BATTERY_YAML)
-    assert "hub->set_battery_state_publisher(esphome__hub__battery_state_fn);" in main
-    assert "ratgdo::BatteryStateLabels" in main
-    assert "ratgdo::state_bytes(" in main
+    body = publisher_body(main, "battery_state")
+    assert "ratgdo::BatteryStateLabels" in body
+    assert "ratgdo::state_bytes(" in body
     assert (
         "ratgdo::publish_state_unknown<ratgdo::BatteryStateLabels>(::battery);" in main
     )

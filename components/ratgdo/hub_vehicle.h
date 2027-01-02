@@ -15,24 +15,19 @@ namespace esphome::ratgdo {
 
 class RATGDOComponent;
 
+// The generated functions that get the values below (ObservingPublisher in __init__.py)
+void publish_vehicle_detected_state(VehicleDetectedState state);
+void publish_vehicle_arriving_state(VehicleArrivingState state);
+void publish_vehicle_leaving_state(VehicleLeavingState state);
+
 class HubVehicle {
  public:
-  SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_STATE_OBSERVED> vehicle_detected_state{
-      VehicleDetectedState::NO};
-  SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED> vehicle_arriving_state{
-      VehicleArrivingState::NO};
-  SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_STATE_OBSERVED> vehicle_leaving_state{
-      VehicleLeavingState::NO};
-
-  void set_vehicle_detected_state_publisher(void (*fn)(VehicleDetectedState)) {
-    this->vehicle_detected_state.subscribe(fn);
-  }
-  void set_vehicle_arriving_state_publisher(void (*fn)(VehicleArrivingState)) {
-    this->vehicle_arriving_state.subscribe(fn);
-  }
-  void set_vehicle_leaving_state_publisher(void (*fn)(VehicleLeavingState)) {
-    this->vehicle_leaving_state.subscribe(fn);
-  }
+  SingleObservable<VehicleDetectedState, RATGDO_VEHICLE_DETECTED_STATE_OBSERVED, publish_vehicle_detected_state>
+      vehicle_detected_state{VehicleDetectedState::NO};
+  SingleObservable<VehicleArrivingState, RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED, publish_vehicle_arriving_state>
+      vehicle_arriving_state{VehicleArrivingState::NO};
+  SingleObservable<VehicleLeavingState, RATGDO_VEHICLE_LEAVING_STATE_OBSERVED, publish_vehicle_leaving_state>
+      vehicle_leaving_state{VehicleLeavingState::NO};
 
   // From the number
   void set_target_distance_measurement(int16_t distance) { this->target_distance_ = distance; }

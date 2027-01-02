@@ -20,6 +20,9 @@ template<bool FITTED> class HubEncoder {
   float door_start_position{DOOR_POSITION_UNKNOWN};
 };
 
+// The generated function that gets manually_operated_state (ObservingPublisher in __init__.py)
+void publish_manually_operated_state(ManuallyOperatedState state);
+
 // What DoorEncoder keeps in the hub: a member in DoorEncoder or DoorControl costs flash in every call, as their
 // this pointer is then no longer the component's
 template<> class HubEncoder<true> {
@@ -39,11 +42,8 @@ template<> class HubEncoder<true> {
   DoorState dropped_past_end_{DoorState::UNKNOWN};  // the end report_past_end_() drops moves into; else UNKNOWN
 
  public:
-  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED> manually_operated_state{
-      ManuallyOperatedState::NO};
-  void set_manually_operated_state_publisher(void (*fn)(ManuallyOperatedState)) {
-    this->manually_operated_state.subscribe(fn);
-  }
+  SingleObservable<ManuallyOperatedState, RATGDO_MANUALLY_OPERATED_STATE_OBSERVED, publish_manually_operated_state>
+      manually_operated_state{ManuallyOperatedState::NO};
 
  protected:
   uint32_t encoder_motion_onset_ms_{0};

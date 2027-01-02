@@ -60,8 +60,8 @@ ESPHome's rule applies: only findings the diff introduces block; pre-existing on
 ## ratgdo checks
 
 **Observables** ([AGENTS.md](../../../AGENTS.md#compile-time-observable-sizing)). Check every new
-subscriber by hand: a plain `cg.HubFunction` where an `ObservingPublisher` belongs compiles, but the
-hub drops the callback at boot and only logs an error.
+item by hand: it names entities and the hub with `parent_ref()`, as a name of the `ratgdo` namespace hides
+a plain ID, and only a config with such an ID fails to build.
 
 **Memory.** On ESP8266 `.rodata` is RAM: const tables go in PROGMEM. The "Firmware size" comment on the PR
 shows how flash and RAM change on five boards. It has no sections: when RAM grows on an ESP8266 board, ask

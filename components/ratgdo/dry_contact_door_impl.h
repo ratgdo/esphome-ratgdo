@@ -132,7 +132,7 @@ template<typename Host> void DryContactDoor<Host>::line_free_() {
   this->pressed_ = DoorAction::UNKNOWN;
   const DoorAction waiting = this->waiting_;
   if (waiting != DoorAction::UNKNOWN) {
-    // Cleared first: a press sent while this one goes out (a door state subscriber) waits
+    // Cleared first: a press sent while this one goes out (from a door state automation) waits
     // behind it, and is not taken for this one
     this->waiting_ = DoorAction::UNKNOWN;
     // Through the host, so the limit checks see the door as it is now

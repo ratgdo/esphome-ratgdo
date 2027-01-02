@@ -19,7 +19,6 @@ DEPENDENCIES = ["ratgdo"]
 RATGDOLightOutput = ratgdo_ns.class_("RATGDOLightOutput", light.LightOutput)
 publish_light_state = ratgdo_ns.publish_light_state
 
-# Passed to the hub's set_light_state_publisher(), which subscribes it to the light state
 LIGHT_PUBLISHER = ObservingPublisher(
     "light_state", ratgdo_ns.enum("LightState", is_class=True)
 )

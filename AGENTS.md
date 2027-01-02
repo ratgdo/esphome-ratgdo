@@ -81,7 +81,7 @@ Useful entry points:
 
 | Path                                            | What                                                                                |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which observables have a subscriber               |
+| `components/ratgdo/__init__.py`                 | top-level Python codegen, schema, which hub values an entity shows                  |
 | `components/ratgdo/ratgdo.{h,cpp}`              | `RATGDOComponent` — the main runtime class                                          |
 | `components/ratgdo/door_control{,_impl}.h`      | door commands and door state, split from `RATGDOComponent` for unit tests           |
 | `components/ratgdo/door_control.cpp`            | compiles `DoorControl`, `DoorEncoder` and the protocols' code they call (their `_impl.h` files) once, for `RATGDOComponent` |
@@ -178,28 +178,27 @@ sure your change compiles cleanly on both `esp32` (IDF) and
 
 ## Compile-time observable sizing
 
-Hub values have at most one subscriber and are a
-`SingleObservable<T, Observed>`. `Observed` comes from a
+A hub value is a `SingleObservable<T, Observed, Publish>`: the
+value alone, with no pointer to what gets its changes. `Publish` is
+the value's generated function, `publish_<name>()`, declared in the
+same header under the same `#if`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
-it is 0 and the firmware keeps the value alone, with no room for
-a callback.
+it is 0, the function does not exist and nothing calls it.
 
 Entities are fed through generated hub functions
 (`ObservingPublisher` in `components/ratgdo/__init__.py`): an
 entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
-The hub function reaches the C++ side through
-`set_<value>_publisher()`. A `SingleObservable` keeps only its
-pointer and delivers each value from the main loop
+A `SingleObservable` delivers each value from the main loop
 (`publish_deferred()`), so only the last of several changes in one
 loop iteration goes out. To add a
-value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
+value, add its name to `OPTIONAL_OBSERVABLES`, declare its function
+and use it and the define where
 the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
 rolling code counter's is in `secplus2.h`) and feed its entities
 through an `ObservingPublisher`.
-For such a value a plain `cg.HubFunction` sets no define: it
-compiles, but the hub drops the callback at boot and only logs
-"SingleObservable has no room for a subscriber!".
+In an item, name entities and the hub with `parent_ref()`: the function is in
+the `ratgdo` namespace, whose names hide plain IDs.
 
 `door_state` reaches the cover and the vehicle sensors through
 `DOOR_STATE_PUBLISHER`. The cover reads the door position too, so
@@ -624,9 +623,8 @@ or rename one, change the file, the symlink and the matrix in
 - Do not add `RATGDO_USE_ENCODER` or encoder code there or to the hub
   (`ratgdo.h`, `ratgdo.cpp`) either; it goes in `DoorEncoder` and
   `HubEncoder` (same section).
-- Do not subscribe a platform to an optional observable except
-  through an `ObservingPublisher` (`components/ratgdo/__init__.py`);
-  the C++ side is sized from it.
+- Do not show a hub value in an entity except through an
+  `ObservingPublisher` (`components/ratgdo/__init__.py`).
 - Do not add a new top-level YAML without its file in `static/`
   and its entry in the `firmware` matrix (see _Web Installer and
   `static/`_ above). Mark it `main_only` there when the PR's other

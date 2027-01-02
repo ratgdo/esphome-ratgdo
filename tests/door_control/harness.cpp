@@ -103,7 +103,6 @@ void test_log(char level, const char *tag, const char *format, ...) {
 
 namespace ratgdo {
 
-void log_no_room() { event("log E no room"); }
 // At once, not from the main loop
 void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
@@ -180,29 +179,9 @@ static const char *timer_name(uint32_t id) {
   }
 }
 
-// A SingleObservable whose subscriber may be any callable, here one that logs events for its host
-template<typename T> class EventValue {
- public:
-  EventValue(const T &value) : value_(value) {}
-  EventValue &operator=(const T &value) {
-    if (value != this->value_) {
-      this->value_ = value;
-      this->notify();
-    }
-    return *this;
-  }
-  const T &operator*() const { return this->value_; }
-  void subscribe(std::function<void(T)> fn) { this->fn_ = std::move(fn); }
-  void notify() const {
-    if (this->fn_) {
-      this->fn_(this->value_);
-    }
-  }
-
- private:
-  T value_;
-  std::function<void(T)> fn_;
-};
+// As ratgdo.h declares them; defined below, in place of the generated code
+void publish_door_state(DoorState state);
+void publish_obstruction_state(ObstructionState state);
 
 // It has the hub's name, as Secplus1Door keeps a pointer to that
 class RATGDOComponent;
@@ -443,53 +422,13 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   // DryContact::sync()
   void sync() { this->protocol_.sync_door(*this); }
 #endif
+  static inline RATGDOComponent *host_shown{nullptr};  // for the publishers, which are plain functions
   RATGDOComponent() {
+    host_shown = this;
     this->protocol_.ratgdo_ = this;
 #ifdef PROTOCOL_DRYCONTACT
     this->protocol_.limit_sensor_set<DoorState::OPEN>(*this, &this->protocol_.open_switch);
     this->protocol_.limit_sensor_set<DoorState::CLOSED>(*this, &this->protocol_.close_switch);
-#endif
-    this->door_state.subscribe([this](DoorState s) {
-      this->door_state_calls++;
-      // A new position calls this too, with the state unchanged
-      if (s == this->last_state_event) {
-        return;
-      }
-      this->last_state_event = s;
-      event("state %s", LOG_STR_ARG(DoorState_to_string(s)));
-      // A subscriber that sends a Stop as the state is published, once
-      if (static_cast<int>(s) == this->stop_on_state) {
-        this->stop_on_state = -1;
-        this->door_stop();
-      }
-    });
-    this->obstruction_state.subscribe(
-        [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
-#ifdef PROTOCOL_SECPLUSV2
-    host_shown = this;
-    // Observed, so that the battery is asked for; no test reads what is published
-    this->battery_state.subscribe([](BatteryState){});
-    // Seconds as published: -1 for unknown
-    static constexpr auto seconds_or_minus_one = [](uint16_t s) {
-      return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
-    };
-    // The state text sensor, the limit sensor and the select
-    this->ttc_state.subscribe([](TtcState s) {
-      event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(s, TtcState::TTC_UNKNOWN)));
-      host_shown->select_event_(/* always= */ false);
-    });
-    this->ttc_limit.subscribe([](uint16_t s) {
-      event("publish limit %d", seconds_or_minus_one(s));
-      host_shown->select_event_(/* always= */ true);
-    });
-    // The hub's countdown, and "Auto close at" from the test's clock
-    this->ttc_countdown.subscribe([](uint16_t s) {
-      event("publish countdown %d", seconds_or_minus_one(s));
-      char text[TTC_CLOSE_AT_TEXT_SIZE];
-      if (ttc_close_at_update(host_shown->close_at_epoch_, s, host_shown->clock_now_(), text)) {
-        event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
-      }
-    });
 #endif
 #ifdef RATGDO_USE_ENCODER
     this->encoder_sensor_ = &this->sensor_;
@@ -510,8 +449,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
       event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
     }
   }
-  static inline RATGDOComponent *host_shown{nullptr};  // for the TTC publishers, which are plain functions
-  optional<size_t> select_shown_{};                    // none until the first publish
+  optional<size_t> select_shown_{};  // none until the first publish
   uint32_t close_at_epoch_{0};
   // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
   uint32_t clock_epoch_{0};
@@ -522,15 +460,15 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 #endif
 
   // Members DoorControl reaches through host_(), as in RATGDOComponent
-  SingleObservable<float, false> opening_duration{0};
-  SingleObservable<float, false> closing_duration{0};
+  SingleObservable<float, false, nullptr> opening_duration{0};
+  SingleObservable<float, false, nullptr> closing_duration{0};
 #ifdef RATGDO_USE_CLOSING_DELAY
   uint8_t closing_delay_{0};
   uint8_t close_delayed_s_{0};  // the delay of the Close or move down it holds back; 0 for a Toggle command
 #endif
-  EventValue<DoorState> door_state{DoorState::UNKNOWN};
+  SingleObservable<DoorState, true, publish_door_state> door_state{DoorState::UNKNOWN};
   // What the obstruction sensor shows; each change is an "obstruction" event
-  EventValue<ObstructionState> obstruction_state{ObstructionState::UNKNOWN};
+  SingleObservable<ObstructionState, true, publish_obstruction_state> obstruction_state{ObstructionState::UNKNOWN};
 #ifdef PROTOCOL_SECPLUSV2
   // A CommandQueue on its own, for test_command_queue.py
   secplus2::CommandQueue queue;
@@ -538,11 +476,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   DoorState last_state_event{DoorState::UNKNOWN};
   int door_state_calls{0};
   float door_position{DOOR_POSITION_UNKNOWN};
-  SingleObservable<DoorActionDelayed, false> door_action_delayed{DoorActionDelayed::NO};
+  SingleObservable<DoorActionDelayed, false, nullptr> door_action_delayed{DoorActionDelayed::NO};
   uint32_t door_start_moving{0};
-  SingleObservable<MotorState, false> motor_state{MotorState::UNKNOWN};
-  SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
-  SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
+  SingleObservable<MotorState, false, nullptr> motor_state{MotorState::UNKNOWN};
+  SingleObservable<ButtonState, false, nullptr> button_state{ButtonState::UNKNOWN};
+  SingleObservable<LightState, false, nullptr> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
 #ifdef PROTOCOL_DRYCONTACT
   ObstructionInput obstruction_input_{};
@@ -741,6 +679,52 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   std::vector<Timer> timers_;
   uint64_t seq_{0};
 };
+
+// What the generated code defines
+void publish_door_state(DoorState state) {
+  auto *host = FakeHost::host_shown;
+  host->door_state_calls++;
+  // A new position calls this too, with the state unchanged
+  if (state == host->last_state_event) {
+    return;
+  }
+  host->last_state_event = state;
+  event("state %s", LOG_STR_ARG(DoorState_to_string(state)));
+  // An automation that sends a Stop as the state is published, once
+  if (static_cast<int>(state) == host->stop_on_state) {
+    host->stop_on_state = -1;
+    host->door_stop();
+  }
+}
+void publish_obstruction_state(ObstructionState state) {
+  event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(state)));
+}
+
+#ifdef PROTOCOL_SECPLUSV2
+// Seconds as published: -1 for unknown
+static int seconds_or_minus_one(uint16_t s) { return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s); }
+
+// The state text sensor, the limit sensor and the select
+void publish_ttc_state(TtcState state) {
+  event("publish ttc %s", LOG_STR_ARG(TtcStateLabels::get_log_str(state, TtcState::TTC_UNKNOWN)));
+  FakeHost::host_shown->select_event_(/* always= */ false);
+}
+void publish_ttc_limit(uint16_t value) {
+  event("publish limit %d", seconds_or_minus_one(value));
+  FakeHost::host_shown->select_event_(/* always= */ true);
+}
+// The hub's countdown, and "Auto close at" from the test's clock
+void publish_ttc_countdown(uint16_t value) {
+  event("publish countdown %d", seconds_or_minus_one(value));
+  auto *host = FakeHost::host_shown;
+  char text[TTC_CLOSE_AT_TEXT_SIZE];
+  if (ttc_close_at_update(host->close_at_epoch_, value, host->clock_now_(), text)) {
+    event("publish close_at %s", text[0] == '\0' ? "unknown" : text);
+  }
+}
+// Observed, so that the battery is asked for; no test reads what is published
+void publish_battery_state(BatteryState state) {}
+#endif
 
 #ifdef PROTOCOL_DRYCONTACT
 void FakeProtocol::door_action(DoorAction action) {
@@ -1069,7 +1053,7 @@ const char *dc_enum_name(const char *type, int value) {
 }
 int dc_state(FakeHost *h) { return static_cast<int>(*h->door_state); }
 float dc_position(FakeHost *h) { return h->door_position; }
-// How often door_state's subscriber has run
+// How often publish_door_state() has run
 int dc_door_state_calls(FakeHost *h) { return h->door_state_calls; }
 void dc_set_position(FakeHost *h, float position) { h->set_door_position(position); }
 // The motor sensor: 1 while it shows the motor on
