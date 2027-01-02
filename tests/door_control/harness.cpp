@@ -743,12 +743,14 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
 
 #ifdef PROTOCOL_SECPLUSV2
 // At once, not from the main loop
+static uint8_t due;
+uint32_t take_changed(uint8_t place) { return place == due; }
 void publish_later(uint8_t place) {
+  due = place;
   const auto &host = *RATGDOComponent::host_shown;
-  const uint32_t bit = 1UL << place;
-  host.ttc_state.publish_if_in(bit);
-  host.ttc_limit.publish_if_in(bit);
-  host.ttc_countdown.publish_if_in(bit);
+  host.ttc_state.publish_if_changed();
+  host.ttc_limit.publish_if_changed();
+  host.ttc_countdown.publish_if_changed();
 }
 #endif
 

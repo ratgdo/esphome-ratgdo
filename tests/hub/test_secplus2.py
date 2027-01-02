@@ -66,7 +66,7 @@ YAML = (
   - {platform: ratgdo, type: close_refused, name: Close refused}
 sensor:
   - {platform: ratgdo, type: openings, id: openings, name: Openings}
-  - {platform: ratgdo, type: paired_devices_total, name: Paired}
+  - {platform: ratgdo, type: paired_devices_total, id: paired, name: Paired}
   - {platform: ratgdo, type: paired_devices_remotes, name: Remotes}
   - {platform: ratgdo, type: paired_devices_keypads, name: Keypads}
   - {platform: ratgdo, type: paired_devices_wall_controls, name: Wall controls}
@@ -265,6 +265,14 @@ def test_a_change_made_while_publishing_goes_out_in_the_next_loop(
     assert opener.shown("Openings") == 1
     opener.wait(100)
     assert opener.shown("Openings") == 2
+
+
+def test_a_value_changed_again_before_its_turn_goes_out_once(opener: Opener) -> None:
+    opener.firmware.paired_published()
+    opener.firmware.change_openings_then_paired()
+    opener.wait(100)
+    assert opener.shown("Paired") == 9
+    assert opener.firmware.paired_published() == 1
 
 
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:

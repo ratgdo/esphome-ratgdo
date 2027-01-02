@@ -1,6 +1,16 @@
 // The hub's values the test's YAML has no entity for, and the action it does not call
 #include "firmware.h"
 
+// How often a sensor published since the first call
+template<auto &Sensor> static int published() {
+  static int count = -1;
+  if (count < 0) {
+    count = 0;
+    Sensor->add_on_state_callback([](float) { count++; });
+  }
+  return count;
+}
+
 extern "C" {
 
 int ttc_countdown() { return *hub->ttc_countdown; }
@@ -15,13 +25,12 @@ void change_openings_again() {
     }
   });
 }
-// How often the openings sensor published since the first call
-int openings_published() {
-  static int published = -1;
-  if (published < 0) {
-    published = 0;
-    openings->add_on_state_callback([](float) { published++; });
-  }
-  return published;
+// Changes both, with an automation on the openings that changes the paired devices again
+void change_openings_then_paired() {
+  openings->add_on_state_callback([](float) { hub->paired_total = 9; });
+  hub->openings = 1;
+  hub->paired_total = 8;
 }
+int openings_published() { return published<openings>(); }
+int paired_published() { return published<paired>(); }
 }
