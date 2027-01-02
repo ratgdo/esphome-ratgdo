@@ -876,8 +876,8 @@ def test_a_light_command_is_not_sent_again_after_a_door_press(
     ignores_light: Opener,
 ) -> None:
     """The opener switches its light on for the door, and flashes it before a close with a warning."""
-    ignores_light.command("Light", 0).command("Toggle").wait(1500)
-    ignores_light.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(1000)
+    ignores_light.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
+    ignores_light.command("Light", 0).wait(200).command("Toggle").wait(CHECKED_MS)
     assert light_commands(ignores_light) == [0]
     assert ignores_light.shown("Light") == 1
 
