@@ -45,6 +45,13 @@ cover:
   - {platform: ratgdo, name: Door}
 switch:
   - {platform: ratgdo, type: led, pin: 6, name: LED}
+  - {platform: ratgdo, type: led, pin: 7, id: laser, name: Laser}
+  - platform: template  # as in the board YAMLs
+    name: Laser on arrival
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_state:
+      - lambda: id(laser).set_on_arrival(x);
 output:
   - {platform: template, id: tone, type: float, write_action: []}
   - platform: ratgdo
@@ -94,7 +101,7 @@ CLEAR_MS = 60_000
 OFF_HOLD_MS = 3_000
 SONG_MS = 2250  # the notes and pauses of the song above
 PRESS_MS = 500
-BUTTON_PIN, OPEN_PIN, CLOSE_PIN, LED_PIN = 1, 4, 5, 6
+BUTTON_PIN, OPEN_PIN, CLOSE_PIN, LED_PIN, LASER_PIN = 1, 4, 5, 6, 7
 
 
 class Garage(Board):
@@ -636,6 +643,46 @@ def test_the_led_is_on_while_a_car_arrives(garage: Garage) -> None:
     garage.wait(CLEAR_MS + READING_MS)
     assert garage.vehicle is None
     assert (garage.shown("LED"), garage.pin(LED_PIN)) == (0, False)
+
+
+def test_the_laser_lights_on_arrival_by_default(garage: Garage) -> None:
+    assert garage.shown("Laser on arrival") == 1
+    garage.opened().car_in()
+    assert garage.pin(LASER_PIN)
+    garage.wait(CLEAR_MS + READING_MS)
+    assert not garage.pin(LASER_PIN)
+
+
+def test_the_laser_stays_off_on_arrival_when_told_so(garage: Garage) -> None:
+    garage.command("Laser on arrival", 0).opened().car_in()
+    assert garage.vehicle == "arriving"
+    # The LED has no such setting
+    assert (garage.pin(LASER_PIN), garage.pin(LED_PIN)) == (False, True)
+
+
+def test_a_laser_switched_on_by_hand_stays_on_after_an_arrival(garage: Garage) -> None:
+    garage.command("Laser on arrival", 0).opened().car_in()
+    garage.command("Laser", 1).wait(CLEAR_MS + READING_MS)
+    assert garage.vehicle is None
+    assert (garage.shown("Laser"), garage.pin(LASER_PIN)) == (1, True)
+
+
+def test_a_laser_lit_by_an_arrival_goes_off_with_it_when_the_setting_changes(
+    garage: Garage,
+) -> None:
+    garage.opened().car_in().command("Laser on arrival", 0)
+    assert garage.pin(LASER_PIN)
+    garage.wait(CLEAR_MS + READING_MS)
+    assert not garage.pin(LASER_PIN)
+
+
+def test_laser_on_arrival_survives_a_restart(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        Garage(firmware).command("Laser on arrival", 0).wait(SAVED_MS)
+    with boot(library, tmp_path) as firmware:
+        garage = Garage(firmware)
+        assert garage.shown("Laser on arrival") == 0
+        assert not garage.opened().car_in().pin(LASER_PIN)
 
 
 def test_the_led_can_be_switched(garage: Garage) -> None:

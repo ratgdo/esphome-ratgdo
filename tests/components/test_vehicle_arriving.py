@@ -56,7 +56,7 @@ def _generate(tmp_path: Path, binary_sensor_type: str) -> str:
 @pytest.mark.parametrize(
     "item",
     [
-        pytest.param("::led->write_state(", id="led"),
+        pytest.param("::led->on_vehicle_arriving(", id="led"),
         pytest.param("::beeper->on_vehicle_arriving(", id="beeper"),
     ],
 )
@@ -74,7 +74,6 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
     main = _generate(tmp_path, "motion")
     assert "ratgdo::publish_vehicle_arriving_state(" not in main
     assert "on_vehicle_arriving(" not in main
-    assert "::led->write_state(" not in main
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
