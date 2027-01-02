@@ -630,6 +630,15 @@ def test_the_beeper_sounds_once_when_a_car_arrives(garage: Garage) -> None:
     assert garage.songs_in(10_000) == 0
 
 
+def test_the_beeper_stays_quiet_with_beep_on_arrival_off(garage: Garage) -> None:
+    garage.firmware.beep_on_arrival(False)
+    assert garage.opened().car_in().vehicle == "arriving"
+    assert not garage.beeping
+    garage.wait(CLEAR_MS + READING_MS).firmware.beep_on_arrival(True)
+    garage.closed().opened().car_out().wait(OFF_HOLD_MS).car_in()
+    assert garage.beeping
+
+
 def test_the_led_is_on_while_a_car_arrives(garage: Garage) -> None:
     garage.opened().car_in()
     assert (garage.shown("LED"), garage.pin(LED_PIN)) == (1, True)
@@ -658,6 +667,13 @@ def test_the_beeper_repeats_until_the_closing_delay_is_over(garage: Garage) -> N
     assert garage.pressed == {BUTTON_PIN, CLOSE_PIN}
     garage.wait(SONG_MS)
     assert garage.songs_in(10_000) == 0
+
+
+def test_the_closing_delay_beeps_with_beep_on_arrival_off(garage: Garage) -> None:
+    """The switch is for a car that arrives; the warning before the door closes stays."""
+    garage.firmware.beep_on_arrival(False)
+    garage.opened().closes_after(10)
+    assert garage.songs_in(9900) == 4
 
 
 @pytest.mark.parametrize(

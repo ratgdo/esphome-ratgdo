@@ -18,7 +18,7 @@ void RATGDOOutput::setup() {
 
 #ifdef RATGDO_USE_VEHICLE_SENSORS
 void RATGDOOutput::on_vehicle_arriving(VehicleArrivingState state) {
-  if (state == VehicleArrivingState::YES) {
+  if (state == VehicleArrivingState::YES && this->beep_on_arrival_) {
     this->play();
   }
 }

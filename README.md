@@ -170,7 +170,7 @@ The encoder is an add-on that measures the door's travel instead of estimating i
 ## ratgdo32 disco extras
 
 - **Vehicle detected, arriving and leaving**, from the distance sensor. Set **Vehicle distance target** to the distance to the parked car. Arriving and leaving are reported around a door movement and stay on for a minute.
-- **Parking laser and LED**, which come on by themselves when a vehicle arrives and can also be switched. The beeper sounds once on arrival too.
+- **Parking laser and LED**, which come on by themselves when a vehicle arrives and can also be switched. The beeper sounds once on arrival too; turn off **Beep on arrival** to silence it. The closing delay still beeps.
 - **Closing Delay**: wait up to 60 seconds, with the beeper sounding, before ratgdo closes the door.
 - **Voltage** of the supply, for example a backup battery.
 
@@ -239,7 +239,7 @@ data:
 
 ## Upgrading an existing config
 
-The board configs need **ESPHome 2026.12.3 or later**. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
+The board configs need **ESPHome 2027.1.0 or later**. The easiest way to upgrade a config saved earlier is to import it again from the [web installer](https://ratgdo.github.io/esphome-ratgdo/) or copy the current one from the tables above.
 
 - **Security+ on ESP8266 boards** talks to the opener through ESPHome's software UART and needs the `uart:` block from the board config. Before ESPHome 2026.12.3, some wall panels shut off when ratgdo started, and on Security+ 1.0 the board could crash and restart.
 - **ESP32 boards** use the ESP-IDF framework, including the ratgdo32 disco.

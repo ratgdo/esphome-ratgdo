@@ -21,10 +21,12 @@ class RATGDOOutput final : public RATGDOClient, public Component {
   void dump_config() override;
   void set_song(rtttl::StaticSong song) { this->song_ = song; }
   void set_rtttl(rtttl::Rtttl *output) { this->beeper_ = output; }
+  void set_beep_on_arrival(bool enabled) { this->beep_on_arrival_ = enabled; }
 
  protected:
   rtttl::Rtttl *beeper_;
   rtttl::StaticSong song_;
+  bool beep_on_arrival_{true};
 };
 
 }  // namespace esphome::ratgdo
