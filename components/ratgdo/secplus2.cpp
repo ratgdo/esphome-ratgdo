@@ -21,6 +21,8 @@ using namespace scheduler_ids;
 
 ESPHOME_LOG_TAG(TAG, "ratgdo_secplus2");
 
+static uint32_t code_after(uint32_t code, uint32_t steps) { return (code + steps) & ROLLING_CODE_MASK; }
+
 void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalGPIOPin *tx_pin) {
   this->ratgdo_ = ratgdo;
 
@@ -28,6 +30,7 @@ void Secplus2::setup(RATGDOComponent *ratgdo, InternalGPIOPin *rx_pin, InternalG
 
   this->last_status_ms_ = this->loop_time_();
   this->start_status_watchdog_();
+  this->load_light_code_();
 }
 
 void Secplus2::wake_loop_() { App.wake_loop_threadsafe(); }
@@ -133,21 +136,46 @@ bool Secplus2::transmit_packet_(const Command &cmd, uint32_t rolling_code) {
 }
 
 void Secplus2::increment_rolling_code_counter_(int delta) {
-  this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & ROLLING_CODE_MASK;
+  this->rolling_code_counter_ = code_after(*this->rolling_code_counter_, delta);
+}
+
+void Secplus2::set_light_code_(uint32_t code) {
+  this->light_code_ = code;
+  this->light_code_pref_.save(&this->light_code_);
 }
 
 void Secplus2::rolling_code_sent_(CommandType type) {
-  this->increment_rolling_code_counter_(1);
-  if (type == CommandType::LIGHT) {
-    // LIGHT has an ID of its own but shares the counter, and the opener ignores a door command too far ahead of the
-    // client ID's last code (#1301): a query from that ID keeps it close
-    this->query_status();
+  if (type != CommandType::LIGHT) {
+    this->increment_rolling_code_counter_(1);
+    return;
   }
+  this->set_light_code_(code_after(this->light_code_, 1));
+}
+
+void Secplus2::load_light_code_() {
+  // Last of all saved values: on ESP8266 each takes the next place in flash, and the ones after a new one, Wi-Fi's
+  // among them, would move and be lost by an update or by going back to an older release. ESPHome 2027.1.0 finds moved
+  // values, older releases do not
+  if (!App.is_setup_complete()) {
+    this->ratgdo_->set_timeout(0, [this] { this->load_light_code_(); });
+    return;
+  }
+  // As the encoder's KEY (door_encoder_impl.h): with another one the saved code is lost
+  static constexpr uint32_t KEY = fnv1_hash_extend(FNV1_OFFSET_BASIS, "ratgdo_light_code");
+  static_assert(KEY == 0x5b21d6b5);
+  this->light_code_pref_ = global_preferences->make_preference<uint32_t>(KEY);
+  this->light_code_pref_.load(&this->light_code_);  // none saved: it stays at the counter
+  this->light_code_ = code_after(this->light_code_, LIGHT_CODES_WITHOUT_FLASH_WRITE);
 }
 
 void Secplus2::set_rolling_code_counter(uint32_t counter) {
   ESP_LOGV(TAG, "Set rolling code counter to %" PRIu32, counter);
   this->rolling_code_counter_ = counter;
+  // Someone who raises it wants the opener to listen again, to LIGHT too. At boot the save goes nowhere:
+  // load_light_code_() comes later
+  if (counter > this->light_code_) {
+    this->set_light_code_(counter);
+  }
 }
 
 void Secplus2::set_client_id(uint32_t client_id) { this->client_id_ = client_id; }

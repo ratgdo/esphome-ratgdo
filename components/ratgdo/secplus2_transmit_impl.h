@@ -94,7 +94,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     code = this->press_code_;
   } else {
     cmd = this->queue_.next();
-    code = this->host_()->rolling_code_();
+    code = this->host_()->rolling_code_(cmd.type());
     if (!this->send_due_(cmd, intent)) {
       return true;
     }

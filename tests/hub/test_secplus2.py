@@ -3,8 +3,9 @@ client ID and rolling code of what ratgdo sends."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 import ctypes
-from itertools import accumulate, pairwise
+from itertools import accumulate
 from pathlib import Path
 from typing import NamedTuple
 
@@ -669,9 +670,16 @@ def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> N
     sent = [packet.command for packet in opener.received]
     assert dict(zip(sent, opener.client_ids, strict=True)) == {
         LIGHT: client_id - 0x539 + 0x908,
-        GET_STATUS: client_id,
         LOCK: client_id,
     }
+
+
+def codes_of(opener: Opener, command: int) -> list[int]:
+    return [
+        code
+        for packet, code in zip(opener.received, opener.rolling_codes, strict=True)
+        if packet.command == command
+    ]
 
 
 def switch_light(opener: Opener, times: int) -> Opener:
@@ -680,38 +688,85 @@ def switch_light(opener: Opener, times: int) -> Opener:
     return opener
 
 
-def test_a_status_query_follows_a_light_command(opener: Opener) -> None:
-    """It keeps the client ID's rolling code near the one the opener saw last (#1301)."""
-    opener.received.clear()
-    switch_light(opener, 2)
-    sent = [packet.command for packet in opener.received]
-    assert sent == [LIGHT, GET_STATUS, LIGHT, GET_STATUS]
-
-
-def test_light_commands_in_a_burst_do_not_fill_the_queue(opener: Opener) -> None:
-    opener.received.clear()
-    for i in range(20):
-        opener.command("Light", i % 2).wait(20)
-    opener.wait(1000)
-    assert opener.received[-2:] == [Packet(LIGHT, 1), Packet(GET_STATUS)]
-    assert opener.shown("Light") == 1
-
-
-@pytest.mark.parametrize("lights", [39, 100])
-def test_a_door_command_after_many_light_commands_is_not_far_ahead(
-    opener: Opener, lights: int
-) -> None:
-    """An opener ignored door commands 13 or more codes ahead of the client ID's last one (#1301)."""
-    switch_light(opener, lights)
-    client_id = int(opener.shown("Client ID"))
+def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> None:
+    """An opener keeps a rolling code for each ID, and ignores a command whose code jumped too far (#1301)."""
     opener.command("Toggle").wait(1000)
-    codes = [
-        code
-        for sender, code in zip(opener.client_ids, opener.rolling_codes, strict=True)
-        if sender == client_id
-    ]
-    assert opener.received[-1].command == DOOR_ACTION
-    assert max(after - before for before, after in pairwise(codes)) <= 2
+    switch_light(opener, 40).command("Toggle").wait(1000)
+    codes: dict[int, set[int]] = defaultdict(set)  # a press and its release share one
+    for client_id, code in zip(opener.client_ids, opener.rolling_codes, strict=True):
+        codes[client_id].add(code)
+    assert len(codes) == 2
+    assert all(max(ids) - min(ids) == len(ids) - 1 for ids in codes.values())
+
+
+CODES_AHEAD_ACCEPTED = 8  # by the opener in #1301, for door commands; 13 was ignored
+
+
+def light_code_after_restart(library: Path, saved: Path) -> int:
+    with boot(library, saved) as firmware:
+        after = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+    return codes_of(after, LIGHT)[0]
+
+
+def test_the_lights_code_survives_a_restart(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 20)
+        firmware.fw_shut_down()
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_light_commands_lost_to_a_power_cut_do_not_reuse_codes(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        before.wait(SAVED_MS)
+        switch_light(before, 5)
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_restarts_without_a_light_command_do_not_move_its_code(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        before.wait(SAVED_MS)
+    for _ in range(4):
+        with boot(library, tmp_path) as firmware:
+            Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_the_lights_code_follows_a_counter_set_by_hand_only_upwards(
+    opener: Opener,
+) -> None:
+    opener.command("Rolling code", 5000)
+    switch_light(opener, 1).command("Rolling code", 100)
+    switch_light(opener, 1)
+    assert codes_of(opener, LIGHT) == [5000, 5001]
+
+
+def test_light_commands_lost_to_a_power_cut_after_the_update_do_not_reuse_codes(
+    library: Path, tmp_path: Path
+) -> None:
+    """Firmware that had one counter for both sent LIGHT with codes up to it, and up to 5 more can be
+    missing from the saved counter."""
+    with boot(library, tmp_path) as firmware:
+        before = Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
+        shared = int(before.shown("Rolling code"))
+    assert light_code_after_restart(library, tmp_path) >= shared + 5
+
+
+def test_a_counter_raised_by_hand_raises_the_lights_code_for_good(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        opener = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        opener.command("Rolling code", 5000).wait(SAVED_MS)
+    assert light_code_after_restart(library, tmp_path) >= 5000
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
@@ -845,8 +900,8 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
 @pytest.mark.parametrize(
     ("name", "value", "sent"),
     [
-        ("Light", 1, [(LIGHT, 1), (GET_STATUS,)]),
-        ("Light", 0, [(LIGHT, 0), (GET_STATUS,)]),
+        ("Light", 1, [(LIGHT, 1)]),
+        ("Light", 0, [(LIGHT, 0)]),
         ("Lock", 1, [(LOCK, 1)]),
         ("Lock", 0, [(LOCK, 0)]),
         ("Learn", 1, [(LEARN, 0), (LEARN, 1), (GET_STATUS,)]),
