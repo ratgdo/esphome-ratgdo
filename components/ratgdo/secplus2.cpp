@@ -157,7 +157,7 @@ void Secplus2::load_light_code_() {
   // among them, would move and be lost by an update or by going back to an older release. ESPHome 2027.1.0 finds moved
   // values, older releases do not
   if (!App.is_setup_complete()) {
-    this->ratgdo_->set_timeout(0, [this] { this->load_light_code_(); });
+    this->ratgdo_->defer([this] { this->load_light_code_(); });
     return;
   }
   // As the encoder's KEY (door_encoder_impl.h): with another one the saved code is lost
