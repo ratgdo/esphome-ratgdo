@@ -1,15 +1,9 @@
 #include "ratgdo_cover.h"
-#include "../common.h"
 #include "../ratgdo_state.h"
-#include "esphome/core/log.h"
 
 namespace esphome::ratgdo {
 
 using namespace esphome::cover;
-
-ESPHOME_LOG_TAG(TAG, "ratgdo.cover");
-
-void RATGDOCover::dump_config() { LOG_COVER("", "RATGDO Cover", this); }
 
 void RATGDOCover::setup() {
   auto state = this->restore_state_();

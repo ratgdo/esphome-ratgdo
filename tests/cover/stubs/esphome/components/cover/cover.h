@@ -3,8 +3,6 @@
 // that counts each publish_state(). As in ESPHome, a cover starts at COVER_OPEN.
 #include "esphome/core/optional.h"
 
-#define LOG_COVER(prefix, type, obj)
-
 namespace esphome::cover {
 
 const float COVER_OPEN = 1.0f;

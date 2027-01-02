@@ -3,14 +3,15 @@
 #include "../ratgdo.h"
 #include "../ratgdo_state.h"
 #include "esphome/components/cover/cover.h"
-#include "esphome/core/component.h"
 
 namespace esphome::ratgdo {
 
-class RATGDOCover final : public cover::Cover, public RATGDOClient, public Component {
+class RATGDOCover final : public cover::Cover, public RATGDOClient {
  public:
-  void dump_config() override;
-  void setup() override;
+  // Not "= default": placement new would zero-fill .bss that is already zero
+  RATGDOCover() {}
+  // From the hub's setup(): restores the saved position
+  void setup();
 
   cover::CoverTraits get_traits() override;
   void on_door_state(DoorState state);
