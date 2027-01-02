@@ -51,11 +51,7 @@ template<typename Host> void Secplus2Transmit<Host>::line_busy_(uint32_t now) {
     // warns again
     static_assert(LINE_BUSY_WARN_MS == 10000, "the log says 10s");
     ESP_LOGW(TAG, "Line busy for 10s, GDO connected? Dropping queued commands");
-    if (this->tx_flags_.release_pending) {
-      // The opener saw the press's code: the next command takes the one after it
-      this->tx_flags_.release_pending = false;
-      this->host_()->increment_rolling_code_counter_(1);
-    }
+    this->tx_flags_.release_pending = false;
     this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
     this->host_()->ttc_queue_flushed_();
   }
@@ -85,21 +81,17 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   if (this->last_tx_ms_.age(now) < TX_MIN_GAP_MS) {
     return true;
   }
-  // The release keeps the press's code: a sync can move the counter in between
   Command cmd;
-  uint32_t code;
   DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before door_press_due()
   if (this->tx_flags_.release_pending) {
     cmd = door_release(this->tx_flags_.press_nibble, this->tx_flags_.press_warns);
-    code = this->press_code_;
   } else {
     cmd = this->queue_.next();
-    code = this->host_()->rolling_code_(cmd.type());
     if (!this->send_due_(cmd, intent)) {
       return true;
     }
   }
-  if (!this->host_()->transmit_packet_(cmd, code)) {
+  if (!this->host_()->transmit_packet_(cmd, this->host_()->rolling_code_(cmd.type()))) {
     this->line_busy_(now);
     if (!this->tx_flags_.collision_logged) {
       // Once per wait; a wait to read first is no collision
@@ -120,11 +112,10 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
   if (cmd.is_door_press()) {
     this->tx_flags_.release_pending = true;
     this->tx_flags_.press_nibble = cmd.nibble();
-    this->press_code_ = code;
     Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
-  } else {
-    this->host_()->rolling_code_sent_(cmd.type());
   }
+  // A release uses up a code too: some openers may ignore one that repeats the press's
+  this->host_()->rolling_code_sent_(cmd.type());
   return false;
 }
 

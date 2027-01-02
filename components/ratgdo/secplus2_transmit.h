@@ -11,7 +11,7 @@ namespace esphome::ratgdo::secplus2 {
 
 // The sending of Secplus2, the base of Secplus2Door (CRTP; Secplus2 on the device; definitions in
 // secplus2_transmit_impl.h, compiled once in secplus2.cpp). Commands go out of a CommandQueue one packet per
-// loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
+// loop() pass, TX_MIN_GAP_MS apart; a press's release is always next.
 // It calls Secplus2Ttc: ttc_send_due_(cmd) (false drops a queued packet about to go out), ttc_packet_sent_(cmd) and
 // ttc_queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
 // door_press_due() in place of ttc_send_due_() for a door press, and door_press_sent() once that went out.
@@ -70,14 +70,13 @@ template<typename Host> class Secplus2Transmit {
 
   struct TxFlags {
     uint8_t press_nibble : 2;   // the last press's DoorAction, for its release; never UNKNOWN
-    bool release_pending : 1;   // a press went out (press_code_, press_nibble): its release is next
+    bool release_pending : 1;   // a press went out (press_nibble): its release is next
     bool line_busy : 1;         // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool collision_logged : 1;  // this wait for the line logged its first collision
     bool press_warns : 1;       // the last press was a CLOSE the opener warns of first
   };
 
   // Largest first, so no padding is left between them
-  uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
   ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
   ShortTime line_busy_since_ms_;
