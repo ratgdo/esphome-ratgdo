@@ -82,7 +82,7 @@ The last 12 bits of the ID can change how other devices react. Two endings are k
 | `0x48b` | Ask for the number of openings | To opener | |
 | `0x48c` | Number of openings | From opener | Both bytes |
 
-The opener sends its status when something changes and when asked. Some also send it about every 5 minutes.
+The opener sends its status when the door moves or stops, and when asked. Some also send it about every 5 minutes. It doesn't send one after a [light command](#light-lock-and-motion), whether it followed the command or not: none came after 64 of them on two openers. Asked 0.3 seconds after the command, one opener answered with the new state each time.
 
 In a status, `nibble` is the door:
 

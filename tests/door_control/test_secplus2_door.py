@@ -120,7 +120,7 @@ def test_command_between_press_and_release_waits_for_the_release(
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     send(sp2.open().wait(50))
-    sp2.wait(1000)
+    sp2.wait(600)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -191,7 +191,7 @@ def test_every_command_kind_on_a_busy_line_goes_out_spaced(sp2: Door) -> None:
     m = sp2.mark()
     sp2.light().lock().query_status().sp2_command(GET_OPENINGS)
     assert sp2.transmits(m) == []
-    sp2.free_line(1000)
+    sp2.free_line(460)
     assert sp2.timed_transmits(m) == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
@@ -204,7 +204,7 @@ def test_release_is_timed_from_a_press_that_waited(sp2: Door) -> None:
     """A press that waited for its gap times its release from when it went out."""
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.light().wait(10).open().wait(1000)
+    sp2.light().wait(10).open().wait(400)
     assert sp2.timed_transmits(m) == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=1",
@@ -215,7 +215,7 @@ def test_release_is_timed_from_a_press_that_waited(sp2: Door) -> None:
 def test_two_commands_between_press_and_release_follow_the_release(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
-    sp2.open().wait(20).light().wait(20).query_status().wait(1000)
+    sp2.open().wait(20).light().wait(20).query_status().wait(600)
     assert sp2.timed_transmits(m) == [
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1150 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -230,7 +230,7 @@ def test_release_on_a_busy_line_still_goes_out_first(sp2: Door) -> None:
     m = sp2.mark()
     sp2.open().wait(50).line_busy().light().wait(300)
     assert sp2.transmits(m) == ["DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0"]
-    sp2.free_line(1000)
+    sp2.free_line(600)
     assert sp2.timed_transmits(m) == [
         "1000 DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "1350 DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -298,9 +298,9 @@ def test_stop_at_rest_cancels_a_queued_open(sp2: Door) -> None:
     """Stop calls off an Open still waiting on a busy line, though the door has not moved yet."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
-    sp2.light().open().stop()
+    sp2.lock().open().stop()
     sp2.free_line(1000)
-    assert sp2.transmits(m) == ["LIGHT nibble=1 byte1=0 byte2=0 code=0"]
+    assert sp2.transmits(m) == ["LOCK nibble=1 byte1=0 byte2=0 code=0"]
     assert sp2.logs("not moving", m) == []
 
 
@@ -309,7 +309,7 @@ def test_release_keeps_the_press_code_when_the_counter_moves(sp2: Door) -> None:
     sp2.sp2_status("CLOSED")
     m = sp2.mark()
     sp2.open().wait(50).line_busy().advance_code(60).wait(300)
-    sp2.line_busy(False).transmit().light().wait(1000)
+    sp2.line_busy(False).transmit().light().wait(600)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -718,9 +718,9 @@ def test_open_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
 
 @pytest.mark.parametrize("idle_ms", [70_000, 2**31 + 5000], ids=["70s", "over_2^31ms"])
 def test_light_after_a_long_idle_goes_out(sp2: Door, idle_ms: int) -> None:
-    sp2.light(True).wait(1000)
+    sp2.light(True).wait(idle_ms)
     m = sp2.mark()
-    sp2.wait(idle_ms).light(False).wait(1000)
+    sp2.light(False).wait(300)
     assert sp2.transmits(m, codes=False) == ["LIGHT nibble=0 byte1=0 byte2=0"]
 
 
@@ -1177,7 +1177,7 @@ def test_light_and_lock_commands_name_the_state_wanted(
     sp2: Door, name: str, wanted: bool
 ) -> None:
     """Also before the first STATUS, when the state is still unknown."""
-    getattr(sp2, name)(wanted).free_line(1000)
+    getattr(sp2, name)(wanted).free_line(300)
     assert sp2.transmits(codes=False) == [
         f"{name.upper()} nibble={int(wanted)} byte1=0 byte2=0"
     ]
@@ -1510,11 +1510,11 @@ BUSY_LINE_CASES = [
     ),
     pytest.param((OPENING, ("stop", ())), [STOP_PRESS, STOP_RELEASE], id="stop"),
     pytest.param((("lock", (False,)),), ["LOCK nibble=0 byte1=0 byte2=0"], id="unlock"),
-    pytest.param((("light", (True,)),), [LIGHT_ON], id="light"),
+    pytest.param((("light", (True,)),), [LIGHT_ON, STATUS_QUERY_PACKET], id="light"),
     pytest.param((("query_status", ()),), [STATUS_QUERY_PACKET], id="query"),
     pytest.param(
         (CLOSED, ("open", ()), ("light", (True,))),
-        [OPEN_PRESS, OPEN_RELEASE, LIGHT_ON],
+        [OPEN_PRESS, OPEN_RELEASE, LIGHT_ON, STATUS_QUERY_PACKET],
         id="open_and_light",
     ),
 ]
@@ -1672,7 +1672,7 @@ def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
     sp2.line_busy()
     m = sp2.mark()
     sp2.light().lock()
-    sp2.line_busy(False).transmit().wait(1000)
+    sp2.line_busy(False).transmit().wait(300)
     assert sp2.transmits(m) == [
         "LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "LOCK nibble=1 byte1=0 byte2=0 code=1",
@@ -1681,7 +1681,7 @@ def test_commands_on_a_busy_line_all_go_out_in_order(sp2: Door) -> None:
 
 def test_commands_sent_together_go_out_150_ms_apart(sp2: Door) -> None:
     m = sp2.mark()
-    sp2.light().lock().wait(1000)
+    sp2.light().lock().wait(300)
     assert [f"{e.t} {e.text}" for e in sp2.since(m, "tx")] == [
         "1000 LIGHT nibble=1 byte1=0 byte2=0 code=0",
         "1150 LOCK nibble=1 byte1=0 byte2=0 code=1",
@@ -1693,7 +1693,7 @@ def test_open_while_a_light_waits_goes_out(sp2: Door) -> None:
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.light().open()
-    sp2.line_busy(False).transmit().wait(1000)
+    sp2.line_busy(False).transmit().wait(600)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=1 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=1 byte1=0 byte2=1 code=0",
@@ -1705,7 +1705,7 @@ def test_stop_while_a_light_waits_goes_out(sp2: Door) -> None:
     sp2.sp2_status("OPENING").line_busy()
     m = sp2.mark()
     sp2.light().stop()
-    sp2.line_busy(False).transmit().wait(1000)
+    sp2.line_busy(False).transmit().wait(600)
     assert sp2.transmits(m) == [
         "DOOR_ACTION nibble=3 byte1=1 byte2=1 code=0",
         "DOOR_ACTION nibble=3 byte1=0 byte2=1 code=0",

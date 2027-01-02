@@ -34,7 +34,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
   // The nibble names the state: 1 on or locked, 0 off or unlocked
-  void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
+  void set_light(bool on) {
+    this->light_checks_left_ = 0;
+    this->queue_command_(Command(CommandType::LIGHT, on));
+  }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
   // A Close that the opener warns of first
   void close_with_warning() {
@@ -188,6 +191,21 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // callers, inlined into them: a function costs more flash
   static inline DoorState ESPHOME_ALWAYS_INLINE press_direction(DoorAction action, DoorState from);
 
+  // The opener does not answer a LIGHT, and ignores one whose code it has seen or that is too far ahead. So the
+  // status is read after each, and the LIGHT sent again if that says otherwise. Until then light_state is what was
+  // asked for. Once the opener may switch or flash its light by itself (the door, its warning, a button, motion), the
+  // LIGHT is not sent again, but the status is still read and shown
+  inline void ESPHOME_ALWAYS_INLINE light_packet_sent_(const Command &cmd);
+  void read_light_later_();
+  // The light in a STATUS, shown unless the LIGHT is sent again
+  inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
+  // Asked 0.3 s after a LIGHT, an opener knew its new state; it answered within 0.2 s
+  static constexpr uint32_t LIGHT_CHECK_MS = 500;
+  static constexpr uint8_t LIGHT_CHECKS = 4;
+  // For a code the opener has seen, as after a power cut. The next LIGHT is then 8 ahead of the last one, which an
+  // opener took; it ignored 13 ahead (#1301)
+  static constexpr uint32_t LIGHT_CODES_SKIPPED = 7;
+
   // A packet from the opener, or from a wall control or remote it passes on
   void handle_command_(const Command &cmd);
   // The door, light, lock, obstruction and learn states in a STATUS packet
@@ -277,6 +295,8 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   static_assert(sizeof(DoorFlags) == 2, "DoorFlags packs into two bytes");
 
   DoorFlags door_flags_{};
+  uint8_t light_checks_left_{0};  // reads before the last LIGHT is given up; 0: it is not sent again
+  bool light_read_{false};        // the status was asked for after the last LIGHT
   ShortTime sync_probe_ms_;
 };
 

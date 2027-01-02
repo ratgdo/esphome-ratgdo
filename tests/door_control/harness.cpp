@@ -373,6 +373,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   void wake_loop_() {}
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
+  void increment_light_code_(uint32_t codes) { this->increment_rolling_code_counter_(codes); }
 
   FakeHost *ratgdo_{nullptr};
   bool line_busy{false};
@@ -1137,7 +1138,10 @@ int dc_uart_unread(FakeHost *h) { return h->protocol_.uart_.available(); }
 // One read_command_() call: whether it returned a command
 int dc_read_command(FakeHost *h) { return h->protocol_.read_command_().has_value(); }
 // The light and lock commands, as RATGDOComponent sends them
-void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
+void dc_light(FakeHost *h, int on) {
+  h->light_state = esphome::ratgdo::light_for(on != 0);
+  h->protocol_.set_light(on != 0);
+}
 void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 #endif
 

@@ -421,7 +421,7 @@ def test_light_and_lock_mashed_on_a_busy_line_sends_the_last_state(
     m = sp2.mark()
     for state in (True, False, True):
         getattr(sp2, name)(state)
-    sp2.free_line(2000)
+    sp2.free_line(300)
     assert sp2.transmits(m, codes=False) == [f"{name.upper()} nibble=1 byte1=0 byte2=0"]
 
 

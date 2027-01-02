@@ -13,8 +13,9 @@ namespace esphome::ratgdo::secplus2 {
 // secplus2_transmit_impl.h, compiled once in secplus2.cpp). Commands go out of a CommandQueue one packet per
 // loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
 // It calls Secplus2Ttc: ttc_send_due_(cmd) (false drops a queued packet about to go out), ttc_packet_sent_(cmd) and
-// ttc_queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
-// door_press_due() in place of ttc_send_due_() for a door press, and door_press_sent() once that went out.
+// ttc_queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() and
+// light_packet_sent_() for each packet sent, door_press_due() in place of ttc_send_due_() for a door press, and
+// door_press_sent() once that went out.
 template<typename Host> class Secplus2Transmit {
  public:
   // Calls off the press still in the queue and returns it, UNKNOWN for none

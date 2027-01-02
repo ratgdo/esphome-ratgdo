@@ -75,6 +75,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void rolling_code_sent_(CommandType type);
   void load_light_code_();
   void set_light_code_(uint32_t code);
+  void increment_light_code_(uint32_t codes);
   void wake_loop_();
   // Commands are queued and sent from loop() or scheduler callbacks, where this is current
   uint32_t loop_time_() const { return App.get_loop_component_start_time(); }
