@@ -505,14 +505,14 @@
           <p id="older" class="warning" hidden>This is an older release, without the fixes made since. Settings
             and WiFi saved by a newer release may be lost.</p>
           <div id="install">
-            <div class="actions">
+            <div id="actions" class="actions" hidden>
               <esp-web-install-button>
                 <button slot="activate" class="button primary">Install over USB</button>
                 <p slot="unsupported" class="warning">This browser can't install over USB. Open this page in a current
                   Chrome, Edge or Firefox on a computer, or in Chrome on Android.</p>
                 <p slot="not-allowed" class="warning">Installing over USB only works on an HTTPS page.</p>
               </esp-web-install-button>
-              <a id="download_ota" class="button" download hidden>Download OTA file</a>
+              <a id="download_ota" class="button" download>Download OTA file</a>
             </div>
             <ul>
               <li><b>New board, or switching from other firmware:</b> connect the board to this computer with a USB data
@@ -594,9 +594,6 @@
     const download = $("#download_ota");
     const release = $("#release");
     const REPO_RELEASES = "https://github.com/ratgdo/esphome-ratgdo/releases";
-    // On an ESP32 esp32_boot.bin, the bootloader and partition table, fills the flash up to the firmware
-    const ESP32_BOOT_OFFSET = 0x1000;
-    const ESP32_APP_OFFSET = 0x10000;
     // The site's copies of earlier releases (scripts/older_firmware.py), the latest first. Without the
     // list the page offers the newest release alone
     const earlierReleases = fetch("releases.json")
@@ -648,8 +645,7 @@
       return url;
     }
 
-    // The manifest of an older release, made from the newest one's. A release has only its OTA files. On
-    // an ESP8266 that is the whole image, on an ESP32 the part after esp32_boot.bin
+    // The manifest of an older release, made from the newest one's
     async function olderManifest(newest, older, ota) {
       const path = `releases/${older.version}/${ota}.gz`;
       const response = await fetch(path);
@@ -658,24 +654,20 @@
       }
       const firmware = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).blob();
       const { chipFamily } = newest.builds[0];
-      const parts = chipFamily === "ESP32"
-        ? [{ path: "esp32_boot.bin", offset: ESP32_BOOT_OFFSET }, { path: objectUrl(firmware), offset: ESP32_APP_OFFSET }]
-        : [{ path: objectUrl(firmware), offset: 0 }];
-      return objectUrl(new Blob([JSON.stringify({ ...newest, version: older.version, builds: [{ chipFamily, parts }] })]));
+      const builds = [{ chipFamily, parts: [{ path: objectUrl(firmware), offset: 0 }] }];
+      return objectUrl(new Blob([JSON.stringify({ ...newest, version: older.version, builds })]));
     }
 
     async function loadManifest(manifest) {
       const current = ++generation;
-      download.hidden = true;
       // Shown again once the firmware is there to install
-      installButton.hidden = true;
-      installButton.removeAttribute("manifest");
+      $("#actions").hidden = true;
       objectUrls.forEach((url) => URL.revokeObjectURL(url));
       objectUrls = [];
       $("#about").textContent = "";
       $("#older").hidden = true;
       try {
-        const response = await fetch(manifest);
+        const [response, releases] = await Promise.all([fetch(manifest), earlierReleases]);
         if (!response.ok) {
           throw new Error(`${manifest}: ${response.status}`);
         }
@@ -684,10 +676,7 @@
           return;
         }
         const ota = info.builds[0].ota.path;
-        const earlier = (await earlierReleases).filter(({ firmware }) => firmware.includes(ota));
-        if (current !== generation) {
-          return;
-        }
+        const earlier = releases.filter(({ firmware }) => firmware.includes(ota));
         listReleases(info, earlier);
         const older = earlier.find(({ version }) => version === release.value);
         showVersion(older ?? info);
@@ -697,9 +686,8 @@
           return;
         }
         installButton.setAttribute("manifest", installed);
-        installButton.hidden = false;
         download.href = older ? `${REPO_RELEASES}/download/v${older.version}/${ota}` : ota;
-        download.hidden = false;
+        $("#actions").hidden = false;
       } catch (error) {
         console.error(error);
         if (current === generation) {

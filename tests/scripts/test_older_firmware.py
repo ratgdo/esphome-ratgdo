@@ -9,9 +9,17 @@ from unittest.mock import Mock
 import pytest
 
 from scripts import older_firmware
-from scripts.older_firmware import add_releases, earlier_releases, gh
+from scripts.older_firmware import (
+    ESP32_APP_OFFSET,
+    ESP32_BOOT,
+    ESP32_BOOT_OFFSET,
+    add_releases,
+    earlier_releases,
+    full_image,
+    gh,
+)
 
-BOARD = "v32board-esp32.ota.bin"
+BOARD = "v25iboard-esp8266.ota.bin"
 LITE = "v2board-esp8266-d1-mini-lite-esp8266.ota.bin"
 CONTENT = b"\xe9 firmware ESPHome version 2026.12.3 compiled on"
 
@@ -81,12 +89,35 @@ def test_boards_the_page_does_not_offer_are_left_out(tmp_path: Path) -> None:
 def test_oldest_releases_are_left_out_of_a_full_site(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    size = len(gzip.compress(CONTENT + b"v3107", mtime=0))
+    size = len(gzip.compress(CONTENT + b"v3107", compresslevel=6, mtime=0))
     (tmp_path / "index.html").write_bytes(bytes(100))
     monkeypatch.setattr(older_firmware, "SITE_LIMIT", 100 + size)
     add_releases(tmp_path, 4000)
     assert [release["version"] for release in listed(tmp_path)] == ["3107"]
     assert [path.name for path in (tmp_path / "releases").iterdir()] == ["3107"]
+
+
+def test_esp32_image_has_the_boot_part_in_front() -> None:
+    image = full_image("v32board-esp32.ota.bin", CONTENT)
+    assert image[ESP32_APP_OFFSET:] == CONTENT
+    assert image[:ESP32_BOOT_OFFSET] == b"\xff" * ESP32_BOOT_OFFSET
+    assert image[ESP32_BOOT_OFFSET:ESP32_APP_OFFSET] == ESP32_BOOT.read_bytes()
+
+
+def test_esp32_boot_part_starts_the_firmware_behind_it() -> None:
+    boot = full_image("v32board-esp32.ota.bin", b"")
+    # The bootloader, for 4 MB of flash in DIO mode at 40 MHz
+    assert boot[ESP32_BOOT_OFFSET:].startswith(b"\xe9\x03\x02\x20")
+    partitions = boot[0x8000:0x9000]
+    app0 = partitions[partitions.index(b"app0") - 12 :]
+    assert int.from_bytes(app0[4:8], "little") == ESP32_APP_OFFSET
+    # Blank OTA data, so the board starts app0
+    assert set(boot[0x9000:]) == {0xFF}
+
+
+def test_a_new_kind_of_chip_needs_its_own_boot_part() -> None:
+    with pytest.raises(ValueError, match="no boot image"):
+        full_image("v40board-esp32s3.ota.bin", CONTENT)
 
 
 @pytest.mark.parametrize("failures", [0, 2])

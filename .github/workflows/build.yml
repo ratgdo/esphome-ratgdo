@@ -337,7 +337,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE: ${{ github.run_number }}
-        run: python3 scripts/older_firmware.py output "$RELEASE"
+        run: python3 -m scripts.older_firmware output "$RELEASE"
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

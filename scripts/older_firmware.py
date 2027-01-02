@@ -3,6 +3,10 @@
 
 A browser cannot load a release's files from GitHub, which allows no other site to read them, so the
 site needs copies. They are compressed, and the oldest releases are left out once the site is full.
+
+A release has only OTA images. On an ESP8266 that is all there is to flash; on an ESP32 a bootloader and
+a partition table go in front, from esp32_boot.bin. Its bootloader was built with the oldest release
+(v1129, ESPHome 2025.11.0), since an ESP-IDF bootloader starts newer firmware but not older.
 """
 
 import gzip
@@ -14,29 +18,34 @@ import sys
 import tempfile
 import time
 
-REPO = "ratgdo/esphome-ratgdo"
-TAG = re.compile(r"v(\d+)")
+from scripts.release_notes import REPO, TAG
+
 ESPHOME_VERSION = re.compile(rb"ESPHome version (\d+\.\d+\.\d+)")
 # GitHub allows a Pages site of 1 GB
 SITE_LIMIT = 950_000_000
 # The page has no choice for these boards
 NOT_OFFERED = "-d1-mini-lite-"
+ESP32_BOOT = Path(__file__).with_name("esp32_boot.bin")
+ESP32_BOOT_OFFSET = 0x1000
+ESP32_APP_OFFSET = 0x10000  # where esp32_boot.bin ends
 ATTEMPTS = 3
 RETRY_WAIT_S = 20
 
 
 def gh(*args: str) -> str:
     """Run a GitHub CLI command; GitHub sometimes refuses one, so try again."""
-    for attempt in range(1, ATTEMPTS + 1):
+
+    def run() -> str:
+        return subprocess.run(
+            ["gh", *args], check=True, stdout=subprocess.PIPE, text=True
+        ).stdout
+
+    for _ in range(ATTEMPTS - 1):
         try:
-            return subprocess.run(
-                ["gh", *args], check=True, stdout=subprocess.PIPE, text=True
-            ).stdout
+            return run()
         except subprocess.CalledProcessError:
-            if attempt == ATTEMPTS:
-                raise
             time.sleep(RETRY_WAIT_S)
-    raise AssertionError("unreachable")
+    return run()
 
 
 def earlier_releases(newest: int) -> list[dict[str, str]]:
@@ -56,6 +65,15 @@ def earlier_releases(newest: int) -> list[dict[str, str]]:
     return sorted(releases, key=lambda release: int(release["version"]), reverse=True)
 
 
+def full_image(name: str, ota: bytes) -> bytes:
+    """What to flash at 0 for a release's OTA image."""
+    if name.endswith("-esp8266.ota.bin"):
+        return ota
+    if name.endswith("-esp32.ota.bin"):
+        return b"\xff" * ESP32_BOOT_OFFSET + ESP32_BOOT.read_bytes() + ota
+    raise ValueError(f"{name}: no boot image for this chip")
+
+
 def compress(downloads: Path) -> tuple[dict[str, bytes], str]:
     """A release's firmware by file name, compressed, and the ESPHome version it was built with."""
     firmware = {}
@@ -66,12 +84,14 @@ def compress(downloads: Path) -> tuple[dict[str, bytes], str]:
         content = path.read_bytes()
         if match := ESPHOME_VERSION.search(content):
             esphome_version = match[1].decode()
-        firmware[path.name] = gzip.compress(content, mtime=0)
+        firmware[path.name] = gzip.compress(
+            full_image(path.name, content), compresslevel=6, mtime=0
+        )
     return firmware, esphome_version
 
 
 def add_releases(site: Path, newest: int) -> None:
-    """Write releases/<version>/<file>.gz for as many releases as fit, and releases.json."""
+    """Write releases/<version>/<OTA file name>.gz for as many releases as fit, and releases.json."""
     room = SITE_LIMIT - sum(p.stat().st_size for p in site.rglob("*") if p.is_file())
     added = []
     for release in earlier_releases(newest):
@@ -84,7 +104,9 @@ def add_releases(site: Path, newest: int) -> None:
             firmware, esphome_version = compress(Path(downloads))
         room -= sum(map(len, firmware.values()))
         if room < 0:
-            print(f"The site is full: v{version} and older releases are left out")
+            print(
+                f"::warning::The site is full: v{version} and older releases are left out"
+            )
             break
         folder = site / "releases" / version
         folder.mkdir(parents=True)
