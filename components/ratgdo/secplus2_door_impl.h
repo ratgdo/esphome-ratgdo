@@ -64,6 +64,48 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   this->query_paired_devices(kind);
 }
 
+template<typename Host> void Secplus2Door<Host>::end_light_checks_() {
+  if (this->light_check_ != 0) {
+    this->light_check_ &= 1;                 // a read still to come, or none
+    this->drop_queued_(CommandType::LIGHT);  // only a repeat: a new LIGHT waits with light_check_ at 0
+  }
+}
+
+template<typename Host> void Secplus2Door<Host>::light_sent_(const Command &cmd) {
+  this->host_()->increment_light_code_(1);
+  if (this->light_check_ == 0) {
+    this->light_check_ = LIGHT_CHECK_START;
+  }
+  this->parent_()->received(static_cast<LightState>(cmd.nibble()));  // an older STATUS may have shown while it waited
+}
+
+template<typename Host> void Secplus2Door<Host>::read_light_() {
+  this->light_check_ = (this->light_check_ - 1) & ~1;
+  this->query_status();
+}
+
+template<typename Host> void Secplus2Door<Host>::light_received_(LightState reported, DoorState door_state) {
+  auto *ratgdo = this->parent_();
+  if (!state_at_rest(door_state) || reported == *ratgdo->light_state) {
+    this->end_light_checks_();
+  }
+  const uint8_t check = this->light_check_;
+  if (check == 0) {
+    ratgdo->received(reported);
+    return;
+  }
+  if ((check & 1) != 0) {
+    return;  // from before the read: too old to tell
+  }
+  this->light_check_ = check - 1;
+  ESP_LOGD(TAG, "Light ignored");
+  if (check < LIGHT_CHECK_START - 1) {
+    // From the second read on: the next code did not help, so the opener has most likely seen it
+    this->host_()->increment_light_code_(LIGHT_CODES_SKIPPED);
+  }
+  this->queue_command_(Command(CommandType::LIGHT, static_cast<uint8_t>(*ratgdo->light_state)));
+}
+
 template<typename Host> void Secplus2Door<Host>::query_status() { this->queue_command_(CommandType::GET_STATUS); }
 
 template<typename Host> void Secplus2Door<Host>::query_openings() { this->queue_command_(CommandType::GET_OPENINGS); }
@@ -146,6 +188,9 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
 }
 
 template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
+  if (may_switch_light(cmd)) {
+    this->end_light_checks_();
+  }
   auto *ratgdo = this->parent_();
   switch (cmd.type()) {
     case CommandType::STATUS:
@@ -191,7 +236,7 @@ template<typename Host> void Secplus2Door<Host>::status_received_(const Command 
   this->sync_reply_received();  // asked for or not, the opener is listening
   const DoorState door_state = to_DoorState(cmd.nibble(), DoorState::UNKNOWN);
   ratgdo->received(door_state);
-  ratgdo->received(light_for((cmd.byte2 & STATUS_LIGHT_ON) != 0));
+  this->light_received_(light_for((cmd.byte2 & STATUS_LIGHT_ON) != 0), door_state);
   ratgdo->received(lock_for((cmd.byte2 & STATUS_LOCKED) != 0));
   const ObstructionState obstruction = obstruction_for((cmd.byte1 & STATUS_BEAM_CLEAR) == 0);
   if (!this->door_flags_.beam_reported ||

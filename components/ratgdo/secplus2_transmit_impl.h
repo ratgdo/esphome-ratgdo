@@ -57,6 +57,9 @@ template<typename Host> void Secplus2Transmit<Host>::line_busy_(uint32_t now) {
       this->host_()->increment_rolling_code_counter_(1);
     }
     this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
+    this->light_check_ =
+        this->light_check_ !=
+        0;  // read once more: its query may be dropped. Only once, or a dead line would get one each time
     this->host_()->ttc_queue_flushed_();
   }
 }
@@ -122,8 +125,11 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->tx_flags_.press_nibble = cmd.nibble();
     this->press_code_ = code;
     Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
+    this->host_()->end_light_checks_();
+  } else if (cmd.type() == CommandType::LIGHT) {
+    this->host_()->light_sent_(cmd);
   } else {
-    this->host_()->rolling_code_sent_(cmd.type());
+    this->host_()->increment_rolling_code_counter_(1);
   }
   return false;
 }

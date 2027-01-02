@@ -335,6 +335,7 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   using Transmit::has_queued_packet_;
   using Transmit::TX_MIN_GAP_MS;
   using Transmit::queue_command_;
+  using Door::light_check_;
   using Door::sync_pass_;
   using Ttc::sync_ttc;
 
@@ -369,10 +370,10 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   }
   // One counter: that LIGHT has its own is Secplus2's (tests/hub/test_secplus2.py)
   uint32_t rolling_code_(secplus2::CommandType) const { return this->rolling_code_counter_; }
-  void rolling_code_sent_(secplus2::CommandType) { this->increment_rolling_code_counter_(1); }
   void wake_loop_() {}
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
+  void increment_light_code_(uint32_t codes) { this->increment_rolling_code_counter_(codes); }
 
   FakeHost *ratgdo_{nullptr};
   bool line_busy{false};
@@ -619,10 +620,11 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
         return std::tie(a.due, a.seq) < std::tie(b.due, b.seq);
       });
 #ifdef PROTOCOL_SECPLUSV2
-      // Secplus2::loop() runs every millisecond while a packet is queued, the first time
+      // Secplus2::loop() runs every millisecond while a packet is queued or the light is checked, the first time
       // at once: queueing wakes it. It is the only place a packet is sent
-      if ((this->protocol_.has_queued_packet_() || !this->protocol_.rx_waiting.empty()) && g_now < target &&
-          (next == this->timers_.end() || g_now + 1 < next->due)) {
+      if ((this->protocol_.has_queued_packet_() || this->protocol_.light_check_ != 0 ||
+           !this->protocol_.rx_waiting.empty()) &&
+          g_now < target && (next == this->timers_.end() || g_now + 1 < next->due)) {
         this->protocol_.loop_pass(millis());
         g_now++;
         continue;
@@ -1145,7 +1147,10 @@ int dc_uart_unread(FakeHost *h) { return h->protocol_.uart_.available(); }
 // One read_command_() call: whether it returned a command
 int dc_read_command(FakeHost *h) { return h->protocol_.read_command_().has_value(); }
 // The light and lock commands, as RATGDOComponent sends them
-void dc_light(FakeHost *h, int on) { h->protocol_.set_light(on != 0); }
+void dc_light(FakeHost *h, int on) {
+  h->light_state = esphome::ratgdo::light_for(on != 0);
+  h->protocol_.set_light(on != 0);
+}
 void dc_lock(FakeHost *h, int locked) { h->protocol_.set_lock(locked != 0); }
 #endif
 

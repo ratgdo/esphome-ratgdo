@@ -39,9 +39,9 @@ def test_a_packet_after_a_long_idle_time_goes_out(
 ) -> None:
     """The time of the last packet is kept in 16 bits, which wrap after 65.5 s: a packet sent just
     then takes the last one for a recent one, and waits out the 150 ms between two packets."""
-    sp2.light(True).wait(idle)
+    sp2.lock(True).wait(idle)
     m, start = sp2.mark(), sp2.now
-    sp2.light(False).wait(1000)
+    sp2.lock(False).wait(300)
     assert sp2.timed_transmits(m, codes=False, start=start) == [
-        f"{late} LIGHT nibble=0 byte1=0 byte2=0"
+        f"{late} LOCK nibble=0 byte1=0 byte2=0"
     ]

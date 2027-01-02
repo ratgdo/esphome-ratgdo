@@ -26,6 +26,7 @@ from tests.door_control.door import (
     MOTOR_ON,
     OBST_1,
     TTC_ACTION,
+    TTC_CLOSING_ALERT,
     TTC_COUNTDOWN,
     TTC_DISABLED,
     TTC_ENABLED_COUNTING,
@@ -106,6 +107,9 @@ SYNC_FAILS_MS = SYNC_TRIES_MS[-1]
 SYNC_LATE_MS = 50  # at most, each try being up to one loop late
 
 
+CODES_AHEAD_ACCEPTED = 8  # by the opener in #1301, for door commands; 13 was ignored
+
+
 class Packet(NamedTuple):
     command: int
     nibble: int = 0
@@ -148,7 +152,9 @@ class Opener(Line):
 
     def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
         super().__init__(firmware)
-        self.answers = answers
+        self.answers = dict(answers)
+        self.light_code: int | None = None  # of the last LIGHT seen
+        self.follows_light = True
         self.received: list[Packet] = []
         self.received_ms: list[int] = []
         self.rolling_codes: list[int] = []
@@ -202,8 +208,24 @@ class Opener(Line):
         self.received_ms.append(self.now)
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
+        if packet.command == LIGHT:
+            self._light(packet.nibble, rolling.value)
         if packet in self.answers:
             self.put(self.wire(self.answers[packet]))
+
+    def _light(self, on: int, code: int) -> None:
+        """A code already seen is ignored; one too far ahead is too, but the next one is taken."""
+        last = code - 1 if self.light_code is None else self.light_code
+        self.light_code = max(last, code)
+        if (
+            self.follows_light
+            and last < code <= last + CODES_AHEAD_ACCEPTED
+            and Packet(GET_STATUS) in self.answers
+        ):
+            status = self.answers[Packet(GET_STATUS)]
+            self.answers[Packet(GET_STATUS)] = status._replace(
+                byte2=status.byte2 & ~LIGHT_ON | LIGHT_ON * on
+            )
 
     @property
     def commands(self) -> set[int]:
@@ -407,7 +429,7 @@ def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> Non
     opener.put(opener.wire(Packet(STATUS, CLOSED, BEAM_CLEAR), OPENER_ID))
     # The packet takes 20 ms; the hub has read it, and the light shows it in the next loop
     opener.wait(21).command("Light").wait(1500)
-    assert [p.nibble for p in opener.received if p.command == LIGHT] == [1]
+    assert light_commands(opener) == [1]
     assert opener.shown("Light") == 1
 
 
@@ -489,7 +511,7 @@ def test_only_the_light_button_shows_as_one(
 
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
-    opener.command("Light", 1).wait(1500)
+    opener.command("Light", 1).wait(300)
     assert opener.received[-1].command == LIGHT
     opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
@@ -674,6 +696,7 @@ def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> N
     sent = [packet.command for packet in opener.received]
     assert dict(zip(sent, opener.client_ids, strict=True)) == {
         LIGHT: client_id - 0x539 + 0x908,
+        GET_STATUS: client_id,
         LOCK: client_id,
     }
 
@@ -703,7 +726,178 @@ def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> No
     assert all(max(ids) - min(ids) == len(ids) - 1 for ids in codes.values())
 
 
-CODES_AHEAD_ACCEPTED = 8  # by the opener in #1301, for door commands; 13 was ignored
+CHECKED_MS = 10_000  # longer than any check of a light command
+
+
+def light_commands(opener: Opener) -> list[int]:
+    return [packet.nibble for packet in opener.received if packet.command == LIGHT]
+
+
+@pytest.fixture
+def ignores_light(opener: Opener) -> Opener:
+    opener.follows_light = False
+    opener.received.clear()
+    return opener
+
+
+@pytest.mark.parametrize(
+    ("ahead", "sent"),
+    [
+        pytest.param(0, 1, id="followed"),
+        pytest.param(13, 2, id="too far ahead"),
+        pytest.param(-1, 2, id="seen once"),
+        pytest.param(-5, 3, id="behind"),
+        pytest.param(-16, 4, id="far behind"),
+    ],
+)
+def test_an_ignored_light_command_is_sent_again(
+    opener: Opener, ahead: int, sent: int
+) -> None:
+    switch_light(opener, 2)
+    opener.light_code -= ahead
+    opener.received.clear()
+    opener.command("Light", 1).wait(CHECKED_MS)
+    assert light_commands(opener) == [1] * sent
+    assert opener.answers[Packet(GET_STATUS)].byte2 == LIGHT_ON
+    assert opener.shown("Light") == 1
+
+
+def test_the_light_does_not_flicker_while_a_command_is_sent_again(
+    opener: Opener,
+) -> None:
+    switch_light(opener, 1).light_code += 5
+    assert opener.command("Light", 0).wait(CHECKED_MS).shown("Light went off") == 1
+    opener.light_code += 5
+    opener.command("Light", 1)
+    shown = [opener.wait(50).shown("Light went off") for _ in range(CHECKED_MS // 50)]
+    assert shown[-1] == 0
+    assert shown == sorted(shown, reverse=True)
+
+
+def test_a_light_command_ignored_for_good_shows_the_openers_state(
+    ignores_light: Opener,
+) -> None:
+    ignores_light.command("Light", 1).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
+    assert ignores_light.shown("Light") == 0
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((OPENINGS, 0, 1, 2), id="openings"),
+        pytest.param((PAIRED, 0, 0, 3), id="paired devices"),
+        pytest.param((TTC_COUNTDOWN, 0, 1, 44), id="auto close countdown"),
+    ],
+)
+def test_an_answer_to_a_query_leaves_the_light_check_running(
+    ignores_light: Opener, packet: tuple[int, ...]
+) -> None:
+    """The openings are asked for at each CLOSED, when an automation may switch the light off."""
+    ignores_light.command("Light", 1).wait(200).send(*packet).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
+
+
+def test_a_light_command_held_up_is_checked_once_sent(opener: Opener) -> None:
+    opener.received.clear()
+    opener.line_busy().command("Light", 1).wait(5000).send(*CLOSED_STATUS)
+    opener.line_busy(False).wait(CHECKED_MS)
+    assert opener.received == [Packet(LIGHT, 1), Packet(GET_STATUS)]
+    sent, asked = opener.received_ms[-2:]
+    assert asked - sent >= 500
+    assert opener.shown("Light") == 1
+
+
+def test_a_repeated_light_command_held_up_is_called_off_by_a_button(
+    ignores_light: Opener,
+) -> None:
+    ignores_light.command("Light", 1).wait(560).line_busy().wait(3000)
+    ignores_light.send(LIGHT, 2).line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1]
+    assert ignores_light.shown("Light") == 0
+
+
+def test_a_light_command_is_checked_as_often_after_a_busy_line(
+    ignores_light: Opener,
+) -> None:
+    ignores_light.command("Light", 1).wait(100).line_busy().wait(5000)
+    ignores_light.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1] * 4
+    assert ignores_light.shown("Light") == 0
+
+
+def test_the_light_is_read_after_a_line_stuck_for_10_s(ignores_light: Opener) -> None:
+    """The query waiting then is dropped with all else."""
+    ignores_light.command("Light", 1).wait(100).line_busy().wait(11_000)
+    ignores_light.line_busy(False).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [1]
+    assert ignores_light.shown("Light") == 0
+
+
+def test_a_light_check_without_answers_ends(opener: Opener) -> None:
+    del opener.answers[Packet(GET_STATUS)]
+    opener.received.clear()
+    opener.command("Light", 1).wait(CHECKED_MS)
+    assert opener.received == [Packet(LIGHT, 1)] + [Packet(GET_STATUS)] * 4
+    opener.send(*CLOSED_STATUS).wait(CHECKED_MS)
+    assert light_commands(opener) == [1]
+    assert opener.shown("Light") == 0
+
+
+def test_a_status_from_before_the_check_does_not_decide(opener: Opener) -> None:
+    opener.received.clear()
+    opener.command("Light", 1).wait(200).send(*CLOSED_STATUS)
+    assert opener.shown("Light") == 1
+    opener.wait(CHECKED_MS)
+    assert opener.received == [Packet(LIGHT, 1), Packet(GET_STATUS)]
+
+
+@pytest.mark.parametrize(
+    ("wait", "received"),
+    [
+        pytest.param(200, [Packet(LIGHT)], id="before the status is read"),
+        pytest.param(560, [Packet(LIGHT), Packet(GET_STATUS)], id="as it is repeated"),
+    ],
+)
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((LIGHT, 2), id="light button"),
+        pytest.param((MOTION,), id="motion"),
+        pytest.param((DOOR_ACTION, 2, 1, 1), id="door button"),
+        pytest.param((MOTOR_ON,), id="motor"),
+        pytest.param((OBST_1, 0, 0, 1), id="beam"),
+        pytest.param((TTC_STATE, 0, TTC_CLOSING_ALERT), id="auto close warning"),
+        pytest.param((STATUS, OPENING, BEAM_CLEAR, LIGHT_ON), id="door moves"),
+        pytest.param((STATUS, 0, BEAM_CLEAR, LIGHT_ON), id="close warning"),
+    ],
+)
+def test_a_light_switched_otherwise_is_left_alone(
+    ignores_light: Opener, wait: int, received: list[Packet], packet: tuple[int, ...]
+) -> None:
+    ignores_light.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
+    ignores_light.command("Light", 0).wait(wait)
+    assert ignores_light.received == received
+    ignores_light.send(*packet).wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [0]
+    assert ignores_light.shown("Light") == 1
+
+
+def test_a_light_command_is_not_sent_again_after_a_door_press(
+    ignores_light: Opener,
+) -> None:
+    """The opener switches its light on for the door, and flashes it before a close with a warning."""
+    ignores_light.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
+    ignores_light.command("Light", 0).wait(200).command("Toggle").wait(CHECKED_MS)
+    assert light_commands(ignores_light) == [0]
+    assert ignores_light.shown("Light") == 1
+
+
+def test_a_newer_light_command_is_the_one_checked(opener: Opener) -> None:
+    opener.received.clear()
+    opener.command("Light", 1).wait(300).command("Light", 0).wait(CHECKED_MS)
+    assert opener.received == [Packet(LIGHT, 1), Packet(LIGHT, 0), Packet(GET_STATUS)]
+    assert opener.shown("Light") == 0
 
 
 def light_code_after_restart(library: Path, saved: Path) -> int:
@@ -904,8 +1098,8 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
 @pytest.mark.parametrize(
     ("name", "value", "sent"),
     [
-        ("Light", 1, [(LIGHT, 1)]),
-        ("Light", 0, [(LIGHT, 0)]),
+        ("Light", 1, [(LIGHT, 1), (GET_STATUS,)]),
+        ("Light", 0, [(LIGHT, 0), (GET_STATUS,)]),
         ("Lock", 1, [(LOCK, 1)]),
         ("Lock", 0, [(LOCK, 0)]),
         ("Learn", 1, [(LEARN, 0), (LEARN, 1), (GET_STATUS,)]),

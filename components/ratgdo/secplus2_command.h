@@ -73,6 +73,17 @@ struct Command {
 };
 static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
 
+// From something that may switch the light, or flash it: the door, a button, motion, the beam (the opener turns its
+// light on as it breaks), the warning before an auto close. Not an answer to one of ratgdo's queries
+inline bool may_switch_light(const Command &cmd) {
+  static_assert((static_cast<uint16_t>(CommandType::DOOR_ACTION) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::LIGHT) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::MOTOR_ON) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::MOTION) >> 4) == 0x28);
+  return (static_cast<uint16_t>(cmd.type()) >> 4) == 0x28 || cmd.type() == CommandType::OBST_1 ||
+         (cmd.type() == CommandType::TTC_STATE && cmd.byte1 == static_cast<uint8_t>(TtcState::TTC_CLOSING_ALERT));
+}
+
 // A door command is a button press then its release: byte1 says which. Byte2 is 1 in both for a command that
 // acts at once. With 0 in both, the opener sounds a warning and flashes its light before it closes the door (a CLOSE
 // only; not tried with the others)

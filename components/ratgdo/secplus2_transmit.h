@@ -14,7 +14,8 @@ namespace esphome::ratgdo::secplus2 {
 // loop() pass, TX_MIN_GAP_MS apart; a press's release is always next, with the press's code.
 // It calls Secplus2Ttc: ttc_send_due_(cmd) (false drops a queued packet about to go out), ttc_packet_sent_(cmd) and
 // ttc_queue_flushed_(). It also calls Secplus2Door, which derives from it: sync_packet_sent_() for each packet sent,
-// door_press_due() in place of ttc_send_due_() for a door press, and door_press_sent() once that went out.
+// light_sent_() for a LIGHT, light_loop_() while nothing is queued, door_press_due() in place of ttc_send_due_() for a
+// door press, and door_press_sent() and end_light_checks_() once that went out.
 template<typename Host> class Secplus2Transmit {
  public:
   // Calls off the press still in the queue and returns it, UNKNOWN for none
@@ -38,6 +39,7 @@ template<typename Host> class Secplus2Transmit {
   // wait counts toward the stuck-line flush. True if the pass may read
   bool send_pass_(uint32_t now, bool rx) {
     if (!this->has_queued_packet_()) {
+      this->host_()->light_loop_(now);
       return true;
     }
     if (rx && !this->tx_flags_.release_pending) {
@@ -74,17 +76,20 @@ template<typename Host> class Secplus2Transmit {
     bool line_busy : 1;         // the line is busy since line_busy_since_ms_, for the 10 s flush
     bool collision_logged : 1;  // this wait for the line logged its first collision
     bool press_warns : 1;       // the last press was a CLOSE the opener warns of first
+    bool close_warns : 1;       // the last Close asked for was close_with_warning()
   };
+  static_assert(sizeof(TxFlags) == 1, "one more byte takes 4 of RAM");
 
   // Largest first, so no padding is left between them
   uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
-  ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
+  ShortTime last_tx_ms_;  // a wrap delays a packet by TX_MIN_GAP_MS, or a light check by LIGHT_CHECK_MS
   ShortTime line_busy_since_ms_;
   TxFlags tx_flags_{};
-  // The last Close asked for was close_with_warning(). Not in TxFlags: it takes a byte of padding, and a bit costs
-  // more flash to write
-  bool close_warns_{false};
+  // Secplus2Door's check of the last LIGHT sent, in a byte that was padding. 0: none, or a new LIGHT waits.
+  // Even: the status was asked for, and its answer decides; half of it is how often it may be asked for again.
+  // Odd: it is still to be asked for, and a STATUS until then decides nothing. 1: once more, only to show the light
+  uint8_t light_check_{0};
 };
 
 }  // namespace esphome::ratgdo::secplus2

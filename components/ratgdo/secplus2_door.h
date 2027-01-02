@@ -34,11 +34,14 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // A Close is queued as CLOSE: door_press_due() picks its TOGGLE fallback as it goes out
   void door_action(DoorAction action);
   // The nibble names the state: 1 on or locked, 0 off or unlocked
-  void set_light(bool on) { this->queue_command_(Command(CommandType::LIGHT, on)); }
+  void set_light(bool on) {
+    this->light_check_ = 0;
+    this->queue_command_(Command(CommandType::LIGHT, on));
+  }
   void set_lock(bool locked) { this->queue_command_(Command(CommandType::LOCK, locked)); }
   // A Close that the opener warns of first
   void close_with_warning() {
-    this->close_warns_ = true;
+    this->tx_flags_.close_warns = true;
     this->parent_()->run_close_();
   }
 
@@ -63,10 +66,10 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   }
   // Not a CLOSE during its warning
   template<typename Door> static bool repeats_unanswered(Door &door) { return !door.protocol_.tx_flags_.press_warns; }
-  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.close_warns_ = false; }
+  template<typename Door> static void plain_close_asked(Door &door) { door.protocol_.tx_flags_.close_warns = false; }
   // Not the CLOSE of a move to a position
   template<typename Door> static bool close_warns(Door &door) {
-    return door.protocol_.close_warns_ && !door.flags_.move_to_position;
+    return door.protocol_.tx_flags_.close_warns && !door.flags_.move_to_position;
   }
   // The opener reports a move by itself, about when it starts
   static constexpr uint32_t REPORT_WAIT_MS = 500;
@@ -187,6 +190,29 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // Where a press sends a door headed `from`; UNKNOWN for a Toggle that can go either way. Few
   // callers, inlined into them: a function costs more flash
   static inline DoorState ESPHOME_ALWAYS_INLINE press_direction(DoorAction action, DoorState from);
+
+  // The opener does not answer a LIGHT, and ignores one whose code it has seen or that is too far ahead. So the
+  // status is read after each, and the LIGHT sent again if that says otherwise. Until then light_state is what was
+  // asked for. Once the opener may switch or flash its light by itself (the door, its warning, a button, motion), the
+  // LIGHT is not sent again, but the status is still read and shown
+  inline void ESPHOME_ALWAYS_INLINE light_sent_(const Command &cmd);
+  // For each pass of loop() with nothing queued. Not a timer: that takes heap
+  void light_loop_(uint32_t now) {
+    if (this->light_check_ != 0 && this->last_tx_ms_.age(now) >= LIGHT_CHECK_MS) {
+      this->read_light_();
+    }
+  }
+  void read_light_();
+  // Stops repeating the LIGHT and drops a repeat already queued; a read still to come shows the light
+  void end_light_checks_();
+  // The light in a STATUS, shown unless the LIGHT is sent again
+  inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
+  // Asked 0.3 s after a LIGHT, an opener knew its new state; it answered within 0.2 s
+  static constexpr uint32_t LIGHT_CHECK_MS = 500;
+  static constexpr uint8_t LIGHT_CHECK_START = 2 * 4 - 1;  // four reads, see light_check_
+  // For a code the opener has seen, as after a power cut. The next LIGHT is then 8 ahead of the last one, which an
+  // opener took; it ignored 13 ahead (#1301)
+  static constexpr uint32_t LIGHT_CODES_SKIPPED = 7;
 
   // A packet from the opener, or from a wall control or remote it passes on
   void handle_command_(const Command &cmd);

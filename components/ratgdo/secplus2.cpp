@@ -144,13 +144,7 @@ void Secplus2::set_light_code_(uint32_t code) {
   this->light_code_pref_.save(&this->light_code_);
 }
 
-void Secplus2::rolling_code_sent_(CommandType type) {
-  if (type != CommandType::LIGHT) {
-    this->increment_rolling_code_counter_(1);
-    return;
-  }
-  this->set_light_code_(code_after(this->light_code_, 1));
-}
+void Secplus2::increment_light_code_(uint32_t codes) { this->set_light_code_(code_after(this->light_code_, codes)); }
 
 void Secplus2::load_light_code_() {
   // Last of all saved values: on ESP8266 each takes the next place in flash, and the ones after a new one, Wi-Fi's
