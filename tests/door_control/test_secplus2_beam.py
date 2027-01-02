@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from .door import BEAM_STATUS_LAG_MS, Door
+from .door import BEAM_STATUS_LAG_MS, Door, known_bug
 
 BROKEN = 0x08
 STILL_BROKEN = 0x01
@@ -170,3 +170,50 @@ def test_a_steady_line_soon_after_the_sensor_woke_is_no_beam_break(sp2: Door) ->
     assert sp2.obstructions() == [], sp2.trace()
     sp2.obstruction_checks(50, 0, line_high=True)
     assert sp2.obstructions() == ["OBSTRUCTED"], sp2.trace()
+
+
+def test_status_obstruction_shows_before_the_pin_reads(sp2: Door) -> None:
+    """Without a reading from the beam pin, the STATUS bit is the only obstruction source."""
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", obstructed=True)
+    assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
+
+
+@known_bug("The STATUS bit shows an obstruction while the beam sensor sleeps")
+def test_status_obstruction_is_ignored_once_the_pin_reads_asleep(sp2: Door) -> None:
+    """Some openers power the sensors down while the door is closed, and some say obstructed in
+    every STATUS. If ratgdo restarts then, no pulses correct that until the door moves."""
+    sp2.obstruction_pin_checks(102)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", obstructed=True)
+    assert sp2.obstructions(m) == [], sp2.trace(m)
+
+
+def test_status_clear_still_shows_once_the_pin_reads_asleep(sp2: Door) -> None:
+    sp2.sp2_status("CLOSED", obstructed=True)
+    m = sp2.mark()
+    sp2.obstruction_pin_checks(102).sp2_status("CLOSED")
+    assert sp2.obstructions(m) == ["CLEAR"], sp2.trace(m)
+
+
+def test_status_obstruction_shows_without_an_obstruction_pin(sp2: Door) -> None:
+    """With input_obst_pin: none the line is always low, like a sleeping sensor, but only the
+    opener reports obstructions."""
+    sp2.obstruction_pin_checks(102, wired=False)
+    m = sp2.mark()
+    sp2.sp2_status("CLOSED", obstructed=True).wait(1000).sp2_status("CLOSED")
+    assert sp2.obstructions(m) == ["OBSTRUCTED", "CLEAR"], sp2.trace(m)
+
+
+def test_beam_report_shows_once_the_pin_reads_asleep(sp2: Door) -> None:
+    sp2.obstruction_pin_checks(102).sp2_status("OPEN")
+    m = sp2.mark()
+    sp2.beam(BROKEN).wait(1000)
+    assert sp2.obstructions(m) == ["OBSTRUCTED"], sp2.trace(m)
+
+
+def test_asleep_pin_does_not_detect_the_sensor_for_close(sp2: Door) -> None:
+    """An unwired input can also read asleep, so Close stays a TOGGLE until the pin sees pulses."""
+    sp2.obstruction_pin_checks(102).received("OPEN")
+    sp2.close()
+    assert sp2.actions() == ["TOGGLE"]

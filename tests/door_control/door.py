@@ -322,6 +322,7 @@ def load(lib_path: Path, variant: str) -> ctypes.CDLL:
             [h] + [ctypes.c_uint32] * 3 + [ctypes.c_int] * 2,
             ctypes.c_int,
         ),
+        "dc_obstruction_input_loop": ([h, ctypes.c_int, ctypes.c_int], None),
         "dc_uart_rx": ([h, ctypes.c_int], None),
         "dc_uart_unread": ([h], ctypes.c_int),
         "dc_read_command": ([h], ctypes.c_int),
@@ -734,6 +735,16 @@ class Door:
     def pin(self, obstructed: bool) -> Door:
         """A beam pin reading, as ObstructionInput::loop() passes it on: a clear one detects the sensor."""
         return self._call(self.lib.dc_pin_obstruction, int(obstructed))
+
+    def obstruction_pin_checks(
+        self, ms: int, *, wired: bool = True, line_high: bool = False
+    ) -> Door:
+        """Runs the hub's beam pin checks for ms, one every 51 ms. The line stays low (sensor
+        asleep) unless line_high; wired=False means input_obst_pin: none."""
+        for _ in range(ms // 51):
+            self.wait(51)
+            self._call(self.lib.dc_obstruction_input_loop, int(wired), int(line_high))
+        return self
 
     def obstruction_checks(
         self,

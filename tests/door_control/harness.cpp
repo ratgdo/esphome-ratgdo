@@ -544,8 +544,10 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   SingleObservable<ButtonState, false> button_state{ButtonState::UNKNOWN};
   SingleObservable<LightState, false> light_state{LightState::UNKNOWN};
   DoorPending door_pending_{DoorPending::NONE};
-#ifdef PROTOCOL_DRYCONTACT
   ObstructionInput obstruction_input_{};
+  // The beam pin, given to obstruction_input_ by dc_obstruction_input_loop()
+  esphome::InternalGPIOPin obstruction_pin_{};
+#ifdef PROTOCOL_DRYCONTACT
   ShortTime wall_button_ms_;
   // The receive pin on the control line, read by read_wall_button()
   esphome::InternalGPIOPin control_line_{};
@@ -1126,6 +1128,12 @@ int dc_obstruction_check(FakeHost *h, uint32_t pulses, uint32_t elapsed_ms, uint
   h->protocol_.timed_loop(esphome::millis());  // which loop() runs more often than the check
 #endif
   return h->obstruction_check(pulses, elapsed_ms, gap_us, awake, [line_high]() { return line_high != 0; });
+}
+// Runs the hub's ObstructionInput::loop() once with the line at line_high; wired 0 means input_obst_pin: none
+void dc_obstruction_input_loop(FakeHost *h, int wired, int line_high) {
+  h->obstruction_input_.set_pin(wired != 0 ? &h->obstruction_pin_ : nullptr);
+  h->obstruction_pin_.set_level(line_high != 0);
+  h->obstruction_input_.loop(esphome::millis(), *h);
 }
 // The obstruction state shown
 const char *dc_obstruction(FakeHost *h) { return LOG_STR_ARG(ObstructionState_to_string(*h->obstruction_state)); }
