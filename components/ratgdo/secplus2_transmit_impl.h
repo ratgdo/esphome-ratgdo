@@ -82,7 +82,6 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     return true;
   }
   Command cmd;
-  const uint32_t code = this->host_()->rolling_code_();
   DoorAction intent = DoorAction::UNKNOWN;  // a press as queued, before door_press_due()
   if (this->tx_flags_.release_pending) {
     cmd = door_release(this->tx_flags_.press_nibble, this->tx_flags_.press_warns);
@@ -92,7 +91,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
       return true;
     }
   }
-  if (!this->host_()->transmit_packet_(cmd, code)) {
+  if (!this->host_()->transmit_packet_(cmd, this->host_()->rolling_code_(cmd.type()))) {
     this->line_busy_(now);
     if (!this->tx_flags_.collision_logged) {
       // Once per wait; a wait to read first is no collision
@@ -116,7 +115,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
   }
   // A release uses up a code too: some openers may ignore one that repeats the press's
-  this->host_()->increment_rolling_code_counter_(1);
+  this->host_()->rolling_code_sent_(cmd.type());
   return false;
 }
 

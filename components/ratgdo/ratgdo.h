@@ -248,6 +248,7 @@ class RATGDOComponent : public Component,
 
   using Component::cancel_interval;
   using Component::cancel_timeout;
+  using Component::defer;
   using Component::set_interval;
   using Component::set_timeout;
 
