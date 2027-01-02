@@ -7,7 +7,7 @@ from unittest.mock import Mock
 from esphome.components import rtttl
 import pytest
 
-from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp
+from .conftest import DISTANCE_YAML, HUB_YAML, defines, generate_cpp, observed
 
 BEEPER = """
 output:
@@ -81,7 +81,7 @@ def test_no_vehicle_arriving_without_vehicle_sensor(tmp_path: Path) -> None:
 def test_vehicle_arriving_one_slot(tmp_path: Path, binary_sensor_type: str) -> None:
     """The binary sensor, LED and beeper share one function, so one slot."""
     _generate(tmp_path, binary_sensor_type)
-    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "1"
+    assert "VEHICLE_ARRIVING_STATE" in observed()
 
 
 @pytest.mark.parametrize(
@@ -92,12 +92,12 @@ def test_vehicle_arriving_slot_for_the_only_one_that_follows_it(
 ) -> None:
     sensor = SENSOR.format(binary_sensor_type="vehicle_detected")
     generate_cpp(tmp_path, HUB + entity + sensor)
-    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "1"
+    assert "VEHICLE_ARRIVING_STATE" in observed()
 
 
 def test_vehicle_arriving_no_slot_without_vehicle_sensor(tmp_path: Path) -> None:
     _generate(tmp_path, "motion")
-    assert defines()["RATGDO_VEHICLE_ARRIVING_STATE_OBSERVED"] == "0"
+    assert "VEHICLE_ARRIVING_STATE" not in observed()
 
 
 @pytest.mark.parametrize("binary_sensor_type", [VEHICLE, ARRIVING])
@@ -116,7 +116,7 @@ def test_beeper_door_action_delayed_one_slot(tmp_path: Path) -> None:
     """The beeper feeds door_action_delayed through one generated function."""
     main = _generate(tmp_path, "motion")
     assert "::beeper->on_door_action_delayed(" in main
-    assert defines()["RATGDO_DOOR_ACTION_DELAYED_OBSERVED"] == "1"
+    assert "DOOR_ACTION_DELAYED" in observed()
 
 
 COVER = """
@@ -145,7 +145,7 @@ def test_one_function_takes_the_door_state(
     assert main.count("->set_door_state_publisher(") == 1
     assert main.count("::door->on_door_state(") == 1
     assert main.count("->door_changed(") == vehicle_calls
-    assert defines()["RATGDO_DOOR_STATE_OBSERVED"] == "1"
+    assert "DOOR_STATE" in observed()
 
 
 @pytest.mark.parametrize(
@@ -167,7 +167,7 @@ def test_one_function_takes_the_obstruction_state(
     assert main.count("->set_obstruction_state_publisher(") == 1
     assert main.count("::ratgdo_sensor->publish_state(") == 1
     assert main.count("->obstruction_changed(") == vehicle_calls
-    assert defines()["RATGDO_OBSTRUCTION_STATE_OBSERVED"] == "1"
+    assert "OBSTRUCTION_STATE" in observed()
 
 
 def test_the_beeper_song_stays_in_flash(tmp_path: Path) -> None:

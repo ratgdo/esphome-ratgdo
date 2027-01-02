@@ -62,6 +62,25 @@ void RATGDOComponent::loop() {
   this->obstruction_input_.loop(now, *this);
   this->protocol_.loop();
   this->encoder_loop_(now);
+  // In this order. What a door change sets first comes before door_state, for automations that read it on the change
+  publish_changed(
+#ifdef RATGDO_USE_ENCODER
+      this->manually_operated_state,
+#endif
+      this->motor_state, this->opening_duration, this->closing_duration, this->door_state, this->light_state,
+      this->lock_state, this->obstruction_state, this->door_action_delayed,
+#ifdef RATGDO_USE_DISTANCE_SENSOR
+      this->last_distance_measurement,
+#endif
+#ifdef RATGDO_USE_VEHICLE_SENSORS
+      this->vehicle_detected_state, this->vehicle_arriving_state, this->vehicle_leaving_state,
+#endif
+#ifdef PROTOCOL_SECPLUSV2
+      this->openings, this->paired_total, this->paired_remotes, this->paired_keypads, this->paired_wall_controls,
+      this->paired_accessories, this->light_button_state, this->close_refused, this->learn_state, this->battery_state,
+      this->ttc_limit, this->ttc_state, this->ttc_countdown, this->protocol_.rolling_code_counter(),
+#endif
+      this->button_state, this->motion_state);
 }
 
 void RATGDOComponent::sync_failed() {

@@ -182,7 +182,8 @@ Hub values have at most one subscriber and are a
 `SingleObservable<T, Observed>`. `Observed` comes from a
 `RATGDO_<NAME>_OBSERVED` define: without an entity for the value
 it is 0 and the firmware keeps the value alone, with no room for
-a callback.
+a callback. Otherwise it is the value's bit, by its place in
+`OPTIONAL_OBSERVABLES`.
 
 Entities are fed through generated hub functions
 (`ObservingPublisher` in `components/ratgdo/__init__.py`): an
@@ -190,13 +191,14 @@ entity adds its item to the function, and the first item sets the
 define, however many entities share the function.
 The hub function reaches the C++ side through
 `set_<value>_publisher()`. A `SingleObservable` keeps only its
-pointer and delivers each value from the main loop
-(`publish_deferred()`), so only the last of several changes in one
-loop iteration goes out. To add a
+pointer. A change only sets the value's bit; the end of the hub's
+`loop()` delivers each value with its bit set (`publish_changed()`), so
+only the last of several changes in one loop iteration goes out. To add a
 value, add its name to `OPTIONAL_OBSERVABLES`, use the define where
 the value is declared (`ratgdo.h` or one of the `hub_*.h` files; the
-rolling code counter's is in `secplus2.h`) and feed its entities
-through an `ObservingPublisher`.
+rolling code counter's is in `secplus2.h`), add the value to the
+`publish_changed()` call in `ratgdo.cpp` (without it, a build with an
+entity for the value fails) and feed its entities through an `ObservingPublisher`.
 For such a value a plain `cg.HubFunction` sets no define: it
 compiles, but the hub drops the callback at boot and only logs
 "SingleObservable has no room for a subscriber!".

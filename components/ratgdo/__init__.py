@@ -90,6 +90,7 @@ OPTIONAL_OBSERVABLES = (
     "vehicle_arriving_state",
     "vehicle_leaving_state",
 )
+assert len(OPTIONAL_OBSERVABLES) <= 32  # a bit each in observable.cpp
 
 
 class ObservingPublisher(cg.HubFunction):
@@ -160,10 +161,16 @@ def unique_type_validator(platform: str) -> Callable[[ConfigType], ConfigType]:
 
 @coroutine_with_priority(CoroPriority.FINAL)
 async def _emit_subscriber_defines() -> None:
-    """Emit which observables have a subscriber, once all children registered."""
+    """Emit each observable's bit, 0 without a subscriber, once all children registered."""
     observed = _observed()
-    for name in OPTIONAL_OBSERVABLES:
-        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", int(name in observed))
+    bits = {
+        name: int(name in observed) << place
+        for place, name in enumerate(OPTIONAL_OBSERVABLES)
+    }
+    for name, bit in bits.items():
+        cg.add_define(f"RATGDO_{name.upper()}_OBSERVED", bit)
+    # publish_changed() (observable.h) checks that it gets every observed value
+    cg.add_define("RATGDO_OBSERVED_BITS", sum(bits.values()))
 
 
 CONF_OUTPUT_GDO_PIN = "output_gdo_pin"

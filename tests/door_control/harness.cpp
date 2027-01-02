@@ -104,8 +104,6 @@ void test_log(char level, const char *tag, const char *format, ...) {
 namespace ratgdo {
 
 void log_no_room() { event("log E no room"); }
-// At once, not from the main loop
-void publish_deferred(const void *observable, void (*publish)(const void *)) { publish(observable); }
 
 ESPHOME_LOG_TAG(TAG, "ratgdo");
 // common.h's, as ratgdo.cpp defines them
@@ -467,8 +465,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
         [](ObstructionState s) { event("obstruction %s", LOG_STR_ARG(ObstructionState_to_string(s))); });
 #ifdef PROTOCOL_SECPLUSV2
     host_shown = this;
-    // Observed, so that the battery is asked for; no test reads what is published
-    this->battery_state.subscribe([](BatteryState){});
+    // battery_state is observed too, so that the battery is asked for; nothing publishes it
     // Seconds as published: -1 for unknown
     static constexpr auto seconds_or_minus_one = [](uint16_t s) {
       return s == TTC_SECONDS_UNKNOWN ? -1 : static_cast<int>(s);
@@ -510,7 +507,7 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
       event("publish select %u", static_cast<unsigned>(ttc_limit_option_seconds(i) / 60));
     }
   }
-  static inline RATGDOComponent *host_shown{nullptr};  // for the TTC publishers, which are plain functions
+  static inline RATGDOComponent *host_shown{nullptr};  // for publish_later() and the publishers, plain functions
   optional<size_t> select_shown_{};                    // none until the first publish
   uint32_t close_at_epoch_{0};
   // UTC epoch seconds, moving with the test's time; 0 until dc_set_clock()
@@ -743,6 +740,17 @@ class RATGDOComponent : public DoorControl<FakeHost>, public HubEncoder<ENCODER_
   std::vector<Timer> timers_;
   uint64_t seq_{0};
 };
+
+#ifdef PROTOCOL_SECPLUSV2
+// At once, not from the main loop
+void publish_later(uint8_t place) {
+  const auto &host = *RATGDOComponent::host_shown;
+  const uint32_t bit = 1UL << place;
+  host.ttc_state.publish_if_in(bit);
+  host.ttc_limit.publish_if_in(bit);
+  host.ttc_countdown.publish_if_in(bit);
+}
+#endif
 
 #ifdef PROTOCOL_DRYCONTACT
 void FakeProtocol::door_action(DoorAction action) {

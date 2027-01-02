@@ -157,7 +157,7 @@ class RATGDOComponent : public Component,
 #endif
 
   // Binary sensor platform: each configured type's generated function (cg.HubFunction) subscribes here.
-  // Like every publisher below, it gets the value from the main loop (publish_deferred()), so these
+  // Like every publisher below, it gets the value from the main loop (publish_changed()), so these
   // can be set from generated code before setup() runs.
   void set_motion_state_publisher(void (*fn)(MotionState)) { this->motion_state.subscribe(fn); }
   void set_obstruction_state_publisher(void (*fn)(ObstructionState)) { this->obstruction_state.subscribe(fn); }
@@ -235,7 +235,6 @@ class RATGDOComponent : public Component,
   void query_status() {}
   void query_openings() {}
   void set_rolling_code_counter(uint32_t counter) {}
-  void set_rolling_code_counter_publisher(void (*)(uint32_t)) {}
   void set_client_id(uint32_t client_id) {}
 #endif
 
