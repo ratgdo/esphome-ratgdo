@@ -346,7 +346,9 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
           p.nibble(), p.byte1, p.byte2, static_cast<unsigned>(code));
     return true;
   }
-  uint32_t rolling_code_() const { return this->rolling_code_counter_; }
+  // One counter: that LIGHT has its own is Secplus2's (tests/hub/test_secplus2.py)
+  uint32_t rolling_code_(secplus2::CommandType) const { return this->rolling_code_counter_; }
+  void rolling_code_sent_(secplus2::CommandType) { this->increment_rolling_code_counter_(1); }
   void wake_loop_() {}
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
