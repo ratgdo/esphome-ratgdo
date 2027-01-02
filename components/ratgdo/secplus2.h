@@ -58,8 +58,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 
   void receive_();
 
-  // The sender of ratgdo's LIGHT packets, see WALL_CONTROL_ID_BASE
-  uint32_t light_client_id_() const { return this->client_id_ - CLIENT_ID_BASE + WALL_CONTROL_ID_BASE; }
   void encode_packet_(Command command, uint32_t rolling_code, WirePacket &packet);
   bool transmit_packet_(const Command &cmd, uint32_t rolling_code);
   uint32_t rolling_code_() const { return *this->rolling_code_counter_; }
@@ -76,7 +74,7 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   RATGDOComponent *ratgdo_;
 
   // 4-byte members
-  uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits, but for LIGHT
+  uint32_t client_id_{CLIENT_ID_BASE};  // the fixed code's low 32 bits
   uint32_t last_status_ms_{0};
 
   // Larger structures

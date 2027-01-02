@@ -3,6 +3,7 @@ client ID and rolling code of what ratgdo sends."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 import ctypes
 from itertools import accumulate
 from pathlib import Path
@@ -478,8 +479,6 @@ def test_only_the_light_button_shows_as_one(
 
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
-    opener.command("Light", 1).wait(1500)
-    assert opener.received[-1].command == LIGHT
     opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
 
@@ -653,18 +652,24 @@ def test_packets_carry_the_client_id_shown(opener: Opener) -> None:
     assert opener.client_ids[0] & 0xFFF == 0x539
 
 
-def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> None:
-    """A wall control stops following the lock after a LIGHT from an ID that ends in 0x539."""
-    client_id = int(opener.shown("Client ID"))
+def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> None:
+    """An opener keeps a rolling code for each ID, and ignores a command whose code jumped too far (#1301)."""
     opener.client_ids.clear()
+    opener.rolling_codes.clear()
     opener.received.clear()
-    opener.command("Light", 1).wait(1500)
     opener.command("Lock", 1).wait(1500)
+    opener.command("Light", 1).wait(1500)
+    opener.command("Light", 0).wait(1500)
+    opener.command("Lock", 0).wait(1500)
     sent = [packet.command for packet in opener.received]
-    assert dict(zip(sent, opener.client_ids, strict=True)) == {
-        LIGHT: client_id - 0x539 + 0x908,
-        LOCK: client_id,
-    }
+    assert sent == [LOCK, LIGHT, LIGHT, LOCK]
+    codes: dict[int, list[int]] = defaultdict(list)
+    for client_id, code in zip(opener.client_ids, opener.rolling_codes, strict=True):
+        codes[client_id].append(code)
+    assert all(
+        of_id == list(range(of_id[0], of_id[0] + len(of_id)))
+        for of_id in codes.values()
+    )
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:

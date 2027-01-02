@@ -433,6 +433,15 @@ The conversion moves the transmit wire from D4 to D1, the pin the v2.5 boards us
 
 </details>
 
+### Wall panel shows the wrong lock state after a light command (Security+ 2.0)
+
+**This is a known limitation that we can't fix right now.** After ratgdo turns the light on or off, a wall panel can show the wrong lock state. For example, you lock the remotes from Home Assistant and the opener locks them, but the panel still shows them as unlocked. Home Assistant shows the right state.
+
+To get the panel back in step, unlock from Home Assistant, then turn the lock on at the wall panel. Some panels may need several long presses. It can happen again after the next light command from ratgdo.
+
+- **Why the earlier fix was reverted**: releases 3519 to 4326 had a fix, but after many light commands the opener could [ignore the next door command](https://github.com/ratgdo/esphome-ratgdo/issues/1301). A door that does not close is worse than a wrong lock light. If you have one of these releases, update.
+- **Why we can't fix it now**: a proper fix has to save one more value on the board. With the current ESPHome that could mix up settings that are already saved, so it has to wait at least until ESPHome 2027.1.0.
+
 ### Motion sensor never turns on (Security+ 2.0)
 
 Neither the ratgdo nor the garage door opener has a motion sensor of its own; the sensor is in the wall panel. When a motion-detecting Security+ 2.0 wall panel (such as the LiftMaster 880LMW, 881LMW or 886LMW) sees motion, it sends a motion packet so the opener turns on its light, and the ratgdo reports that packet as motion. If the wall panel's motion sensor is turned off, or the wall panel has none, no motion packets are sent and the sensor stays clear.

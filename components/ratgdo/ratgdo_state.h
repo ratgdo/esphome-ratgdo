@@ -204,11 +204,9 @@ inline constexpr bool ttc_countdown_shown(TtcState state, uint16_t seconds) {
   return state == TtcState::TTC_ENABLED_COUNTING || (seconds != 0 && ttc_is_active(state));
 }
 
-// The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py)
+// The low 12 bits of the Security+ 2.0 client ID (also in number/__init__.py). Use one ID for every packet: a
+// second one needs a rolling code counter of its own (#1301)
 static constexpr uint32_t CLIENT_ID_BASE = 0x539;
-// The same bits of a wall control's ID, sent with LIGHT: after a LIGHT with CLIENT_ID_BASE a wall control
-// stops following the lock state. Not for other packets: openers did not take every door command then (#89)
-static constexpr uint32_t WALL_CONTROL_ID_BASE = 0x908;
 
 // Obstruction sensor checks (ObstructionInput, obstruction_check(), and the dry contact beam break check)
 static constexpr uint32_t OBSTRUCTION_CHECK_PERIOD = 50;       // ms
