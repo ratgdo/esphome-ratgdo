@@ -13,7 +13,7 @@ class PressWhileClosingSelect final : public select::Select, public RATGDOClient
  public:
   // Not "= default": placement new would zero-fill .bss that is already zero
   PressWhileClosingSelect() {}
-  // From the hub's setup(): loads the saved value
+  // From the hub's setup(): loads the saved value once every component is set up
   void setup();
 
  protected:

@@ -130,6 +130,15 @@ def test_press_while_closing_is_not_set_on_a_new_board(
         assert Board(firmware).wait(100).shown("Press while closing") == NOT_SET
 
 
+def test_press_while_closing_is_loaded_after_every_component_is_set_up(
+    library: Path, tmp_path: Path
+) -> None:
+    """On an ESP8266 it would otherwise move the saved Wi-Fi, which is lost when a user goes back to
+    a release built with an ESPHome before 2027.1.0."""
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).shown("Press while closing") is None
+
+
 def test_press_while_closing_is_used_after_a_restart(
     library: Path, tmp_path: Path
 ) -> None:
