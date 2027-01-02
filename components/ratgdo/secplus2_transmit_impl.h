@@ -116,7 +116,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->queue_.pop_next();
   }
   this->host_()->sync_packet_sent_(cmd, now);
-  this->host_()->light_packet_sent_(cmd);
+  this->host_()->light_packet_sent_(cmd, now);
   this->host_()->ttc_packet_sent_(cmd);
   if (cmd.is_door_press()) {
     this->tx_flags_.release_pending = true;

@@ -71,30 +71,26 @@ template<typename Host> void Secplus2Door<Host>::end_light_checks_() {
   }
 }
 
-template<typename Host> void Secplus2Door<Host>::light_packet_sent_(const Command &cmd) {
+template<typename Host> void Secplus2Door<Host>::light_packet_sent_(const Command &cmd, uint32_t now) {
   if (cmd.type() == CommandType::DOOR_ACTION) {
     this->end_light_checks_();
   } else if (cmd.type() == CommandType::LIGHT) {
     if (this->light_checks_left_ == 0) {
       this->light_checks_left_ = LIGHT_CHECKS;
     }
-    this->light_read_ = false;
+    this->light_unread_ = true;
+    this->light_ms_.set(now);
     this->parent_()->received(light_for(cmd.nibble() != 0));  // an older STATUS may have come while it waited
-    this->read_light_later_();
   }
 }
 
-template<typename Host> void Secplus2Door<Host>::read_light_later_() {
-  this->parent_()->set_timeout(scheduler_ids::TIMEOUT_LIGHT_CHECK, LIGHT_CHECK_MS, [this] {
-    if (this->light_checks_left_ != 0) {
-      this->light_checks_left_--;
-      this->read_light_later_();
-    } else if (this->light_read_) {
-      return;
-    }
-    this->light_read_ = true;
-    this->query_status();
-  });
+template<typename Host> void Secplus2Door<Host>::read_light_(uint32_t now) {
+  if (this->light_checks_left_ != 0) {
+    this->light_checks_left_--;
+  }
+  this->light_ms_.set(now);
+  this->light_unread_ = false;
+  this->query_status();
 }
 
 template<typename Host> void Secplus2Door<Host>::light_received_(LightState reported, DoorState door_state) {
@@ -105,8 +101,8 @@ template<typename Host> void Secplus2Door<Host>::light_received_(LightState repo
   const uint8_t left = this->light_checks_left_;
   if (left == 0) {
     ratgdo->received(reported);
-  } else if (this->light_read_) {
-    this->light_read_ = false;
+  } else if (!this->light_unread_) {
+    this->light_unread_ = true;
     ESP_LOGD(TAG, "Light ignored, sending it again");
     if (left < LIGHT_CHECKS - 1) {
       // One too far ahead is taken with the next code, so this one is behind

@@ -48,7 +48,9 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   void loop() {
     // Mid-message, read_command_() also drops a packet whose rest never came
     const bool rx = this->rx_byte_count_ != 0 || this->uart_.available();
-    if (this->send_pass_(this->loop_time_(), rx) && rx) {
+    const uint32_t now = this->loop_time_();
+    this->light_loop_(now);
+    if (this->send_pass_(now, rx) && rx) {
       this->receive_();
     }
   }
