@@ -11,7 +11,9 @@ from .door import (
     PRESS_RELEASE_MS,
     WRONG_WAY_MAX_MS,
     Door,
+    known_bug,
     opener_presses,
+    set_up,
 )
 
 # Full travel at full speed, and the soft-stop slowdown into either limit on top of it
@@ -543,3 +545,41 @@ def test_stop_sent_when_a_reversing_stop_reads_opening_stops_the_door(
     assert [e.text for e in acts] == ["STOP", "STOP"], dry.trace(m)
     assert acts[1].t - acts[0].t == NEXT_PRESS_MS, dry.trace(m)
     assert dry.states(m) == ["OPENING", "STOPPED"], dry.trace(m)
+
+
+def opening(d: Door) -> Door:
+    """A 10 s door on its way up from the closed limit."""
+    d.durations(10, 10).close_limit(True).close_limit(False)
+    set_up(d, d.state == "OPENING")
+    return d
+
+
+@known_bug(
+    "The Close sends a Stop first, which starts the door down, and its own press stops it there"
+)
+def test_a_close_just_after_the_door_opened_closes_it(dry: Door) -> None:
+    """The door is at its limit 9.5 s into the move. The switch, which the board YAMLs filter for
+    500 ms, would report it at 10 s, but the press at 9.7 s sends the door off again.
+    A fix that holds the Close until the switch reports has to add that report here.
+    """
+    opening(dry).wait(9700)
+    m = dry.mark()
+    dry.close().wait(5000)
+    presses = opener_presses(dry, m)
+    moves = single_button_opener(presses, until=dry.now + FULL_CLOSE_MS, position=1.0)
+    assert moves[-1][1] == "CLOSED", dry.trace(m)
+
+
+@known_bug("The state stays OPENING until a limit switch or a command changes it")
+def test_a_door_stopped_by_its_remote_does_not_stay_opening(dry: Door) -> None:
+    # A remote stopped it on the way: ratgdo sees neither that press nor the open limit
+    opening(dry).wait(60_000)
+    assert dry.state != "OPENING", dry.trace()
+
+
+@known_bug("An Open is not sent to a door that reads OPENING")
+def test_an_open_after_a_remote_stopped_the_door_is_sent(dry: Door) -> None:
+    opening(dry).wait(60_000)  # stopped on the way, as above
+    m = dry.mark()
+    dry.open().wait(5000)
+    assert "OPEN" in dry.actions(m), dry.trace(m)

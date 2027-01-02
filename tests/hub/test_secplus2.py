@@ -3,6 +3,7 @@ client ID and rolling code of what ratgdo sends."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 import ctypes
 from itertools import accumulate
 from pathlib import Path
@@ -665,6 +666,101 @@ def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> N
         LIGHT: client_id - 0x539 + 0x908,
         LOCK: client_id,
     }
+
+
+def codes_of(opener: Opener, command: int) -> list[int]:
+    return [
+        code
+        for packet, code in zip(opener.received, opener.rolling_codes, strict=True)
+        if packet.command == command
+    ]
+
+
+def switch_light(opener: Opener, times: int) -> Opener:
+    for i in range(times):
+        opener.command("Light", (i + 1) % 2).wait(1000)
+    return opener
+
+
+def test_light_commands_leave_no_gap_in_the_codes_of_an_id(opener: Opener) -> None:
+    """An opener keeps a rolling code for each ID, and ignores a command whose code jumped too far (#1301)."""
+    opener.command("Toggle").wait(1000)
+    switch_light(opener, 40).command("Toggle").wait(1000)
+    codes: dict[int, set[int]] = defaultdict(set)  # a press and its release share one
+    for client_id, code in zip(opener.client_ids, opener.rolling_codes, strict=True):
+        codes[client_id].add(code)
+    assert len(codes) == 2
+    assert all(max(ids) - min(ids) == len(ids) - 1 for ids in codes.values())
+
+
+CODES_AHEAD_ACCEPTED = 8  # by the opener in #1301, for door commands; 13 was ignored
+
+
+def light_code_after_restart(library: Path, saved: Path) -> int:
+    with boot(library, saved) as firmware:
+        after = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+    return codes_of(after, LIGHT)[0]
+
+
+def test_the_lights_code_survives_a_restart(library: Path, tmp_path: Path) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 20)
+        firmware.fw_shut_down()
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_light_commands_lost_to_a_power_cut_do_not_reuse_codes(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        before.wait(SAVED_MS)
+        switch_light(before, 5)
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_restarts_without_a_light_command_do_not_move_its_code(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        before = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        before.wait(SAVED_MS)
+    for _ in range(4):
+        with boot(library, tmp_path) as firmware:
+            Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
+    ahead = light_code_after_restart(library, tmp_path) - codes_of(before, LIGHT)[-1]
+    assert 1 <= ahead <= CODES_AHEAD_ACCEPTED
+
+
+def test_the_lights_code_follows_a_counter_set_by_hand_only_upwards(
+    opener: Opener,
+) -> None:
+    opener.command("Rolling code", 5000)
+    switch_light(opener, 1).command("Rolling code", 100)
+    switch_light(opener, 1)
+    assert codes_of(opener, LIGHT) == [5000, 5001]
+
+
+def test_light_commands_lost_to_a_power_cut_after_the_update_do_not_reuse_codes(
+    library: Path, tmp_path: Path
+) -> None:
+    """Firmware that had one counter for both sent LIGHT with codes up to it, and up to 5 more can be
+    missing from the saved counter."""
+    with boot(library, tmp_path) as firmware:
+        before = Opener(firmware, ANSWERS).wait(SYNC_MS + SAVED_MS)
+        shared = int(before.shown("Rolling code"))
+    assert light_code_after_restart(library, tmp_path) >= shared + 5
+
+
+def test_a_counter_raised_by_hand_raises_the_lights_code_for_good(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        opener = switch_light(Opener(firmware, ANSWERS).wait(SYNC_MS), 1)
+        opener.command("Rolling code", 5000).wait(SAVED_MS)
+    assert light_code_after_restart(library, tmp_path) >= 5000
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
