@@ -14,20 +14,30 @@ from .. import (
     ObservingPublisher,
     VehicleArrivingState,
     add_entity_dump,
+    add_entity_setup,
     filter_source_files_from_types,
     has_vehicle_sensors,
     ratgdo_ns,
     register_ratgdo_child,
+    type_label,
     type_requirements,
 )
 
 DEPENDENCIES = ["ratgdo"]
 
+# The LED
 RATGDOSwitch = ratgdo_ns.class_("RATGDOSwitch", switch.Switch, cg.Component)
+RATGDOReverseEncoderSwitch = ratgdo_ns.class_(
+    "RATGDOReverseEncoderSwitch", switch.Switch
+)
 
 CONF_REVERSE_ENCODER = "reverse_encoder"
 FILTER_SOURCE_FILES = filter_source_files_from_types(
-    "switch", {"ratgdo_switch.cpp": {CONF_LED, CONF_REVERSE_ENCODER}}
+    "switch",
+    {
+        "ratgdo_switch.cpp": {CONF_LED},
+        "ratgdo_reverse_encoder_switch.cpp": {CONF_REVERSE_ENCODER},
+    },
 )
 CONF_LEARN = "learn"
 # Security+ 2.0: on while the opener reports TTC holding; turning it on or off sends the hold toggle
@@ -37,8 +47,6 @@ CONF_HOLD_AUTO_CLOSE = "hold_auto_close"
 # generated function publishes the opener's learn state
 LearnState = ratgdo_ns.enum("LearnState", is_class=True)
 LEARN_PUBLISHER = ObservingPublisher("learn_state", LearnState)
-
-_RATGDO_SWITCH_SCHEMA = switch.switch_schema(RATGDOSwitch).extend(RATGDO_CLIENT_SCHEMA)
 
 # Plain switches that show a hub state and set it through the hub, all Security+ 2.0 only: the hub
 # call, the publisher the hub feeds, whether a published state shows the switch on and the dump name
@@ -64,13 +72,13 @@ CONFIG_SCHEMA = cv.typed_schema(
             key: switch.switch_schema(switch.ApplySwitch).extend(RATGDO_CLIENT_SCHEMA)
             for key in _HUB_SWITCHES
         },
-        CONF_LED: _RATGDO_SWITCH_SCHEMA.extend(
-            {cv.Required(CONF_PIN): pins.gpio_output_pin_schema}
-        ),
+        CONF_LED: switch.switch_schema(RATGDOSwitch)
+        .extend({cv.Required(CONF_PIN): pins.gpio_output_pin_schema})
+        .extend(RATGDO_CLIENT_SCHEMA),
         # Its pin is not used
-        CONF_REVERSE_ENCODER: _RATGDO_SWITCH_SCHEMA.extend(
-            {cv.Optional(CONF_PIN): pins.gpio_output_pin_schema}
-        ),
+        CONF_REVERSE_ENCODER: switch.switch_schema(RATGDOReverseEncoderSwitch)
+        .extend({cv.Optional(CONF_PIN): pins.gpio_output_pin_schema})
+        .extend(RATGDO_CLIENT_SCHEMA),
     },
     key=CONF_TYPE,
     lower=True,
@@ -97,10 +105,12 @@ async def to_code(config: ConfigType) -> None:
         return
 
     var = await switch.new_switch(config)
-    await cg.register_component(var, config)
     hub = await register_ratgdo_child(var, config)
     if config[CONF_TYPE] == CONF_REVERSE_ENCODER:
-        return  # without a pin, which is how RATGDOSwitch knows it
+        add_entity_setup(hub, switch.switch_ns.log_switch, type_label(config), var)
+        return
+
+    await cg.register_component(var, config)
     await cg.add_pin(var.set_pin, config[CONF_PIN])
     # The LED lights while a vehicle is arriving, when a vehicle sensor is configured
     if has_vehicle_sensors():

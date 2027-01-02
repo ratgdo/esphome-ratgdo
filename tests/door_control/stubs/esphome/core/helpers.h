@@ -1,6 +1,7 @@
 #pragma once
 // Stand-in for esphome/core/helpers.h: only what DoorControl and the protocol door classes use.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,9 @@
 namespace esphome {
 template<typename T> T clamp(T value, T min, T max) { return std::clamp(value, min, max); }
 constexpr uint16_t encode_uint16(uint8_t msb, uint8_t lsb) { return (static_cast<uint16_t>(msb) << 8) | lsb; }
+// For preferences_rtc.h, whose records from older RP2 firmware use them; no test does
+template<typename T> constexpr std::array<uint8_t, sizeof(T)> decode_value(T) { return {}; }
+constexpr uint8_t xor_bytes(const uint8_t *, size_t, uint8_t init = 0) { return init; }
 // ESPHome's hash of a preference's name, at compile time
 constexpr uint32_t FNV1_OFFSET_BASIS = 2166136261U;
 constexpr uint32_t fnv1_hash_extend(uint32_t hash, const char *str) {

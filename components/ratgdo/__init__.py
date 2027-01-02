@@ -356,9 +356,7 @@ CONF_ENCODER_PIN_A = "encoder_pin_a"
 CONF_ENCODER_PIN_B = "encoder_pin_b"
 CONF_ENCODER_SENSOR = "encoder_sensor"
 # Here and not in the sensor platform, which imports this module
-RATGDOEncoderSensor = ratgdo_ns.class_(
-    "RATGDOEncoderSensor", sensor.Sensor, cg.Component
-)
+RATGDOEncoderSensor = ratgdo_ns.class_("RATGDOEncoderSensor", sensor.Sensor)
 CONF_EMULATE_WALL_PANEL = "emulate_wall_panel"
 # Remove after December 2027, with the force_emulate note in the README.
 CONF_FORCE_EMULATE = "force_emulate"
@@ -730,8 +728,6 @@ async def to_code(config: ConfigType) -> None:
             for pin in (CONF_ENCODER_PIN_A, CONF_ENCODER_PIN_B)
         ]
         cg.add(var.setup_encoder_pins(*encoder_pins))
-    # Loads nothing: the encoder sensor's setup() does (setup_encoder_sensor())
-    await cg.add_variable(var.set_encoder_sensor, config.get(CONF_ENCODER_SENSOR))
 
     if conf := config.get(CONF_ON_SYNC_FAILED):
         cg.add_define("RATGDO_USE_ON_SYNC_FAILED")

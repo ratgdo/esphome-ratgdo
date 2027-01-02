@@ -373,8 +373,7 @@ For a PR that adds, removes or moves a saved value, or moves code that creates o
 
 `templates/encoder_boot_cases.yaml` in the D1 mini bench build (`bench_drycontact_enc.yaml`) calibrates a 36
 step fake door and restarts the board through four saved states. Erase the flash, then capture 12 minutes. A
-boot can log `loaded cal` twice, because an encoder build sets its encoder up twice. The first line shows an
-old count; read the last one:
+build from before ESPHome 2027.1.0 can log `loaded cal` twice in a boot; read the last one:
 
 | Boot | Saved | `loaded cal` ... `last=` | First `SNAP` after the boot |
 |---|---|---|---|
@@ -385,7 +384,7 @@ old count; read the last one:
 
 - **One preference more**: a build that creates one more preference finds ratgdo's a slot further on. After the cases
   above, flash the same build plus `components/extra_pref` (as `external_components`, then `extra_pref:`) without erasing,
-  and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too. The last
+  and capture the first 30 s. Nothing else may differ: the boot cases' own globals take slots too.
   `loaded cal` must show the count saved last. An older one is the fault that ratgdo/esphome-ratgdo#959 is for.
 - **A script with phases across restarts** must wait after each boot before it moves the door, and stop when it
   asks for the restart: the board runs on for about 1 s, and a phase that falls through into the next one moves

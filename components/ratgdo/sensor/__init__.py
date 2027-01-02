@@ -15,6 +15,7 @@ from esphome.types import ConfigType
 from .. import (
     CONF_RATGDO_ID,
     CONF_TTC_LIMIT,
+    ENTITY_SETUP,
     RATGDO_CLIENT_SCHEMA,
     TTC_LIMIT_PUBLISHER,
     ObservingPublisher,
@@ -38,13 +39,8 @@ RATGDODistanceSensor = ratgdo_ns.class_(
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
-# The types with a class of their own
 FILTER_SOURCE_FILES = filter_source_files_from_types(
-    "sensor",
-    {
-        "ratgdo_distance_sensor.cpp": {CONF_DISTANCE},
-        "ratgdo_encoder_sensor.cpp": {CONF_ENCODER},
-    },
+    "sensor", {"ratgdo_distance_sensor.cpp": {CONF_DISTANCE}}
 )
 
 
@@ -53,7 +49,7 @@ def _count(value: str, value_type: cg.MockObj = cg.uint8) -> ObservingPublisher:
 
 
 # The sensor types published from a hub value, all from reports only Security+ 2.0 has: the publisher
-# and the dump_config name. Distance and encoder keep a component of their own
+# and the dump_config name. The hub publishes the encoder's itself
 TYPES = {
     "openings": (_count("openings", cg.uint16), "Openings"),
     "paired_devices_total": (_count("paired_total"), "Paired Devices"),
@@ -80,7 +76,7 @@ _SCHEMAS[CONF_TTC_LIMIT] = sensor.sensor_schema(
     icon="mdi:timer-cog-outline",
     entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
 ).extend(RATGDO_CLIENT_SCHEMA)
-# Distance and encoder have classes of their own
+# A type of its own for the check of the hub's encoder_sensor
 _SCHEMAS[CONF_ENCODER] = sensor.sensor_schema(RATGDOEncoderSensor).extend(
     RATGDO_CLIENT_SCHEMA
 )
@@ -114,10 +110,10 @@ FINAL_VALIDATE_SCHEMA = cv.All(
 async def to_code(config: ConfigType) -> None:
     sensor_type = config[CONF_TYPE]
     if sensor_type == CONF_ENCODER:
-        # Stays a component for its place in the setup order, see ratgdo_encoder_sensor.h
         var = await sensor.new_sensor(config)
-        await cg.register_component(var, config)
-        await register_ratgdo_child(var, config)
+        hub = await cg.get_variable(config[CONF_RATGDO_ID])
+        ENTITY_SETUP.add(hub, parent_ref(hub).setup_encoder_sensor(parent_ref(var)))
+        add_entity_dump(hub, sensor.sensor_ns.log_sensor, "Encoder", var)
         return
 
     if sensor_type == CONF_DISTANCE:

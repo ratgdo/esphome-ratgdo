@@ -1,4 +1,4 @@
-"""Tests for the switch platform's pin: the LED needs one, Encoder Reverse has none."""
+"""Tests for the LED's pin and the Encoder Reverse switch in generated code."""
 
 from pathlib import Path
 
@@ -7,7 +7,7 @@ import pytest
 
 from components.ratgdo.switch import CONFIG_SCHEMA
 
-from .conftest import ENCODER_YAML, HUB_YAML, generate_cpp
+from .conftest import ENCODER_YAML, HUB_YAML, assert_hub_runs, generate_cpp
 
 
 def test_led_without_a_pin_is_rejected() -> None:
@@ -32,8 +32,8 @@ switch:
 
 
 @pytest.mark.parametrize("pin", ["", "    pin: GPIO2\n"])
-def test_reverse_encoder_gets_no_pin(tmp_path: Path, pin: str) -> None:
-    """RATGDOSwitch knows it by having none, so one left in the config is not passed on."""
+def test_the_hub_loads_and_dumps_reverse_encoder(tmp_path: Path, pin: str) -> None:
+    """A pin left in the config is not used."""
     main = generate_cpp(
         tmp_path,
         HUB_YAML
@@ -50,3 +50,4 @@ switch:
     )
     assert "reverse->set_parent(" in main
     assert "reverse->set_pin(" not in main
+    assert_hub_runs(main, "reverse", "log_switch", "Reverse Encoder")
