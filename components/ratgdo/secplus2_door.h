@@ -197,6 +197,8 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
   // LIGHT is not sent again, but the status is still read and shown
   inline void ESPHOME_ALWAYS_INLINE light_packet_sent_(const Command &cmd);
   void read_light_later_();
+  // The LIGHT is not sent again, also if it is queued already
+  void end_light_checks_();
   // The light in a STATUS, shown unless the LIGHT is sent again
   inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
   // Asked 0.3 s after a LIGHT, an opener knew its new state; it answered within 0.2 s

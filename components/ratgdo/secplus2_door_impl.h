@@ -64,9 +64,16 @@ template<typename Host> void Secplus2Door<Host>::clear_paired_devices(PairedDevi
   this->query_paired_devices(kind);
 }
 
+template<typename Host> void Secplus2Door<Host>::end_light_checks_() {
+  if (this->light_checks_left_ != 0) {
+    this->light_checks_left_ = 0;
+    this->drop_queued_(CommandType::LIGHT);  // one sent again: set_light() leaves no checks
+  }
+}
+
 template<typename Host> void Secplus2Door<Host>::light_packet_sent_(const Command &cmd) {
   if (cmd.type() == CommandType::DOOR_ACTION) {
-    this->light_checks_left_ = 0;
+    this->end_light_checks_();
   } else if (cmd.type() == CommandType::LIGHT) {
     if (this->light_checks_left_ == 0) {
       this->light_checks_left_ = LIGHT_CHECKS;
@@ -93,7 +100,7 @@ template<typename Host> void Secplus2Door<Host>::read_light_later_() {
 template<typename Host> void Secplus2Door<Host>::light_received_(LightState reported, DoorState door_state) {
   auto *ratgdo = this->parent_();
   if (state_moving(door_state) || door_state == DoorState::UNKNOWN || reported == *ratgdo->light_state) {
-    this->light_checks_left_ = 0;
+    this->end_light_checks_();
   }
   const uint8_t left = this->light_checks_left_;
   if (left == 0) {
@@ -193,7 +200,9 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
 template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
   auto *ratgdo = this->parent_();
   if (cmd.type() != CommandType::STATUS) {
-    this->light_checks_left_ = 0;  // a button, motion, the motor: the light may change for another reason
+    // A button, motion, the motor: the light may change for another reason. Any packet, as it takes less flash: the
+    // light is still read
+    this->end_light_checks_();
   }
   switch (cmd.type()) {
     case CommandType::STATUS:

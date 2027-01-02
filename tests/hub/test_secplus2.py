@@ -220,8 +220,9 @@ class Opener(Line):
             and last < code <= last + CODES_AHEAD_ACCEPTED
             and Packet(GET_STATUS) in self.answers
         ):
-            self.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(
-                byte2=LIGHT_ON * on
+            status = self.answers[Packet(GET_STATUS)]
+            self.answers[Packet(GET_STATUS)] = status._replace(
+                byte2=status.byte2 & ~LIGHT_ON | LIGHT_ON * on
             )
 
     @property
@@ -812,6 +813,28 @@ def test_a_light_switched_otherwise_is_left_alone(
     opener.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
     opener.received.clear()
     opener.command("Light", 0).wait(200).send(*packet).wait(CHECKED_MS)
+    assert light_commands(opener) == [0]
+    assert opener.shown("Light") == 1
+
+
+@pytest.mark.parametrize(
+    "packet",
+    [
+        pytest.param((LIGHT, 2), id="light button"),
+        pytest.param((MOTION,), id="motion"),
+        pytest.param((STATUS, OPENING, BEAM_CLEAR, LIGHT_ON), id="door moves"),
+    ],
+)
+def test_a_light_command_about_to_be_sent_again_is_called_off(
+    opener: Opener, packet: tuple[int, ...]
+) -> None:
+    opener.follows_light = False
+    opener.answers[Packet(GET_STATUS)] = CLOSED_STATUS._replace(byte2=LIGHT_ON)
+    opener.received.clear()
+    opener.command("Light", 0)
+    while opener.received[-1:] != [Packet(GET_STATUS)]:
+        opener.wait(10)
+    opener.wait(30).send(*packet).wait(CHECKED_MS)
     assert light_commands(opener) == [0]
     assert opener.shown("Light") == 1
 
