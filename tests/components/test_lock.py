@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, dump_call, generate_cpp
+from .conftest import HUB_YAML, dump_call, generate_cpp, observed
 
 LOCK_YAML = """
 lock:
@@ -25,10 +25,10 @@ def test_lock_calls(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("yaml", "expected"),
     [
-        pytest.param(HUB_YAML + LOCK_YAML, "1", id="lock"),
-        pytest.param(HUB_YAML, "0", id="no_lock"),
+        pytest.param(HUB_YAML + LOCK_YAML, True, id="lock"),
+        pytest.param(HUB_YAML, False, id="no_lock"),
     ],
 )
-def test_lock_state_observed(tmp_path: Path, yaml: str, expected: str) -> None:
+def test_lock_state_observed(tmp_path: Path, yaml: str, expected: bool) -> None:
     generate_cpp(tmp_path, yaml)
-    assert defines()["RATGDO_LOCK_STATE_OBSERVED"] == expected
+    assert ("LOCK_STATE" in observed()) == expected

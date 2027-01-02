@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import HUB_YAML, defines, generate_cpp
+from .conftest import HUB_YAML, defines, generate_cpp, observed
 
 SELECT_YAML = """
 select:
@@ -60,30 +60,17 @@ def test_close_at_calls(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("yaml", "limit", "state", "countdown"),
+    ("yaml", "expected"),
     [
-        pytest.param(HUB_YAML, "0", "0", "0", id="none"),
-        pytest.param(HUB_YAML + SELECT_YAML, "1", "1", "0", id="select"),
-        pytest.param(HUB_YAML + SENSOR_YAML, "1", "0", "0", id="limit_sensor"),
-        pytest.param(HUB_YAML + CLOSE_AT_YAML, "0", "0", "1", id="close_at"),
+        pytest.param(HUB_YAML, set(), id="none"),
+        pytest.param(HUB_YAML + SELECT_YAML, {"TTC_LIMIT", "TTC_STATE"}, id="select"),
+        pytest.param(HUB_YAML + SENSOR_YAML, {"TTC_LIMIT"}, id="limit_sensor"),
+        pytest.param(HUB_YAML + CLOSE_AT_YAML, {"TTC_COUNTDOWN"}, id="close_at"),
     ],
 )
-def test_ttc_observed(
-    tmp_path: Path, yaml: str, limit: str, state: str, countdown: str
-) -> None:
+def test_ttc_observed(tmp_path: Path, yaml: str, expected: set[str]) -> None:
     generate_cpp(tmp_path, yaml)
-    assert {
-        name: defines()[name]
-        for name in (
-            "RATGDO_TTC_LIMIT_OBSERVED",
-            "RATGDO_TTC_STATE_OBSERVED",
-            "RATGDO_TTC_COUNTDOWN_OBSERVED",
-        )
-    } == {
-        "RATGDO_TTC_LIMIT_OBSERVED": limit,
-        "RATGDO_TTC_STATE_OBSERVED": state,
-        "RATGDO_TTC_COUNTDOWN_OBSERVED": countdown,
-    }
+    assert observed() == expected
 
 
 def test_limit_table(tmp_path: Path) -> None:

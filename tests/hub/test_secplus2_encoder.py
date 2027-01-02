@@ -12,7 +12,15 @@ from .test_secplus2 import ANSWERS, STATUS, SYNC_MS, Opener
 
 YAML = (
     secplus_yaml("secplusv2", ENCODER_YAML)
-    + """  - {platform: ratgdo, type: manually_operated, name: By hand}
+    + """  - {platform: ratgdo, type: manually_operated, id: by_hand, name: By hand}
+  - {platform: template, id: opened_by_hand, name: Opened by hand}
+cover:
+  - platform: ratgdo
+    name: Door
+    on_opening:
+      - binary_sensor.template.publish:
+          id: opened_by_hand
+          state: !lambda return id(by_hand).state;
 """
 )
 
@@ -33,3 +41,11 @@ def test_a_door_moved_by_hand_shows_until_the_opener_moves_it(opener: Opener) ->
     assert opener.shown("By hand") == 1
     opener.send(STATUS, OPENING)
     assert opener.shown("By hand") == 0
+
+
+def test_an_automation_on_the_door_reads_whether_it_moves_by_hand(
+    opener: Opener,
+) -> None:
+    assert opener.shown("Opened by hand") == 0
+    opener.steps([STEP_MS] * 10, up=True).wait(200)
+    assert opener.shown("Opened by hand") == 1

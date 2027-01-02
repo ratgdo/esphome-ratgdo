@@ -2,10 +2,13 @@ from esphome.automation import parent_ref
 import esphome.codegen as cg
 from esphome.components import number
 import esphome.config_validation as cv
-from esphome.const import CONF_TYPE
+from esphome.const import CONF_PROTOCOL, CONF_TYPE
+from esphome.core import CORE
 from esphome.types import ConfigType
 
 from .. import (
+    DOMAIN,
+    PROTOCOL_SECPLUSV2,
     RATGDO_CLIENT_SCHEMA,
     ObservingPublisher,
     add_entity_dump,
@@ -82,7 +85,13 @@ async def to_code(config: ConfigType) -> None:
     cg.add(var.set_number_type(config[CONF_TYPE]))
     hub = await register_ratgdo_child(var, config)
     add_entity_dump(hub, number.number_ns.log_number, type_label(config), var)
-    if (publisher := PUBLISHERS.get(config[CONF_TYPE])) is not None:
+    # Security+ 1.0 accepts the rolling code number, but its hub has no value for it
+    hub_has_value = (
+        config[CONF_TYPE] != "rolling_code_counter"
+        or CORE.config[DOMAIN][CONF_PROTOCOL] == PROTOCOL_SECPLUSV2
+    )
+    publisher = PUBLISHERS.get(config[CONF_TYPE])
+    if publisher is not None and hub_has_value:
         publisher.add(hub, parent_ref(var).update_state(publisher.param("value")))
 
     if config[CONF_TYPE] == "closing_delay":

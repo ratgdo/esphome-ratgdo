@@ -3,6 +3,7 @@
 from collections.abc import Callable, Generator
 import contextvars
 from pathlib import Path
+import re
 
 from esphome import config, final_validate
 from esphome.__main__ import generate_cpp_contents
@@ -150,6 +151,15 @@ def defines() -> dict[str, str | None]:
     return {
         define.name: None if define.value is None else str(define.value)
         for define in CORE.defines
+    }
+
+
+def observed() -> set[str]:
+    """The hub values that have a subscriber, as in RATGDO_<value>_OBSERVED."""
+    return {
+        match[1]
+        for name, value in defines().items()
+        if (match := re.fullmatch("RATGDO_(.+)_OBSERVED", name)) and value != "0"
     }
 
 

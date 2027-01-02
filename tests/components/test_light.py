@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import ESP8266_SECPLUS2, HUB_YAML, defines, dump_call, generate_cpp
+from .conftest import ESP8266_SECPLUS2, HUB_YAML, dump_call, generate_cpp, observed
 
 LIGHT_YAML = """
 light:
@@ -34,15 +34,15 @@ def test_light_generates_call(tmp_path: Path, call: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("yaml", "observed"),
+    ("yaml", "expected"),
     [
-        pytest.param(HUB_YAML + LIGHT_YAML, "1", id="light"),
-        pytest.param(HUB_YAML, "0", id="no_light"),
+        pytest.param(HUB_YAML + LIGHT_YAML, True, id="light"),
+        pytest.param(HUB_YAML, False, id="no_light"),
     ],
 )
-def test_light_state_observed(tmp_path: Path, yaml: str, observed: str) -> None:
+def test_light_state_observed(tmp_path: Path, yaml: str, expected: bool) -> None:
     generate_cpp(tmp_path, yaml)
-    assert defines()["RATGDO_LIGHT_STATE_OBSERVED"] == observed
+    assert ("LIGHT_STATE" in observed()) == expected
 
 
 def test_dump_indent_stays_in_flash_on_esp8266(tmp_path: Path) -> None:

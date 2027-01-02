@@ -66,7 +66,7 @@ YAML = (
   - {platform: ratgdo, type: close_refused, name: Close refused}
 sensor:
   - {platform: ratgdo, type: openings, id: openings, name: Openings}
-  - {platform: ratgdo, type: paired_devices_total, name: Paired}
+  - {platform: ratgdo, type: paired_devices_total, id: paired, name: Paired}
   - {platform: ratgdo, type: paired_devices_remotes, name: Remotes}
   - {platform: ratgdo, type: paired_devices_keypads, name: Keypads}
   - {platform: ratgdo, type: paired_devices_wall_controls, name: Wall controls}
@@ -256,6 +256,25 @@ def test_only_the_last_of_several_changes_goes_out(opener: Opener) -> None:
     assert opener.firmware.openings_published() == published + 1
 
 
+def test_a_change_made_while_publishing_goes_out_in_the_next_loop(
+    opener: Opener,
+) -> None:
+    opener.firmware.change_openings_again()
+    opener.firmware.set_openings(1)
+    opener.wait(1)
+    assert opener.shown("Openings") == 1
+    opener.wait(100)
+    assert opener.shown("Openings") == 2
+
+
+def test_a_value_changed_again_before_its_turn_goes_out_once(opener: Opener) -> None:
+    opener.firmware.paired_published()
+    opener.firmware.change_openings_then_paired()
+    opener.wait(100)
+    assert opener.shown("Paired") == 9
+    assert opener.firmware.paired_published() == 1
+
+
 def test_nothing_more_is_asked_once_synced(opener: Opener) -> None:
     opener.received.clear()
     opener.wait(SYNC_FAILS_MS)
@@ -405,8 +424,9 @@ def test_a_light_command_wins_over_a_report_not_shown_yet(opener: Opener) -> Non
     opener.send(STATUS, CLOSED, BEAM_CLEAR, LIGHT_ON).wait(500)
     opener.received.clear()
     opener.put(opener.wire(Packet(STATUS, CLOSED, BEAM_CLEAR), OPENER_ID))
-    # The packet takes 20 ms; the hub has read it, and the light shows it in the next loop
-    opener.wait(21).command("Light").wait(1500)
+    # The packet takes 20 ms: the hub reads it in the next loop, before the light sends the command
+    assert opener.wait(20).shown("Light") == 1
+    opener.command("Light").wait(1500)
     assert [p.nibble for p in opener.received if p.command == LIGHT] == [1]
     assert opener.shown("Light") == 1
 

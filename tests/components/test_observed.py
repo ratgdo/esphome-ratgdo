@@ -5,7 +5,14 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import DISTANCE_YAML, ENCODER_YAML, HUB_YAML, defines, generate_cpp
+from .conftest import (
+    DISTANCE_YAML,
+    ENCODER_YAML,
+    HUB_YAML,
+    defines,
+    generate_cpp,
+    observed,
+)
 
 SYNC_FAILED = """  on_sync_failed:
     - logger.log: "sync failed"
@@ -22,11 +29,6 @@ ENTITY = """
     type: {type}
     name: Entity
 """
-
-
-def observed() -> set[str]:
-    """The defines of the values that have a subscriber."""
-    return {k for k, v in defines().items() if k.endswith("_OBSERVED") and v == "1"}
 
 
 def test_nothing_is_observed_without_entities(tmp_path: Path) -> None:
@@ -71,10 +73,10 @@ def test_only_the_configured_vehicle_sensor_is_observed(
         + ENTITY.format(platform="binary_sensor", type=sensor_type),
     )
     assert observed() == {
-        "RATGDO_DISTANCE_OBSERVED",
-        "RATGDO_DOOR_STATE_OBSERVED",
-        "RATGDO_OBSTRUCTION_STATE_OBSERVED",
-        f"RATGDO_{sensor_type.upper()}_STATE_OBSERVED",
+        "DISTANCE",
+        "DOOR_STATE",
+        "OBSTRUCTION_STATE",
+        f"{sensor_type.upper()}_STATE",
     }
 
 
@@ -94,6 +96,7 @@ def test_only_the_configured_vehicle_sensor_is_observed(
         ("sensor", "paired_devices_wall_controls", "PAIRED_WALL_CONTROLS"),
         ("sensor", "paired_devices_accessories", "PAIRED_ACCESSORIES"),
         ("switch", "learn", "LEARN_STATE"),
+        ("text_sensor", "battery_state", "BATTERY_STATE"),
         ("number", "opening_duration", "OPENING_DURATION"),
         ("number", "closing_duration", "CLOSING_DURATION"),
         ("number", "rolling_code_counter", "ROLLING_CODE_COUNTER"),
@@ -105,7 +108,7 @@ def test_an_entity_observes_its_own_value(
     generate_cpp(
         tmp_path, HUB_YAML + ENTITY.format(platform=platform, type=entity_type)
     )
-    assert observed() == {f"RATGDO_{value}_OBSERVED"}
+    assert observed() == {value}
 
 
 def test_manually_operated_observes_its_own_value(tmp_path: Path) -> None:
@@ -115,4 +118,14 @@ def test_manually_operated_observes_its_own_value(tmp_path: Path) -> None:
         + ENCODER_YAML
         + ENTITY.format(platform="binary_sensor", type="manually_operated"),
     )
-    assert observed() == {"RATGDO_MANUALLY_OPERATED_STATE_OBSERVED"}
+    assert observed() == {"MANUALLY_OPERATED_STATE"}
+
+
+def test_security_1_has_no_rolling_code_to_observe(tmp_path: Path) -> None:
+    generate_cpp(
+        tmp_path,
+        HUB_YAML
+        + "  protocol: secplusv1\n"
+        + ENTITY.format(platform="number", type="rolling_code_counter"),
+    )
+    assert not observed()
