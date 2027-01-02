@@ -21,6 +21,7 @@ from .. import (
     ObservingPublisher,
     RATGDOEncoderSensor,
     add_entity_dump,
+    add_entity_setup,
     filter_source_files_from_types,
     ratgdo_ns,
     register_ratgdo_child,
@@ -33,9 +34,7 @@ CONF_ENCODER = "encoder"
 
 DEPENDENCIES = ["ratgdo"]
 
-RATGDODistanceSensor = ratgdo_ns.class_(
-    "RATGDODistanceSensor", sensor.Sensor, cg.Component
-)
+RATGDODistanceSensor = ratgdo_ns.class_("RATGDODistanceSensor", sensor.Sensor)
 
 ttc_seconds_float = ratgdo_ns.ttc_seconds_float
 
@@ -120,8 +119,8 @@ async def to_code(config: ConfigType) -> None:
         cg.add_define("RATGDO_USE_DISTANCE_SENSOR")
         source = await cg.get_variable(config[CONF_DISTANCE_SENSOR_ID])
         var = await sensor.new_sensor(config, source)
-        await cg.register_component(var, config)
         hub = await register_ratgdo_child(var, config)
+        add_entity_setup(hub, sensor.sensor_ns.log_sensor, "Distance", var)
         publisher = DISTANCE_PUBLISHER
     else:
         publisher, name = TYPES[sensor_type]

@@ -694,7 +694,8 @@ def add_entity_setup(
 
 def type_label(config: ConfigType) -> str:
     """An entity's type as its name in the config dump."""
-    return config[CONF_TYPE].replace("_", " ").title().replace(" Id", " ID")
+    label = config[CONF_TYPE].replace("_", " ").title()
+    return label.replace(" Id", " ID").replace("Led", "LED")
 
 
 RATGDO_CLIENT_SCHEMA = cv.Schema(
