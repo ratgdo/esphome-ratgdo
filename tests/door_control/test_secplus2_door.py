@@ -1693,7 +1693,7 @@ def test_commands_sent_together_go_out_150_ms_apart(sp2: Door) -> None:
 
 
 def test_open_while_a_lock_waits_goes_out(sp2: Door) -> None:
-    """The door press goes out first, its release 150 ms later, then the light."""
+    """The door press goes out first, its release 150 ms later, then the lock."""
     sp2.sp2_status("CLOSED").line_busy()
     m = sp2.mark()
     sp2.lock().open()

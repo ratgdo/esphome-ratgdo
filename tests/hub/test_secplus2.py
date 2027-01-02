@@ -26,6 +26,7 @@ from tests.door_control.door import (
     MOTOR_ON,
     OBST_1,
     TTC_ACTION,
+    TTC_CLOSING_ALERT,
     TTC_COUNTDOWN,
     TTC_DISABLED,
     TTC_ENABLED_COUNTING,
@@ -500,9 +501,9 @@ def test_only_the_light_button_shows_as_one(
 
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
-    opener.command("Light", 1).wait(1500)
-    assert opener.received[-2].command == LIGHT
-    opener.send(LIGHT, 2, sender=opener.client_ids[-2])
+    opener.command("Light", 1).wait(300)
+    assert opener.received[-1].command == LIGHT
+    opener.send(LIGHT, 2, sender=opener.client_ids[-1])
     assert opener.shown("Light button") == 0
 
 
@@ -776,6 +777,7 @@ def test_a_light_command_ignored_for_good_shows_the_openers_state(
     [
         pytest.param((OPENINGS, 0, 1, 2), id="openings"),
         pytest.param((PAIRED, 0, 0, 3), id="paired devices"),
+        pytest.param((TTC_COUNTDOWN, 0, 1, 44), id="auto close countdown"),
     ],
 )
 def test_an_answer_to_a_query_leaves_the_light_check_running(
@@ -854,7 +856,7 @@ def test_a_status_from_before_the_check_does_not_decide(opener: Opener) -> None:
         pytest.param((MOTION,), id="motion"),
         pytest.param((DOOR_ACTION, 2, 1, 1), id="door button"),
         pytest.param((MOTOR_ON,), id="motor"),
-        pytest.param((TTC_COUNTDOWN, 0, 0, 8), id="auto close"),
+        pytest.param((TTC_STATE, 0, TTC_CLOSING_ALERT), id="auto close warning"),
         pytest.param((STATUS, OPENING, BEAM_CLEAR, LIGHT_ON), id="door moves"),
         pytest.param((STATUS, 0, BEAM_CLEAR, LIGHT_ON), id="close warning"),
     ],

@@ -46,14 +46,6 @@ ENUM_SPARSE(CommandType, uint16_t,
 )
 // clang-format on
 
-// A packet of something that may switch the light, or flash it: the door, a button, motion, an auto close. Not the
-// answers to ratgdo's queries
-inline constexpr bool may_switch_light(CommandType type) {
-  return (static_cast<uint16_t>(type) >> 4) == 0x28 || type == CommandType::TTC_COUNTDOWN;
-}
-static_assert(may_switch_light(CommandType::DOOR_ACTION) && may_switch_light(CommandType::LIGHT) &&
-              may_switch_light(CommandType::MOTOR_ON) && may_switch_light(CommandType::MOTION));
-
 // Four bytes, as on the wire: a 12-bit command type and a 4-bit nibble, then byte1 and byte2
 struct Command {
   uint8_t byte1{0};
@@ -80,6 +72,17 @@ struct Command {
   uint16_t type_nibble_{static_cast<uint16_t>(CommandType::UNKNOWN)};
 };
 static_assert(sizeof(Command) == 4, "a command is the 4 bytes it is on the wire");
+
+// From something that may switch the light, or flash it: the door, a button, motion, the warning before an auto close.
+// Not an answer to one of ratgdo's queries
+inline bool may_switch_light(const Command &cmd) {
+  static_assert((static_cast<uint16_t>(CommandType::DOOR_ACTION) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::LIGHT) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::MOTOR_ON) >> 4) == 0x28 &&
+                (static_cast<uint16_t>(CommandType::MOTION) >> 4) == 0x28);
+  return (static_cast<uint16_t>(cmd.type()) >> 4) == 0x28 ||
+         (cmd.type() == CommandType::TTC_STATE && cmd.byte1 == static_cast<uint8_t>(TtcState::TTC_CLOSING_ALERT));
+}
 
 // A door command is a button press then its release: byte1 says which. Byte2 is 1 in both for a command that
 // acts at once. With 0 in both, the opener sounds a warning and flashes its light before it closes the door (a CLOSE

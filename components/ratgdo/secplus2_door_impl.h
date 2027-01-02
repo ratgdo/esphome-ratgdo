@@ -92,15 +92,18 @@ template<typename Host> void Secplus2Door<Host>::light_received_(LightState repo
   const uint8_t check = this->light_check_;
   if (check == 0) {
     ratgdo->received(reported);
-  } else if ((check & 1) == 0) {
-    this->light_check_ = check - 1;
-    ESP_LOGD(TAG, "Light ignored");
-    if (check < LIGHT_CHECK_START - 1) {
-      // Not the first read: the code was not too far ahead, or this one had been taken. So the opener has seen it
-      this->host_()->increment_light_code_(LIGHT_CODES_SKIPPED);
-    }
-    this->queue_command_(Command(CommandType::LIGHT, static_cast<uint8_t>(*ratgdo->light_state)));
+    return;
   }
+  if ((check & 1) != 0) {
+    return;  // from before the read: too old to tell
+  }
+  this->light_check_ = check - 1;
+  ESP_LOGD(TAG, "Light ignored");
+  if (check < LIGHT_CHECK_START - 1) {
+    // From the second read on: the next code did not help, so the opener has most likely seen it
+    this->host_()->increment_light_code_(LIGHT_CODES_SKIPPED);
+  }
+  this->queue_command_(Command(CommandType::LIGHT, static_cast<uint8_t>(*ratgdo->light_state)));
 }
 
 template<typename Host> void Secplus2Door<Host>::query_status() { this->queue_command_(CommandType::GET_STATUS); }
@@ -185,7 +188,7 @@ template<typename Host> bool Secplus2Door<Host>::sync_paired_(uint8_t count, Pai
 }
 
 template<typename Host> void Secplus2Door<Host>::handle_command_(const Command &cmd) {
-  if (may_switch_light(cmd.type())) {
+  if (may_switch_light(cmd)) {
     this->end_light_checks_();
   }
   auto *ratgdo = this->parent_();

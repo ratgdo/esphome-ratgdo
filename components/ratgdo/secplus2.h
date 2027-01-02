@@ -71,7 +71,6 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
   uint32_t rolling_code_(CommandType type) const {
     return type == CommandType::LIGHT ? this->light_code_ : *this->rolling_code_counter_;
   }
-  // A packet of this type took its code and has left the queue
   void load_light_code_();
   void set_light_code_(uint32_t code);
   void increment_light_code_(uint32_t codes);

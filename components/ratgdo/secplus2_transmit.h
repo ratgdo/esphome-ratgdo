@@ -83,11 +83,12 @@ template<typename Host> class Secplus2Transmit {
   // Largest first, so no padding is left between them
   uint32_t press_code_{0};  // the last press's rolling code, which its release keeps
   CommandQueue queue_;
-  ShortTime last_tx_ms_;  // a wrap costs a wait of TX_MIN_GAP_MS at most
+  ShortTime last_tx_ms_;  // a wrap delays a packet by TX_MIN_GAP_MS, or a light check by LIGHT_CHECK_MS
   ShortTime line_busy_since_ms_;
   TxFlags tx_flags_{};
-  // Secplus2Door's check of the last LIGHT sent, in a byte that was padding: twice the reads of the status still to
-  // come, less one from when the LIGHT is sent, or queued again, until the next read. 0: no check, or a new LIGHT waits
+  // Secplus2Door's check of the last LIGHT sent, in a byte that was padding. 0: none, or a new LIGHT waits.
+  // Even: the status was asked for, and its answer decides; half of it is how often it may be asked for again.
+  // Odd: it is still to be asked for, and a STATUS until then decides nothing. 1: once more, only to show the light
   uint8_t light_check_{0};
 };
 

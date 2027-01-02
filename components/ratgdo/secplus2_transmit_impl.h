@@ -56,8 +56,10 @@ template<typename Host> void Secplus2Transmit<Host>::line_busy_(uint32_t now) {
       this->tx_flags_.release_pending = false;
       this->host_()->increment_rolling_code_counter_(1);
     }
-    this->apply_(this->queue_.clear());            // nothing is left queued, so this frees the line
-    this->light_check_ = this->light_check_ != 0;  // one more read: the dropped packet may have been its query
+    this->apply_(this->queue_.clear());  // nothing is left queued, so this frees the line
+    this->light_check_ =
+        this->light_check_ !=
+        0;  // read once more: its query may be dropped. Only once, or a dead line would get one each time
     this->host_()->ttc_queue_flushed_();
   }
 }

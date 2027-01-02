@@ -203,7 +203,7 @@ template<typename Host> class Secplus2Door : public Secplus2Transmit<Host>, publ
     }
   }
   void read_light_();
-  // The LIGHT is not sent again, also if it is queued already; a read still to come shows the light
+  // Stops repeating the LIGHT and drops a repeat already queued; a read still to come shows the light
   void end_light_checks_();
   // The light in a STATUS, shown unless the LIGHT is sent again
   inline void ESPHOME_ALWAYS_INLINE light_received_(LightState reported, DoorState door_state);
