@@ -620,12 +620,14 @@ def type_requirements(
     secplus: Container[str] = (),
     secplusv2: Container[str] = (),
     encoder: Container[str] = (),
+    limit_switches: Container[str] = (),
     distance: Container[str] = (),
 ) -> Callable[[ConfigType], ConfigType]:
     """Return a final validator for a platform where some types need more than the hub itself.
 
     Each keyword names the types that need: ``secplus``, either Security+ version; ``secplusv2``,
-    Security+ 2.0; ``encoder``, an encoder on the hub; ``distance``, a ratgdo distance sensor.
+    Security+ 2.0; ``encoder``, an encoder on the hub; ``limit_switches``, dry contact without an
+    encoder; ``distance``, a ratgdo distance sensor.
     """
 
     def validator(config: ConfigType) -> ConfigType:
@@ -640,6 +642,12 @@ def type_requirements(
             if CONF_ENCODER_SENSOR not in hub:
                 raise cv.Invalid(
                     f"The {entity} requires an encoder to be configured on the main ratgdo component."
+                )
+        if type_ in limit_switches:
+            _validate_hub_protocol(config, entity, PROTOCOL_DRYCONTACT)
+            if CONF_ENCODER_SENSOR in fv.get_declaring_config(config[CONF_RATGDO_ID]):
+                raise cv.Invalid(
+                    f"The {entity} is for a board without an encoder, which shows what a press does."
                 )
         if type_ in distance and not fv.platform_entries(
             domain="sensor", platform=DOMAIN, match={CONF_TYPE: CONF_DISTANCE}

@@ -107,7 +107,7 @@ def test_open_output_opens_from_a_stop_going_up(dry: Door) -> None:
 def test_an_open_not_sent_is_not_run_again(dry: Door) -> None:
     """An opener a press while closing reverses takes two presses to open from here: with the first not
     sent, the second does not come either."""
-    dry.stop_reverses_while_closing()
+    dry.press_while_closing("Reverses")
     ready(dry, stopped_going_up)
     dry.open().wait(3000)
     assert not dry.timer_pending("command_rerun"), dry.trace()
@@ -123,7 +123,7 @@ def test_a_refused_command_does_not_go_out_after_the_closing_delay(
     """On an opener a press while closing reverses, its first press alone would send the door the other
     way, also once the beam is clear."""
     start(dry_delay.durations(12, 12).obstruction_sensor())
-    dry_delay.stop_reverses_while_closing().closing_delay(5).pin(True)
+    dry_delay.press_while_closing("Reverses").closing_delay(5).pin(True)
     m = dry_delay.mark()
     command(dry_delay).wait(1000).pin(False).wait(8000)
     assert dry_delay.actions(m) == [], dry_delay.trace(m)

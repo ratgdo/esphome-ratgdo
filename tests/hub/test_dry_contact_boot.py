@@ -25,6 +25,8 @@ cover:
 number:
   - {platform: ratgdo, type: opening_duration, name: Opening duration}
   - {platform: ratgdo, type: closing_duration, name: Closing duration}
+select:
+  - {platform: ratgdo, type: press_while_closing, name: Press while closing}
 binary_sensor:
   - {platform: gpio, id: open_limit, pin: 4, trigger_on_initial_state: true}
   - {platform: gpio, id: close_limit, pin: 5, trigger_on_initial_state: true}
@@ -116,3 +118,38 @@ def test_a_saved_duration_below_0_is_learned_again(
     assert learned == pytest.approx(12, abs=0.5)
     with boot(library, tmp_path, high=[end]) as firmware:
         assert Board(firmware).wait(2000).shown(name) == learned
+
+
+NOT_SET, REVERSES = 0, 2  # options of Press while closing
+
+
+def test_press_while_closing_is_not_set_on_a_new_board(
+    library: Path, tmp_path: Path
+) -> None:
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).wait(100).shown("Press while closing") == NOT_SET
+
+
+def test_press_while_closing_is_loaded_after_every_component_is_set_up(
+    library: Path, tmp_path: Path
+) -> None:
+    """On an ESP8266 it would otherwise move the saved Wi-Fi, which is lost when a user goes back to
+    a release built with an ESPHome before 2027.1.0."""
+    with boot(library, tmp_path) as firmware:
+        assert Board(firmware).shown("Press while closing") is None
+
+
+def test_press_while_closing_is_used_after_a_restart(
+    library: Path, tmp_path: Path
+) -> None:
+    """At Reverses the one press of an Open turns the closing door."""
+    with boot(library, tmp_path) as firmware:
+        Board(firmware).wait(2000).command("Press while closing", REVERSES)
+        Board(firmware).wait(SAVED_MS)
+    with boot(library, tmp_path, high=[OPEN_PIN]) as firmware:
+        board = Board(firmware).wait(2000)
+        assert board.shown("Press while closing") == REVERSES
+        board.command("Opening duration", 10).command("Closing duration", 10)
+        firmware.fw_set_pin(OPEN_PIN, 0)
+        closing = board.wait(5000).shown("Door")
+        assert board.command("Door", 1).wait(3000).shown("Door") > closing

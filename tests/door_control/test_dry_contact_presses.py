@@ -499,12 +499,12 @@ def test_stop_sent_as_a_waited_press_goes_out_waits_behind_it(dry: Door) -> None
 
 
 def test_waiting_stop_that_reverses_reads_opening_when_it_goes_out(dry: Door) -> None:
-    """Discrete outputs, Stop reverses while closing on, a 10 s door stopped at 70 %: Close, then
+    """Discrete outputs, Press while closing at Reverses, a 10 s door stopped at 70 %: Close, then
     Stop 100 ms later inside the Close's press. The Stop waits for the Close's release; when it
     goes out it reverses the closing door, so the door reads OPENING from then and nothing waits
     for it to come to rest: an Open after it sends nothing.
     """
-    stopped_mid_close(dry.discrete_pins()).stop_reverses_while_closing()
+    stopped_mid_close(dry.discrete_pins()).press_while_closing("Reverses")
     m = dry.mark()
     start = dry.now
     dry.close().wait(100).stop().wait(1000)
@@ -517,12 +517,12 @@ def test_waiting_stop_that_reverses_reads_opening_when_it_goes_out(dry: Door) ->
 
 
 def test_waiting_position_stop_that_reverses_drops_the_move(dry: Door) -> None:
-    """Discrete outputs, Stop reverses while closing on, a 10 s door stopped at 70 %: Close, then a
+    """Discrete outputs, Press while closing at Reverses, a 10 s door stopped at 70 %: Close, then a
     move to 20 % 100 ms later inside the Close's press. Its Stop waits for the Close's release and
     reverses the closing door when it goes out, so the move is dropped as one a press would send
     the other way.
     """
-    stopped_mid_close(dry.discrete_pins()).stop_reverses_while_closing()
+    stopped_mid_close(dry.discrete_pins()).press_while_closing("Reverses")
     m = dry.mark()
     dry.close().wait(100).position(0.2).wait(5000)
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
@@ -533,11 +533,11 @@ def test_waiting_position_stop_that_reverses_drops_the_move(dry: Door) -> None:
 def test_stop_sent_when_a_reversing_stop_reads_opening_stops_the_door(
     dry: Door,
 ) -> None:
-    """Stop reverses while closing on, a 10 s door closing from the open limit: a Stop reverses
+    """Press while closing at Reverses, a 10 s door closing from the open limit: a Stop reverses
     it, and a subscriber sends another Stop as it reads OPENING. That Stop waits for the first's
     release, goes out, and the door settles to STOPPED.
     """
-    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.durations(10, 10).press_while_closing("Reverses")
     dry.open_limit(True).open_limit(False).wait(3000)  # closing, about 70 %
     m = dry.mark()
     dry.stop_on("OPENING").stop().wait(4000)

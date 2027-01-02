@@ -327,8 +327,8 @@ def test_open_while_closing_without_an_encoder_settles_to_stopped(dry: Door) -> 
 def test_open_while_closing_is_one_press_until_the_opener_is_configured(
     dry: Door,
 ) -> None:
-    """A press while closing stops some openers and reverses others: with Stop reverses while
-    closing off the Open is one press, not a planned stop and second press.
+    """A press while closing stops some openers and reverses others: with Press while closing not
+    set the Open is one press, not a planned stop and second press.
     """
     dry.open_limit(True).open_limit(False).wait(3000)  # closing
     m = dry.mark()
@@ -360,7 +360,7 @@ def test_open_after_a_settled_stop_mid_open_is_one_press_until_the_opener_is_con
     dry: Door,
 ) -> None:
     """The planned presses would include one while closing, which stops some openers and
-    reverses others: with Stop reverses while closing off the Open is one press, and says so.
+    reverses others: with Press while closing not set the Open is one press, and says so.
     """
     dry.close_limit(True).close_limit(False).wait(3000)  # opening
     dry.stop().wait(3000)
@@ -480,7 +480,7 @@ def test_close_while_an_open_waits_to_run_again_replaces_it(dry: Door) -> None:
     """The Open's first press sends the door down; a Close before the Open runs again keeps the
     door closing and drops the Open.
     """
-    dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
+    dry.press_while_closing("Reverses").close_limit(True).close_limit(False).wait(
         3000
     )  # opening
     m = dry.mark()
@@ -926,13 +926,13 @@ def test_obstruction_while_opening_with_an_encoder_changes_nothing(dc: Door) -> 
 @pytest.mark.parametrize(
     ("command", "action"), [("open", "OPEN"), ("toggle", "TOGGLE")]
 )
-def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
+def test_press_while_closing_reads_opening_when_a_press_while_closing_reverses(
     dry: Door, command: str, action: str
 ) -> None:
-    """With Stop reverses while closing on, a press while closing reverses the door: an Open or a
+    """With Press while closing at Reverses, a press while closing reverses the door: an Open or a
     Toggle is that one press, and the door reads OPENING, not a stop.
     """
-    dry.stop_reverses_while_closing().open_limit(True).open_limit(False).wait(
+    dry.press_while_closing("Reverses").open_limit(True).open_limit(False).wait(
         3000
     )  # closing
     m = dry.mark()
@@ -948,14 +948,14 @@ def test_press_while_closing_reads_opening_when_stop_reverses_while_closing(
         pytest.param(lambda d: d.discrete_pins(open_fitted=False), id="close_output"),
     ],
 )
-def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_while_closing(
+def test_open_after_a_settled_stop_mid_open_is_two_presses_when_a_press_while_closing_reverses(
     dry: Door, outputs: Callable[[Door], Door]
 ) -> None:
-    """With Stop reverses while closing on, the press that sends the door down is followed by one
+    """With Press while closing at Reverses, the press that sends the door down is followed by one
     that reverses it, released first. A close output changes nothing: the Open has none of its own.
     """
     outputs(dry)
-    dry.stop_reverses_while_closing().close_limit(True).close_limit(False).wait(
+    dry.press_while_closing("Reverses").close_limit(True).close_limit(False).wait(
         3000
     )  # opening
     m = dry.mark()
@@ -967,13 +967,13 @@ def test_open_after_a_settled_stop_mid_open_is_two_presses_when_stop_reverses_wh
     )
 
 
-def test_stop_while_closing_reads_opening_when_stop_reverses_while_closing(
+def test_stop_while_closing_reads_opening_when_a_press_while_closing_reverses(
     dry: Door,
 ) -> None:
-    """With Stop reverses while closing on, the Stop is a press that reverses the closing door: it
+    """With Press while closing at Reverses, the Stop is a press that reverses the closing door: it
     reads OPENING from where it turned, and an Open after it sends nothing.
     """
-    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.durations(10, 10).press_while_closing("Reverses")
     dry.open_limit(True).open_limit(False).wait(3000)  # closing, about 70 %
     m = dry.mark()
     dry.stop().wait(3000)
@@ -985,13 +985,13 @@ def test_stop_while_closing_reads_opening_when_stop_reverses_while_closing(
     assert dry.actions(m) == [], dry.trace(m)
 
 
-def test_position_while_closing_is_dropped_when_stop_reverses_while_closing(
+def test_position_while_closing_is_dropped_when_a_press_while_closing_reverses(
     dry: Door,
 ) -> None:
-    """With Stop reverses while closing on, the Stop before the move reverses the door: it reads
+    """With Press while closing at Reverses, the Stop before the move reverses the door: it reads
     OPENING, and the move is dropped as one a press would send the other way.
     """
-    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.durations(10, 10).press_while_closing("Reverses")
     dry.open_limit(True).open_limit(False).wait(3000)  # closing, about 70 %
     m = dry.mark()
     dry.position(0.2).wait(5000)
@@ -1000,13 +1000,13 @@ def test_position_while_closing_is_dropped_when_stop_reverses_while_closing(
     assert dry.logs("not moving to position 0.20", m), dry.trace(m)
 
 
-def test_position_stop_while_closing_reads_opening_when_stop_reverses_while_closing(
+def test_position_stop_while_closing_reads_opening_when_a_press_while_closing_reverses(
     dry: Door,
 ) -> None:
-    """With Stop reverses while closing on, the Stop that ends a closing move reverses the door:
+    """With Press while closing at Reverses, the Stop that ends a closing move reverses the door:
     it reads OPENING.
     """
-    dry.durations(10, 10).stop_reverses_while_closing().open_limit(True)
+    dry.durations(10, 10).press_while_closing("Reverses").open_limit(True)
     m = dry.mark()
     dry.position(0.5).open_limit(False).wait(6000)
     assert dry.actions(m) == ["CLOSE", "STOP"], dry.trace(m)
@@ -1016,10 +1016,10 @@ def test_position_stop_while_closing_reads_opening_when_stop_reverses_while_clos
 def test_open_after_a_settled_stop_mid_open_is_not_held_back_by_the_closing_delay(
     dry_delay: Door,
 ) -> None:
-    """The closing delay is door_action's, for a Close: with Stop reverses while closing on, an
+    """The closing delay is door_action's, for a Close: with Press while closing at Reverses, an
     Open's presses go out as planned, each released before the next.
     """
-    dry_delay.closing_delay(3).stop_reverses_while_closing()
+    dry_delay.closing_delay(3).press_while_closing("Reverses")
     dry_delay.close_limit(True).close_limit(False).wait(3000)  # opening
     dry_delay.stop().wait(3000)
     m = dry_delay.mark()
@@ -1033,11 +1033,11 @@ def test_open_after_a_settled_stop_mid_open_is_not_held_back_by_the_closing_dela
 def test_position_whose_stop_reverses_a_timed_move_calls_off_its_stop(
     dry: Door,
 ) -> None:
-    """With Stop reverses while closing on, a new position request during a timed close sends a
+    """With Press while closing at Reverses, a new position request during a timed close sends a
     Stop that reverses the door; the first move's timer goes with it (the new state calls off the
     position callbacks), so no second Stop interrupts the reversed door when its deadline passes.
     """
-    dry.durations(10, 10).stop_reverses_while_closing().open_limit(True)
+    dry.durations(10, 10).press_while_closing("Reverses").open_limit(True)
     m = dry.mark()
     dry.position(0.2).open_limit(False).wait(
         2000
@@ -1264,8 +1264,8 @@ def test_obstruction_calls_off_the_stop_before_a_position_move_so_the_open_end_r
 
 
 def opening(d: Door) -> Door:
-    """Stop reverses while closing on, the door opening for 3 s."""
-    d.durations(10, 10).stop_reverses_while_closing()
+    """Press while closing at Reverses, the door opening for 3 s."""
+    d.durations(10, 10).press_while_closing("Reverses")
     return d.close_limit(True).close_limit(False).wait(3000)
 
 
@@ -1823,7 +1823,7 @@ def test_a_close_after_a_stop_near_open_is_sent_without_the_open_limit(
 def test_an_open_after_a_stop_near_open_goes_on_opening(dry: Door) -> None:
     """The position reads 100% before the open limit is reached. The press that reverses the last move
     closes the door, so the Open goes out again and no Close waits behind it."""
-    dry.durations(10, 10).stop_reverses_while_closing()
+    dry.durations(10, 10).press_while_closing("Reverses")
     dry.close_limit(True).open().wait(300).close_limit(False).wait(11_000)
     assert dry.stop().wait(3000).door_position == 1.0, dry.trace()
     m = dry.mark()

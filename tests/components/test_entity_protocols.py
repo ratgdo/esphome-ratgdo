@@ -52,11 +52,11 @@ EVERY_PROTOCOL = [
 @pytest.fixture
 def validate(
     set_hub: Callable[[ConfigType], None],
-) -> Callable[[str, str | None, str], None]:
+) -> Callable[..., None]:
     """Final validation of an entity of that platform and type with a hub of that protocol."""
 
-    def run(platform: str, type_: str | None, protocol: str) -> None:
-        set_hub({"id": "hub", "protocol": protocol})
+    def run(platform: str, type_: str | None, protocol: str, **hub: str) -> None:
+        set_hub({"id": "hub", "protocol": protocol, **hub})
         import_module(f"components.ratgdo.{platform}").FINAL_VALIDATE_SCHEMA(
             {"type": type_, "ratgdo_id": "hub"}
         )
@@ -102,3 +102,20 @@ def test_dry_contact_accepts(
     validate: Callable[..., None], platform: str, type_: str
 ) -> None:
     validate(platform, type_, "drycontact")
+
+
+@pytest.mark.parametrize("protocol", ["secplusv1", "secplusv2"])
+def test_security_plus_refuses_press_while_closing(
+    validate: Callable[..., None], protocol: str
+) -> None:
+    with pytest.raises(cv.Invalid, match="requires protocol drycontact"):
+        validate("select", "press_while_closing", protocol)
+
+
+def test_dry_contact_accepts_press_while_closing(validate: Callable[..., None]) -> None:
+    validate("select", "press_while_closing", "drycontact")
+
+
+def test_an_encoder_refuses_press_while_closing(validate: Callable[..., None]) -> None:
+    with pytest.raises(cv.Invalid, match="is for a board without an encoder"):
+        validate("select", "press_while_closing", "drycontact", encoder_sensor="x")

@@ -184,6 +184,8 @@ substitutions:
   discrete_controls: "true"
 ```
 
+With a single button and no encoder, also set **Press while closing** to what your opener does when its button is pressed while the door closes: it **Stops**, or it **Reverses** and opens again. ratgdo cannot see this itself. Once set, the door shows its real state after such a press, and Open works from anywhere.
+
 ## Automation examples
 
 <details>

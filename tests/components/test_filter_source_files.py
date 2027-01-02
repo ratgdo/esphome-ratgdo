@@ -103,8 +103,19 @@ def test_text_sensor_builds_close_at_only_when_configured(
 @pytest.mark.parametrize(
     ("platform", "source_filter", "types", "excluded"),
     [
-        ("select", select_filter, ["log_level"], ["ratgdo_select.cpp"]),
-        ("select", select_filter, ["log_level", "ttc_limit"], []),
+        (
+            "select",
+            select_filter,
+            ["log_level"],
+            ["ratgdo_select.cpp", "press_while_closing_select.cpp"],
+        ),
+        (
+            "select",
+            select_filter,
+            ["log_level", "ttc_limit"],
+            ["press_while_closing_select.cpp"],
+        ),
+        ("select", select_filter, ["press_while_closing"], ["ratgdo_select.cpp"]),
         ("sensor", sensor_filter, ["encoder"], ["ratgdo_distance_sensor.cpp"]),
         ("sensor", sensor_filter, ["distance"], []),
         (

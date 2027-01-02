@@ -160,6 +160,9 @@ class RATGDOComponent : public Component,
   void set_discrete_open_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_open_pin(pin); }
   void set_discrete_close_pin(InternalGPIOPin *pin) { this->protocol_.set_discrete_close_pin(pin); }
   void set_discrete_controls(bool discrete) { this->protocol_.set_discrete_controls(discrete); }
+#ifdef RATGDO_USE_PRESS_WHILE_CLOSING  // refused with an encoder
+  void set_press_while_closing(PressWhileClosing press) { this->protocol_.set_press_while_closing(press); }
+#endif
 #endif
 
   // received(DoorState) and the door commands are in DoorControl, the encoder handling in DoorEncoder
