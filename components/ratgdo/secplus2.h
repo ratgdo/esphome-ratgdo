@@ -55,6 +55,8 @@ class Secplus2 final : public Secplus2Door<Secplus2>,
 
  protected:
   void increment_rolling_code_counter_(int delta);
+  // A packet of this type took its code and has left the queue
+  void rolling_code_sent_(CommandType type);
 
   void receive_();
 

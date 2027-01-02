@@ -123,12 +123,7 @@ template<typename Host> bool Secplus2Transmit<Host>::transmit_queued_(uint32_t n
     this->press_code_ = code;
     Host::door_press_sent(*this->parent_(), intent, cmd.byte2 == DOOR_AFTER_WARNING, now);
   } else {
-    this->host_()->increment_rolling_code_counter_(1);
-  }
-  if (cmd.type() != CommandType::LIGHT) {
-    this->lights_sent_ = 0;
-  } else if (++this->lights_sent_ >= LIGHTS_PER_STATUS_QUERY) {
-    this->queue_command_(CommandType::GET_STATUS);  // going out, it starts the count over
+    this->host_()->rolling_code_sent_(cmd.type());
   }
   return false;
 }

@@ -371,6 +371,8 @@ struct FakeProtocol : public secplus2::Secplus2Door<FakeProtocol>,
   void wake_loop_() {}
   uint32_t loop_time_() const { return millis(); }
   void increment_rolling_code_counter_(int delta) { this->rolling_code_counter_ += delta; }
+  // The status query after a LIGHT is Secplus2's (tests/hub/test_secplus2.py)
+  void rolling_code_sent_(secplus2::CommandType) { this->increment_rolling_code_counter_(1); }
 
   FakeHost *ratgdo_{nullptr};
   bool line_busy{false};

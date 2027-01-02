@@ -136,6 +136,15 @@ void Secplus2::increment_rolling_code_counter_(int delta) {
   this->rolling_code_counter_ = (*this->rolling_code_counter_ + delta) & ROLLING_CODE_MASK;
 }
 
+void Secplus2::rolling_code_sent_(CommandType type) {
+  this->increment_rolling_code_counter_(1);
+  if (type == CommandType::LIGHT) {
+    // LIGHT has an ID of its own but shares the counter, and the opener ignores a door command too far ahead of the
+    // client ID's last code (#1301): a query from that ID keeps it close
+    this->query_status();
+  }
+}
+
 void Secplus2::set_rolling_code_counter(uint32_t counter) {
   ESP_LOGV(TAG, "Set rolling code counter to %" PRIu32, counter);
   this->rolling_code_counter_ = counter;

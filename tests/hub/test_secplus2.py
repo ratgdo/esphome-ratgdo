@@ -142,11 +142,11 @@ SYNC_QUERIES = set(ANSWERS) - {Packet(TTC_GET_LIMIT, 1)}
 
 
 class Opener(Line):
-    """The opener. It answers what answers has."""
+    """The opener. It answers what answers has, and its status follows ratgdo's light commands."""
 
     def __init__(self, firmware: ctypes.CDLL, answers: dict[Packet, Packet]) -> None:
         super().__init__(firmware)
-        self.answers = answers
+        self.answers = dict(answers)
         self.received: list[Packet] = []
         self.received_ms: list[int] = []
         self.rolling_codes: list[int] = []
@@ -200,6 +200,12 @@ class Opener(Line):
         self.received_ms.append(self.now)
         self.rolling_codes.append(rolling.value)
         self.client_ids.append(fixed.value & 0xFFFFFFFF)
+        status = self.answers.get(Packet(GET_STATUS))
+        if packet.command == LIGHT and status is not None:
+            light = LIGHT_ON if packet.nibble == 1 else 0
+            self.answers[Packet(GET_STATUS)] = status._replace(
+                byte2=status.byte2 & ~LIGHT_ON | light
+            )
         if packet in self.answers:
             self.put(self.wire(self.answers[packet]))
 
@@ -479,8 +485,8 @@ def test_only_the_light_button_shows_as_one(
 
 def test_ratgdos_own_light_command_is_no_button_press(opener: Opener) -> None:
     opener.command("Light", 1).wait(1500)
-    assert opener.received[-1].command == LIGHT
-    opener.send(LIGHT, 2, sender=opener.client_ids[-1])
+    commands = [packet.command for packet in opener.received]
+    opener.send(LIGHT, 2, sender=opener.client_ids[commands.index(LIGHT)])
     assert opener.shown("Light button") == 0
 
 
@@ -663,51 +669,32 @@ def test_only_a_light_command_comes_from_a_wall_controls_id(opener: Opener) -> N
     sent = [packet.command for packet in opener.received]
     assert dict(zip(sent, opener.client_ids, strict=True)) == {
         LIGHT: client_id - 0x539 + 0x908,
+        GET_STATUS: client_id,
         LOCK: client_id,
     }
 
 
-LIGHT_SENT_MS = 100  # the light command is out, what follows it is not
-
-
 def switch_light(opener: Opener, times: int) -> Opener:
-    """Light commands one after the other, each sent before the next."""
     for i in range(times):
         opener.command("Light", (i + 1) % 2).wait(1000)
     return opener
 
 
-def test_a_status_query_follows_every_fifth_light_command(opener: Opener) -> None:
+def test_a_status_query_follows_a_light_command(opener: Opener) -> None:
     """It keeps the client ID's rolling code near the one the opener saw last (#1301)."""
     opener.received.clear()
-    switch_light(opener, 11)
-    lights = [LIGHT] * 5
+    switch_light(opener, 2)
     sent = [packet.command for packet in opener.received]
-    assert sent == [*lights, GET_STATUS, *lights, GET_STATUS, LIGHT]
+    assert sent == [LIGHT, GET_STATUS, LIGHT, GET_STATUS]
 
 
-def test_another_command_starts_the_count_of_light_commands_over(
-    opener: Opener,
-) -> None:
+def test_light_commands_in_a_burst_do_not_fill_the_queue(opener: Opener) -> None:
     opener.received.clear()
-    switch_light(opener, 4).command("Lock", 1).wait(1000)
-    switch_light(opener, 4)
-    lights = [LIGHT] * 4
-    sent = [packet.command for packet in opener.received]
-    assert sent == [*lights, LOCK, *lights]
-
-
-def test_a_status_query_lost_to_a_busy_line_is_asked_after_the_next_light_command(
-    opener: Opener,
-) -> None:
-    switch_light(opener, 4).received.clear()
-    opener.command("Light", 1).wait(LIGHT_SENT_MS)
-    assert [packet.command for packet in opener.received] == [LIGHT]
-    opener.line_busy().wait(12_000).line_busy(False).wait(1000)  # drops what is queued
-    assert [packet.command for packet in opener.received] == [LIGHT]
-    switch_light(opener, 1)
-    sent = [packet.command for packet in opener.received]
-    assert sent == [LIGHT, LIGHT, GET_STATUS]
+    for i in range(20):
+        opener.command("Light", i % 2).wait(20)
+    opener.wait(1000)
+    assert opener.received[-2:] == [Packet(LIGHT, 1), Packet(GET_STATUS)]
+    assert opener.shown("Light") == 1
 
 
 @pytest.mark.parametrize("lights", [39, 100])
@@ -724,7 +711,7 @@ def test_a_door_command_after_many_light_commands_is_not_far_ahead(
         if sender == client_id
     ]
     assert opener.received[-1].command == DOOR_ACTION
-    assert max(after - before for before, after in pairwise(codes)) <= 6
+    assert max(after - before for before, after in pairwise(codes)) <= 2
 
 
 def test_each_board_picks_a_client_id_of_its_own(library: Path, tmp_path: Path) -> None:
@@ -858,8 +845,8 @@ def test_a_saved_client_id_off_the_steps_is_replaced_for_good(
 @pytest.mark.parametrize(
     ("name", "value", "sent"),
     [
-        ("Light", 1, [(LIGHT, 1)]),
-        ("Light", 0, [(LIGHT, 0)]),
+        ("Light", 1, [(LIGHT, 1), (GET_STATUS,)]),
+        ("Light", 0, [(LIGHT, 0), (GET_STATUS,)]),
         ("Lock", 1, [(LOCK, 1)]),
         ("Lock", 0, [(LOCK, 0)]),
         ("Learn", 1, [(LEARN, 0), (LEARN, 1), (GET_STATUS,)]),

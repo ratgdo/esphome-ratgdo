@@ -67,7 +67,7 @@ Some values need both bytes, such as the number of openings. Those are `byte1` Ã
 The last 12 bits of the ID can change how other devices react. Two endings are known to matter:
 
 - **`0x539`:** a safe choice for door commands. Some openers [didn't accept every close](https://github.com/ratgdo/esphome-ratgdo/pull/92) from other endings.
-- **`0x908`:** an ending that wall controls use, and the better choice for light commands. On a LiftMaster 8550, a light command from an ID ending in `0x539` made the wall control [stop showing the right lock state](https://github.com/ratgdo/esphome-ratgdo/pull/1064). ratgdo has one rolling code for both IDs, so it asks for the status from the first one after five light commands with nothing else in between. That keeps the door commands from getting too far ahead.
+- **`0x908`:** an ending that wall controls use, and the better choice for light commands. On a LiftMaster 8550, a light command from an ID ending in `0x539` made the wall control [stop showing the right lock state](https://github.com/ratgdo/esphome-ratgdo/pull/1064). ratgdo has one rolling code for both IDs, so it asks for the status from the first one after each light command. That keeps the door commands from getting too far ahead.
 
 ## Commands
 
